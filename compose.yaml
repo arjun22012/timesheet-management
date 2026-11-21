@@ -1,0 +1,62 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: workforce
+      POSTGRES_USER: workforce
+      POSTGRES_PASSWORD: workforce
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U workforce -d workforce"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  migrate:
+    build: ./backend
+    command: alembic upgrade head
+    environment: &backend-environment
+      WORKFORCE_DATABASE_URL: postgresql+psycopg://workforce:workforce@postgres:5432/workforce
+      WORKFORCE_FRONTEND_URL: http://localhost:5173
+      WORKFORCE_MAIL_BACKEND: file
+      WORKFORCE_MAIL_OUTBOX_PATH: /app/var/mail
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - mail-outbox:/app/var/mail
+
+  seed:
+    build: ./backend
+    command: python -m app.seed
+    environment: *backend-environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  api:
+    build: ./backend
+    environment: *backend-environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      seed:
+        condition: service_completed_successfully
+    ports:
+      - "8000:8000"
+    volumes:
+      - mail-outbox:/app/var/mail
+
+  web:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      - "5173:5173"
+
+volumes:
+  postgres-data:
+  mail-outbox:

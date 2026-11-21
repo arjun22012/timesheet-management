@@ -1,0 +1,136 @@
+import re
+import uuid
+from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+
+from app.models import ApplicationStatus, TenantStatus
+
+CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def clean_text(value: str) -> str:
+    normalized = value.strip()
+    if CONTROL_CHARACTERS.search(normalized):
+        raise ValueError("control characters are not allowed")
+    return normalized
+
+
+class CompanyApplicationCreate(BaseModel):
+    legal_name: str = Field(min_length=2, max_length=200)
+    trading_name: str | None = Field(default=None, max_length=200)
+    registration_number: str = Field(min_length=2, max_length=100)
+    jurisdiction: str = Field(pattern=r"^[A-Za-z]{2}$")
+    admin_name: str = Field(min_length=2, max_length=160)
+    admin_email: EmailStr
+    address_line1: str = Field(min_length=3, max_length=200)
+    city: str = Field(min_length=2, max_length=120)
+    postal_code: str = Field(min_length=2, max_length=30)
+    country: str = Field(pattern=r"^[A-Za-z]{2}$")
+    timezone: str = Field(min_length=3, max_length=64)
+    locale: str = Field(pattern=r"^[a-z]{2}(?:-[A-Z]{2})?$")
+    currency: str = Field(pattern=r"^[A-Za-z]{3}$")
+    operating_countries: list[str] = Field(min_length=1, max_length=20)
+    terms_version: str = Field(min_length=1, max_length=30)
+    accept_terms: bool
+
+    @field_validator(
+        "legal_name",
+        "trading_name",
+        "registration_number",
+        "admin_name",
+        "address_line1",
+        "city",
+        "postal_code",
+        mode="before",
+    )
+    @classmethod
+    def normalize_text(cls, value: str | None) -> str | None:
+        return clean_text(value) if value is not None else value
+
+    @field_validator("jurisdiction", "country", mode="after")
+    @classmethod
+    def uppercase_country(cls, value: str) -> str:
+        return value.upper()
+
+    @field_validator("currency", mode="after")
+    @classmethod
+    def uppercase_currency(cls, value: str) -> str:
+        return value.upper()
+
+    @field_validator("operating_countries", mode="after")
+    @classmethod
+    def validate_operating_countries(cls, values: list[str]) -> list[str]:
+        normalized = [value.upper() for value in values]
+        if any(not re.fullmatch(r"[A-Z]{2}", value) for value in normalized):
+            raise ValueError("operating countries must be ISO 3166-1 alpha-2 codes")
+        return list(dict.fromkeys(normalized))
+
+    @field_validator("timezone", mode="after")
+    @classmethod
+    def validate_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError as error:
+            raise ValueError("unknown IANA timezone") from error
+        return value
+
+    @model_validator(mode="after")
+    def terms_must_be_accepted(self) -> "CompanyApplicationCreate":
+        if not self.accept_terms:
+            raise ValueError("terms and privacy notice must be accepted")
+        return self
+
+
+class CompanyApplicationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    legal_name: str
+    trading_name: str | None
+    admin_name: str
+    admin_email: EmailStr
+    jurisdiction: str
+    status: ApplicationStatus
+    decision_reason: str | None
+    tenant_id: uuid.UUID | None
+    created_at: datetime
+
+
+class DecisionRequest(BaseModel):
+    reason: str = Field(min_length=3, max_length=1000)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def normalize_reason(cls, value: str) -> str:
+        return clean_text(value)
+
+
+class TenantRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    slug: str
+    legal_name: str
+    display_name: str
+    status: TenantStatus
+    timezone: str
+    locale: str
+    currency: str
+
+
+class TenantContext(BaseModel):
+    tenant: TenantRead
+    membership_id: uuid.UUID
+    role: str
+    permissions: list[str]
+
+
+class ActivationResult(BaseModel):
+    tenant: TenantRead
+    invitation_preview: str | None = None
+
+
+class HealthResponse(BaseModel):
+    status: str

@@ -1,0 +1,51 @@
+import uuid
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.api import router
+from app.config import get_settings
+
+settings = get_settings()
+
+app = FastAPI(
+    title="Workforce Operations API",
+    version="0.1.0",
+    docs_url="/api/docs" if settings.environment != "production" else None,
+    redoc_url=None,
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings.frontend_url],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "PUT"],
+    allow_headers=["Content-Type", "Idempotency-Key", "X-User-Email", "X-Correlation-ID"],
+)
+app.include_router(router)
+
+
+@app.middleware("http")
+async def correlation_id(request: Request, call_next):  # type: ignore[no-untyped-def]
+    correlation_id = request.headers.get("X-Correlation-ID") or str(uuid.uuid4())
+    response = await call_next(request)
+    response.headers["X-Correlation-ID"] = correlation_id
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+@app.exception_handler(Exception)
+async def unhandled_error(request: Request, exception: Exception) -> JSONResponse:
+    correlation_id = request.headers.get("X-Correlation-ID") or str(uuid.uuid4())
+    return JSONResponse(
+        status_code=500,
+        content={
+            "type": "about:blank",
+            "title": "Internal server error",
+            "status": 500,
+            "detail": "An unexpected error occurred",
+            "correlationId": correlation_id,
+        },
+    )

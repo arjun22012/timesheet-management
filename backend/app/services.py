@@ -1,0 +1,324 @@
+import hashlib
+import re
+import secrets
+import unicodedata
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from fastapi import HTTPException, status
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.database import set_tenant_context
+from app.mail import Mail, Mailer
+from app.models import (
+    ApplicationStatus,
+    AuditEvent,
+    CompanyApplication,
+    IdempotencyKey,
+    Invitation,
+    Membership,
+    MembershipStatus,
+    OutboxEvent,
+    Tenant,
+    TenantStatus,
+    User,
+)
+from app.schemas import CompanyApplicationCreate
+
+RESERVED_SLUGS = {"admin", "api", "app", "auth", "help", "platform", "support", "www"}
+
+
+def claim_idempotency_key(
+    db: Session,
+    *,
+    actor: User,
+    operation: str,
+    key: str,
+    resource_id: str,
+    tenant_id: uuid.UUID | None = None,
+) -> None:
+    existing = db.scalar(
+        select(IdempotencyKey).where(
+            IdempotencyKey.actor_id == actor.id,
+            IdempotencyKey.operation == operation,
+            IdempotencyKey.key == key,
+        )
+    )
+    if existing:
+        if existing.resource_id != resource_id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Idempotency key was already used for another resource",
+            )
+        return
+    db.add(
+        IdempotencyKey(
+            actor_id=actor.id,
+            tenant_id=tenant_id,
+            operation=operation,
+            key=key,
+            resource_id=resource_id,
+        )
+    )
+    db.flush()
+
+
+def _slugify(name: str) -> str:
+    ascii_name = (
+        unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii").lower()
+    )
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_name).strip("-")[:50].strip("-")
+    if len(slug) < 3 or slug in RESERVED_SLUGS:
+        slug = f"company-{slug or 'tenant'}"
+    return slug
+
+
+def reserve_slug(db: Session, name: str) -> str:
+    base = _slugify(name)
+    candidate = base
+    index = 2
+    while db.scalar(select(Tenant.id).where(Tenant.slug == candidate)) is not None:
+        suffix = f"-{index}"
+        candidate = f"{base[: 63 - len(suffix)]}{suffix}"
+        index += 1
+    return candidate
+
+
+def create_application(db: Session, data: CompanyApplicationCreate) -> CompanyApplication:
+    application = CompanyApplication(
+        **data.model_dump(exclude={"accept_terms", "admin_email"}),
+        admin_email=str(data.admin_email).lower(),
+        terms_accepted_at=datetime.now(UTC),
+    )
+    db.add(application)
+    db.flush()
+    db.commit()
+    db.refresh(application)
+    return application
+
+
+def approve_application(
+    db: Session,
+    application: CompanyApplication,
+    reviewer: User,
+    reason: str,
+    idempotency_key: str,
+) -> Tenant:
+    claim_idempotency_key(
+        db,
+        actor=reviewer,
+        operation="company_application.approve",
+        key=idempotency_key,
+        resource_id=str(application.id),
+    )
+    if application.status == ApplicationStatus.APPROVED and application.tenant_id:
+        tenant = db.get(Tenant, application.tenant_id)
+        assert tenant is not None
+        return tenant
+    if application.status != ApplicationStatus.SUBMITTED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Application is not reviewable"
+        )
+
+    tenant = Tenant(
+        slug=reserve_slug(db, application.trading_name or application.legal_name),
+        legal_name=application.legal_name,
+        display_name=application.trading_name or application.legal_name,
+        timezone=application.timezone,
+        locale=application.locale,
+        currency=application.currency,
+    )
+    db.add(tenant)
+    db.flush()
+    set_tenant_context(db, str(tenant.id))
+    application.status = ApplicationStatus.APPROVED
+    application.decision_reason = reason
+    application.reviewed_by = reviewer.id
+    application.reviewed_at = datetime.now(UTC)
+    application.tenant_id = tenant.id
+    db.add(
+        AuditEvent(
+            tenant_id=tenant.id,
+            actor_id=reviewer.id,
+            action="company_application.approve",
+            resource_type="company_application",
+            resource_id=str(application.id),
+            reason=reason,
+        )
+    )
+    db.commit()
+    db.refresh(tenant)
+    return tenant
+
+
+def reject_application(
+    db: Session,
+    application: CompanyApplication,
+    reviewer: User,
+    reason: str,
+    idempotency_key: str,
+) -> CompanyApplication:
+    claim_idempotency_key(
+        db,
+        actor=reviewer,
+        operation="company_application.reject",
+        key=idempotency_key,
+        resource_id=str(application.id),
+    )
+    if application.status == ApplicationStatus.REJECTED:
+        return application
+    if application.status != ApplicationStatus.SUBMITTED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Application is not reviewable"
+        )
+    application.status = ApplicationStatus.REJECTED
+    application.decision_reason = reason
+    application.reviewed_by = reviewer.id
+    application.reviewed_at = datetime.now(UTC)
+    db.add(
+        AuditEvent(
+            actor_id=reviewer.id,
+            action="company_application.reject",
+            resource_type="company_application",
+            resource_id=str(application.id),
+            reason=reason,
+        )
+    )
+    db.commit()
+    db.refresh(application)
+    return application
+
+
+def activate_tenant(
+    db: Session,
+    tenant: Tenant,
+    application: CompanyApplication,
+    actor: User,
+    settings: Settings,
+    idempotency_key: str,
+) -> tuple[Tenant, str | None]:
+    claim_idempotency_key(
+        db,
+        actor=actor,
+        operation="tenant.activate",
+        key=idempotency_key,
+        resource_id=str(tenant.id),
+        tenant_id=tenant.id,
+    )
+    if tenant.status == TenantStatus.ACTIVE:
+        return tenant, None
+    if tenant.status != TenantStatus.APPROVED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Tenant cannot be activated"
+        )
+
+    set_tenant_context(db, str(tenant.id))
+    user = db.scalar(select(User).where(User.email == application.admin_email))
+    if user is None:
+        user = User(email=application.admin_email, display_name=application.admin_name)
+        db.add(user)
+        db.flush()
+
+    membership = db.scalar(
+        select(Membership).where(Membership.tenant_id == tenant.id, Membership.user_id == user.id)
+    )
+    if membership is None:
+        membership = Membership(tenant_id=tenant.id, user_id=user.id)
+        db.add(membership)
+
+    raw_token = secrets.token_urlsafe(32)
+    invitation = Invitation(
+        tenant_id=tenant.id,
+        email=user.email,
+        token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+        expires_at=datetime.now(UTC) + timedelta(hours=settings.invitation_ttl_hours),
+    )
+    db.add(invitation)
+    tenant.status = TenantStatus.ACTIVE
+    db.add(
+        OutboxEvent(
+            tenant_id=tenant.id,
+            event_type="tenant.activation.invitation",
+            payload={
+                "email": user.email,
+                "tenant_slug": tenant.slug,
+                "token": raw_token,
+            },
+            deduplication_key=f"tenant-activation:{tenant.id}",
+        )
+    )
+    db.add(
+        AuditEvent(
+            tenant_id=tenant.id,
+            actor_id=actor.id,
+            action="tenant.activate",
+            resource_type="tenant",
+            resource_id=str(tenant.id),
+        )
+    )
+    db.commit()
+
+    invite_url = f"{settings.frontend_url}/invitations/{raw_token}"
+    preview = Mailer(settings).send(
+        Mail(
+            recipient=user.email,
+            subject=f"Activate your {tenant.display_name} workspace",
+            text=(
+                f"Your company workspace is ready. This one-time link expires in "
+                f"{settings.invitation_ttl_hours} hours:\n\n{invite_url}\n"
+            ),
+        )
+    )
+    set_tenant_context(db, str(tenant.id))
+    event = db.scalar(
+        select(OutboxEvent).where(OutboxEvent.deduplication_key == f"tenant-activation:{tenant.id}")
+    )
+    if event:
+        event.processed_at = datetime.now(UTC)
+        db.commit()
+    db.refresh(tenant)
+    return tenant, preview
+
+
+def accept_invitation(db: Session, raw_token: str) -> Membership:
+    token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        tenant_id = db.scalar(
+            text("SELECT lookup_invitation_tenant(:token_hash)"), {"token_hash": token_hash}
+        )
+        if tenant_id is None:
+            raise HTTPException(status_code=404, detail="Invitation is invalid or expired")
+        set_tenant_context(db, str(tenant_id))
+    invitation = db.scalar(select(Invitation).where(Invitation.token_hash == token_hash))
+    now = datetime.now(UTC)
+    if (
+        invitation is None
+        or invitation.accepted_at is not None
+        or invitation.expires_at.replace(tzinfo=UTC) < now
+    ):
+        raise HTTPException(status_code=404, detail="Invitation is invalid or expired")
+    user = db.scalar(select(User).where(User.email == invitation.email))
+    assert user is not None
+    membership = db.scalar(
+        select(Membership).where(
+            Membership.tenant_id == invitation.tenant_id, Membership.user_id == user.id
+        )
+    )
+    assert membership is not None
+    invitation.accepted_at = now
+    membership.status = MembershipStatus.ACTIVE
+    membership.accepted_at = now
+    db.add(
+        AuditEvent(
+            tenant_id=invitation.tenant_id,
+            actor_id=user.id,
+            action="invitation.accept",
+            resource_type="membership",
+            resource_id=str(membership.id),
+        )
+    )
+    db.commit()
+    db.refresh(membership)
+    return membership
