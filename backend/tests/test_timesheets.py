@@ -120,6 +120,9 @@ def setup_timesheet_chain(client: TestClient, engine: Engine) -> dict[str, str]:
     return {
         "setup_id": setup.json()["id"],
         "worker_id": worker["id"],
+        "assignment_id": assignment["id"],
+        "project_id": project["id"],
+        "client_id": client_id,
         "admin_email": "admin@timeco.test",
     }
 

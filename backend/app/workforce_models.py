@@ -108,6 +108,12 @@ class Project(Base):
             name="uq_projects_assignment_chain",
         ),
         UniqueConstraint("id", "tenant_id", name="uq_projects_id_tenant"),
+        UniqueConstraint(
+            "id",
+            "tenant_id",
+            "client_id",
+            name="uq_projects_id_tenant_client",
+        ),
         CheckConstraint(
             "status IN ('PLANNED', 'ACTIVE', 'ON_HOLD', 'COMPLETED')",
             name="ck_projects_status",
@@ -199,7 +205,7 @@ class Document(Base):
         UniqueConstraint("id", "tenant_id", name="uq_documents_id_tenant"),
         CheckConstraint(
             "document_type IN ('VISA', 'PASSPORT', 'MSA', 'PO', "
-            "'OTHER_CONTRACT', 'TIMESHEET_SUPPORT')",
+            "'OTHER_CONTRACT', 'TIMESHEET_SUPPORT', 'INVOICE_PDF')",
             name="ck_documents_type",
         ),
         CheckConstraint(

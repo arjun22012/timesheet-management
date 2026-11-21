@@ -217,6 +217,7 @@ class TimesheetEntry(Base):
             name="fk_timesheet_entries_version_tenant",
         ),
         UniqueConstraint("tenant_id", "version_id", "work_date", name="uq_timesheet_entry_date"),
+        UniqueConstraint("id", "tenant_id", name="uq_timesheet_entries_id_tenant"),
         CheckConstraint(
             "regular_minutes >= 0 AND overtime_minutes >= 0 AND other_minutes >= 0",
             name="ck_timesheet_entry_nonnegative",

@@ -42,6 +42,7 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
 "app/api.py" = ["B008"]
+"app/billing_api.py" = ["B008"]
 "app/operations_api.py" = ["B008"]
 "app/repository_api.py" = ["B008"]
 "app/timesheet_api.py" = ["B008"]

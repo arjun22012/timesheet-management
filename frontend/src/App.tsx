@@ -15,6 +15,7 @@ import {
 } from "./api";
 import { Operations } from "./Operations";
 import { Documents } from "./Documents";
+import { Accounts } from "./Accounts";
 import { Workforce } from "./Workforce";
 import { Timesheets } from "./Timesheets";
 
@@ -280,6 +281,7 @@ function App() {
           <NavLink to="/workforce">Workforce</NavLink>
           <NavLink to="/documents">Documents</NavLink>
           <NavLink to="/timesheets">Timesheets</NavLink>
+          <NavLink to="/accounts">Accounts</NavLink>
         </nav>
       </header>
       <main>
@@ -290,6 +292,7 @@ function App() {
           <Route path="/workforce/*" element={<Workforce />} />
           <Route path="/documents" element={<Documents />} />
           <Route path="/timesheets" element={<Timesheets />} />
+          <Route path="/accounts/*" element={<Accounts />} />
           <Route path="/invitations/:token" element={<InvitationAcceptance />} />
         </Routes>
       </main>

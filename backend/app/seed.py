@@ -3,6 +3,12 @@ from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 
+from app.billing_models import (
+    AssignmentBillingRate,
+    InvoiceSettings,
+    LegalEntity,
+    ProjectBillingTerms,
+)
 from app.database import SessionLocal, set_tenant_context
 from app.models import (
     Client,
@@ -343,6 +349,7 @@ def seed() -> None:
                 ("CLIENT_REVIEWER", f"client-reviewer@{slug}.local", "Client Reviewer"),
                 ("TIMESHEET_APPROVER", f"approver@{slug}.local", "Employer Approver"),
                 ("WORKER", demo_worker.work_email, "Avery Worker"),
+                ("FINANCE_MANAGER", f"finance@{slug}.local", "Finance Manager"),
             ):
                 reviewer = db.scalar(select(User).where(User.email == reviewer_email))
                 if reviewer is None:
@@ -431,8 +438,143 @@ def seed() -> None:
                             project_code="DEMO",
                         )
                     )
+            legal_entity = db.scalar(
+                select(LegalEntity).where(
+                    LegalEntity.tenant_id == tenant.id,
+                    LegalEntity.code == "DEMOLEGAL",
+                )
+            )
+            if legal_entity is None:
+                legal_entity = LegalEntity(
+                    tenant_id=tenant.id,
+                    code="DEMOLEGAL",
+                    registered_name=name,
+                    registration_number=f"SYNTH-{slug.upper()}",
+                    jurisdiction="GB",
+                    tax_identifier="GB-SYNTHETIC",
+                    address_line1="1 Finance Square",
+                    city="London",
+                    postal_code="EC1A 1BB",
+                    country="GB",
+                    base_currency="GBP",
+                    created_by=admin.id,
+                )
+                db.add(legal_entity)
+                db.flush()
+            invoice_settings = db.scalar(
+                select(InvoiceSettings).where(
+                    InvoiceSettings.tenant_id == tenant.id,
+                    InvoiceSettings.legal_entity_id == legal_entity.id,
+                )
+            )
+            if invoice_settings is None:
+                db.add(
+                    InvoiceSettings(
+                        tenant_id=tenant.id,
+                        legal_entity_id=legal_entity.id,
+                        invoice_prefix="INV",
+                        credit_prefix="CN",
+                        default_payment_terms_days=30,
+                        bank_instructions="Synthetic local bank instructions. Do not pay.",
+                        created_by=admin.id,
+                    )
+                )
+            terms = db.scalar(
+                select(ProjectBillingTerms).where(
+                    ProjectBillingTerms.tenant_id == tenant.id,
+                    ProjectBillingTerms.project_id == demo_project.id,
+                )
+            )
+            if terms is None:
+                terms = ProjectBillingTerms(
+                    tenant_id=tenant.id,
+                    project_id=demo_project.id,
+                    client_id=demo_client.id,
+                    legal_entity_id=legal_entity.id,
+                    currency="GBP",
+                    payment_terms_days=30,
+                    tax_rate_basis_points=2000,
+                    purchase_order_reference="PO-SYNTHETIC-2026",
+                    billing_recipient_email="billing@example.com",
+                    created_by=admin.id,
+                )
+                db.add(terms)
+            for rate_type, amount_minor in (
+                ("REGULAR", 10000),
+                ("OVERTIME", 15000),
+                ("OTHER", 8000),
+            ):
+                rate = db.scalar(
+                    select(AssignmentBillingRate).where(
+                        AssignmentBillingRate.tenant_id == tenant.id,
+                        AssignmentBillingRate.worker_project_assignment_id == assignment.id,
+                        AssignmentBillingRate.rate_type == rate_type,
+                    )
+                )
+                if rate is None:
+                    db.add(
+                        AssignmentBillingRate(
+                            tenant_id=tenant.id,
+                            worker_project_assignment_id=assignment.id,
+                            rate_type=rate_type,
+                            amount_minor=amount_minor,
+                            currency="GBP",
+                            effective_start=assignment.start_date,
+                            effective_end=assignment.end_date,
+                            created_by=admin.id,
+                        )
+                    )
+            approved_sheet = db.scalar(
+                select(Timesheet).where(
+                    Timesheet.tenant_id == tenant.id,
+                    Timesheet.setup_id == setup.id,
+                    Timesheet.period_start == date(2026, 11, 9),
+                )
+            )
+            if approved_sheet is None:
+                approved_sheet = Timesheet(
+                    tenant_id=tenant.id,
+                    setup_id=setup.id,
+                    worker_id=setup.worker_id,
+                    period_start=date(2026, 11, 9),
+                    period_end=date(2026, 11, 15),
+                    status="APPROVED",
+                )
+                db.add(approved_sheet)
+                db.flush()
+                approved_version = TimesheetVersion(
+                    tenant_id=tenant.id,
+                    timesheet_id=approved_sheet.id,
+                    version_number=1,
+                    state="APPROVED",
+                    regular_minutes=2400,
+                    total_minutes=2400,
+                    policy_snapshot={"cadence": "WEEKLY", "approval_route": "CLIENT_THEN_EMPLOYER"},
+                    assignment_snapshot={
+                        "worker_id": str(setup.worker_id),
+                        "project_id": str(setup.project_id),
+                        "client_id": str(setup.client_id),
+                    },
+                    created_by=reviewer_ids["WORKER"],
+                    submitted_by=reviewer_ids["WORKER"],
+                    submitted_at=datetime(2026, 11, 15, 17, 0, tzinfo=UTC),
+                )
+                db.add(approved_version)
+                db.flush()
+                approved_sheet.current_version_id = approved_version.id
+                for offset in range(5):
+                    db.add(
+                        TimesheetEntry(
+                            tenant_id=tenant.id,
+                            version_id=approved_version.id,
+                            work_date=date(2026, 11, 9) + timedelta(days=offset),
+                            regular_minutes=480,
+                            description="Approved synthetic billable work.",
+                            project_code="DEMO",
+                        )
+                    )
             db.commit()
-    print("Seeded platform admin, tenants, workforce, projects, and timesheet demos.")
+    print("Seeded tenants, workforce, timesheets, rates, and accounts demos.")
 
 
 if __name__ == "__main__":

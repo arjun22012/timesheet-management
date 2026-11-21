@@ -193,6 +193,26 @@ Employee invitations use the same hashed, expiring one-time invitation flow as c
 the file mail backend writes safe local previews. Submission, review, approval, rejection, due, and
 overdue notifications are persisted with deduplication and transactional outbox events.
 
+## Accounts and billing
+
+Open `/accounts` as the seeded finance user `finance@acme-demo.local`. Configure tenant legal
+entities, project billing terms, assignment-effective rates, and per-entity invoice numbering before
+selecting fully approved timesheet versions. Draft invoices retain exact source-version, entry, and
+rate traceability; Accounts review precedes atomic issue and number assignment.
+
+Issued financial snapshots are immutable. Their deterministic PDF artifacts reuse the secure
+document store, and the send action uses the transactional outbox plus the safe local mail preview.
+Credit notes retain line-level history. Payments support partial and multi-invoice allocation,
+stable row locking, explicit reversal records, outstanding balances, and complete payment history.
+All monetary values are stored in minor units; rates are minor units per hour and tax rates are
+basis points.
+
+PostgreSQL migration `0006` adds forced tenant RLS, tenant-consistent foreign keys, append-only
+financial-history triggers, issued-invoice mutation guards, and tenant legal-entity sequences.
+Production rollout still requires a non-owning runtime database role, tested serialization-retry
+policy, durable outbox worker/retries/dead-letter handling, scheduler, external object storage and
+scanning, KMS, and a production-reviewed PDF/tax presentation layer.
+
 ## Architecture audit allocation
 
 Implemented in the foundation/onboarding schema:
@@ -226,11 +246,8 @@ Implemented in Phase 2 timesheets:
   clone-on-reject/withdraw/correction, ETags, sequential scoped review, and database mutation guards
   outside `DRAFT`.
 
-Required in Phase 3 billing:
+Implemented in Phase 3 billing:
 
 - Tenant legal entities, per-entity invoice settings/sequences, immutable issue snapshots, credit-note
   APIs, payment and allocation entities, payment-history APIs, row-locked allocation limits, and
   reversal records.
-
-These are module acceptance requirements, not placeholder endpoints. They must be implemented with
-their owning state machines, migrations, authorization, and concurrency tests.

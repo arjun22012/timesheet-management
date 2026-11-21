@@ -619,3 +619,176 @@ export async function uploadTimesheetDocument(
 
 export const runTimesheetReminders = (userEmail: string): Promise<unknown[]> =>
   timesheetRequest("/timesheet-reminders/run", userEmail, { method: "POST" });
+
+export interface LegalEntity {
+  id: string;
+  code: string;
+  registered_name: string;
+  registration_number: string;
+  jurisdiction: string;
+  tax_identifier: string;
+  address_line1: string;
+  city: string;
+  postal_code: string;
+  country: string;
+  base_currency: string;
+  status: string;
+}
+
+export interface EligibleInvoiceSource {
+  version_id: string;
+  timesheet_id: string;
+  version_number: number;
+  project_id: string;
+  client_id: string;
+  worker_id: string;
+  period_start: string;
+  period_end: string;
+  total_minutes: number;
+}
+
+export interface InvoiceLine {
+  id: string;
+  description: string;
+  rate_type: string;
+  quantity_minutes: number;
+  unit_rate_minor: number;
+  net_minor: number;
+  tax_minor: number;
+  gross_minor: number;
+}
+
+export interface Invoice {
+  id: string;
+  legal_entity_id: string;
+  client_id: string;
+  project_id: string;
+  currency: string;
+  status: string;
+  invoice_number: string | null;
+  issue_date: string | null;
+  due_date: string | null;
+  recipient_email: string;
+  purchase_order_reference: string | null;
+  subtotal_minor: number;
+  tax_minor: number;
+  adjustment_minor: number;
+  total_minor: number;
+  snapshot: Record<string, unknown>;
+  etag: number;
+  created_at: string;
+}
+
+export interface InvoiceDetail extends Invoice {
+  lines: InvoiceLine[];
+  allocated_minor: number;
+  credited_minor: number;
+  outstanding_minor: number;
+}
+
+export interface Payment {
+  id: string;
+  client_id: string;
+  received_date: string;
+  currency: string;
+  amount_minor: number;
+  method: string;
+  external_reference: string;
+  status: string;
+}
+
+function accountsRequest<T>(path: string, userEmail: string, init?: RequestInit): Promise<T> {
+  return request(`/t/${DEV_TENANT_SLUG}${path}`, {
+    ...init,
+    headers: { "X-User-Email": userEmail, ...init?.headers },
+  });
+}
+
+export const listLegalEntities = (email: string): Promise<LegalEntity[]> =>
+  accountsRequest("/legal-entities", email);
+export const listEligibleInvoiceSources = (email: string): Promise<EligibleInvoiceSource[]> =>
+  accountsRequest("/invoice-sources/eligible", email);
+export const listInvoices = (email: string): Promise<Invoice[]> =>
+  accountsRequest("/invoices", email);
+export const getInvoice = (id: string, email: string): Promise<InvoiceDetail> =>
+  accountsRequest(`/invoices/${id}`, email);
+export const listPayments = (email: string): Promise<Payment[]> =>
+  accountsRequest("/payments", email);
+export const getPaymentHistory = (email: string): Promise<unknown[]> =>
+  accountsRequest("/payments/history", email);
+export const getOutstandingBalances = (email: string): Promise<unknown[]> =>
+  accountsRequest("/accounts/outstanding", email);
+
+export const createLegalEntity = (payload: unknown, email: string): Promise<LegalEntity> =>
+  accountsRequest("/legal-entities", email, { method: "POST", body: JSON.stringify(payload) });
+export const createBillingTerms = (payload: unknown, email: string): Promise<unknown> =>
+  accountsRequest("/billing-terms", email, { method: "POST", body: JSON.stringify(payload) });
+export const createBillingRate = (payload: unknown, email: string): Promise<unknown> =>
+  accountsRequest("/billing-rates", email, { method: "POST", body: JSON.stringify(payload) });
+export const createInvoiceSettings = (payload: unknown, email: string): Promise<unknown> =>
+  accountsRequest("/invoice-settings", email, { method: "POST", body: JSON.stringify(payload) });
+export const createInvoiceDraft = (payload: unknown, email: string): Promise<InvoiceDetail> =>
+  accountsRequest("/invoices/drafts", email, { method: "POST", body: JSON.stringify(payload) });
+
+export const submitInvoiceReview = (invoice: InvoiceDetail, email: string): Promise<InvoiceDetail> =>
+  accountsRequest(`/invoices/${invoice.id}/submit-review`, email, {
+    method: "POST",
+    headers: { "If-Match": `"${invoice.etag}"` },
+  });
+export const reviewInvoice = (
+  invoice: InvoiceDetail,
+  decision: "APPROVE" | "REJECT",
+  comment: string,
+  email: string,
+): Promise<InvoiceDetail> =>
+  accountsRequest(`/invoices/${invoice.id}/review`, email, {
+    method: "POST",
+    headers: { "If-Match": `"${invoice.etag}"` },
+    body: JSON.stringify({ decision, comment }),
+  });
+export const issueInvoice = (invoice: InvoiceDetail, email: string): Promise<InvoiceDetail> =>
+  accountsRequest(`/invoices/${invoice.id}/issue`, email, {
+    method: "POST",
+    headers: { "If-Match": `"${invoice.etag}"` },
+  });
+export const sendInvoice = (invoiceId: string, email: string): Promise<InvoiceDetail> =>
+  accountsRequest(`/invoices/${invoiceId}/send`, email, { method: "POST" });
+export const createCreditNote = (
+  invoiceId: string,
+  payload: unknown,
+  email: string,
+): Promise<unknown> =>
+  accountsRequest(`/invoices/${invoiceId}/credit-notes`, email, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+export const createPayment = (payload: unknown, email: string): Promise<Payment> =>
+  accountsRequest("/payments", email, { method: "POST", body: JSON.stringify(payload) });
+export const allocatePayment = (
+  paymentId: string,
+  allocations: unknown[],
+  email: string,
+): Promise<unknown> =>
+  accountsRequest(`/payments/${paymentId}/allocations`, email, {
+    method: "POST",
+    body: JSON.stringify({ allocations }),
+  });
+export const reversePayment = (paymentId: string, reason: string, email: string): Promise<unknown> =>
+  accountsRequest(`/payments/${paymentId}/reverse`, email, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+
+export async function downloadInvoiceArtifact(invoiceId: string, email: string): Promise<void> {
+  const response = await fetch(
+    `${API_ROOT}/t/${DEV_TENANT_SLUG}/invoices/${invoiceId}/artifact`,
+    { headers: { "X-User-Email": email } },
+  );
+  if (!response.ok) throw new Error(`Invoice download failed (${response.status})`);
+  const url = URL.createObjectURL(await response.blob());
+  const link = window.document.createElement("a");
+  link.href = url;
+  link.download = "invoice.pdf";
+  link.click();
+  URL.revokeObjectURL(url);
+}

@@ -13,6 +13,7 @@ DOCUMENT_TYPES = {
     "VISA",
     "PASSPORT",
     "TIMESHEET_SUPPORT",
+    "INVOICE_PDF",
 }
 
 
