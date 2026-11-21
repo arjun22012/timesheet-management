@@ -103,9 +103,13 @@ footer { color: #6b7974; font-size: 0.82rem; padding: 1rem; text-align: center; 
 .record-summary { margin-top: 1.5rem; }
 .record-summary h2 { font-family: Georgia, serif; }
 .record-summary li { margin: 0.45rem 0; }
+.assignment-card, .upload-card { margin-top: 1.5rem; }
+.form-grid.compact { box-shadow: none; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0; }
+.upload-card > p { color: #586660; }
 
 @media (max-width: 700px) {
   header { align-items: flex-start; flex-direction: column; gap: 1rem; }
   nav { flex-wrap: wrap; gap: 0.8rem 1.2rem; }
   .form-grid, .application { grid-template-columns: 1fr; }
+  .form-grid.compact { grid-template-columns: 1fr; }
 }

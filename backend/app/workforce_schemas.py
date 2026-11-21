@@ -1,0 +1,232 @@
+import re
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+
+from app.schemas import clean_text
+
+PHONE_PATTERN = re.compile(r"^\+[1-9]\d{7,14}$")
+CODE_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9_-]{1,29}$")
+
+
+class WorkforceBase(BaseModel):
+    @field_validator("*", mode="before")
+    @classmethod
+    def normalize_strings(cls, value: object) -> object:
+        if isinstance(value, str):
+            normalized = clean_text(value)
+            return normalized or None
+        return value
+
+
+class WorkerCreate(WorkforceBase):
+    employee_number: str = Field(min_length=2, max_length=30)
+    legal_first_name: str = Field(min_length=1, max_length=100)
+    legal_last_name: str = Field(min_length=1, max_length=100)
+    preferred_name: str | None = Field(default=None, max_length=100)
+    work_email: EmailStr
+    phone: str | None = Field(default=None, max_length=20)
+    technology_skills: list[str] = Field(min_length=1, max_length=50)
+    university: str | None = Field(default=None, max_length=200)
+    status: str = Field(default="DRAFT", pattern=r"^(DRAFT|ACTIVE|INACTIVE)$")
+    address_line1: str = Field(min_length=3, max_length=200)
+    address_line2: str | None = Field(default=None, max_length=200)
+    city: str = Field(min_length=2, max_length=120)
+    region: str | None = Field(default=None, max_length=120)
+    postal_code: str = Field(min_length=2, max_length=30)
+    country: str = Field(pattern=r"^[A-Za-z]{2}$")
+    passport_number: str = Field(min_length=4, max_length=100)
+    visa_status: str = Field(min_length=2, max_length=50)
+    visa_expiry_date: date | None = None
+
+    @field_validator("employee_number")
+    @classmethod
+    def validate_number(cls, value: str) -> str:
+        normalized = value.upper()
+        if not CODE_PATTERN.fullmatch(normalized):
+            raise ValueError("invalid employee number")
+        return normalized
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        if value and not PHONE_PATTERN.fullmatch(value):
+            raise ValueError("phone must use E.164 format")
+        return value
+
+    @field_validator("technology_skills")
+    @classmethod
+    def validate_skills(cls, values: list[str]) -> list[str]:
+        cleaned = [clean_text(value) for value in values]
+        if any(not value or len(value) > 100 for value in cleaned):
+            raise ValueError("technology skills must contain 1 to 100 characters")
+        return list(dict.fromkeys(cleaned))
+
+    @field_validator("country")
+    @classmethod
+    def uppercase_country(cls, value: str) -> str:
+        return value.upper()
+
+
+class WorkerRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    employee_number: str
+    legal_first_name: str
+    legal_last_name: str
+    preferred_name: str | None
+    work_email: EmailStr
+    phone: str | None
+    technology_skills: list[str]
+    university: str | None
+    status: str
+    version: int
+    created_at: datetime
+
+
+class WorkerPrivateRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    worker_id: uuid.UUID
+    address_line1: str
+    address_line2: str | None
+    city: str
+    region: str | None
+    postal_code: str
+    country: str
+    passport_number: str
+    visa_status: str
+    visa_expiry_date: date | None
+    version: int
+
+
+class ProjectCreate(WorkforceBase):
+    client_id: uuid.UUID
+    implementation_id: uuid.UUID
+    vendor_id: uuid.UUID
+    code: str = Field(min_length=2, max_length=30)
+    name: str = Field(min_length=2, max_length=200)
+    description: str = Field(min_length=5, max_length=4000)
+    technology_stack: list[str] = Field(min_length=1, max_length=50)
+    status: str = Field(default="PLANNED", pattern=r"^(PLANNED|ACTIVE|ON_HOLD|COMPLETED)$")
+    start_date: date
+    end_date: date | None = None
+    location_type: str = Field(pattern=r"^(REMOTE|HYBRID|ONSITE)$")
+    location_city: str | None = Field(default=None, max_length=120)
+    location_country: str = Field(pattern=r"^[A-Za-z]{2}$")
+    manager_name: str = Field(min_length=2, max_length=160)
+    manager_email: EmailStr
+    manager_phone: str | None = Field(default=None, max_length=20)
+
+    @field_validator("code")
+    @classmethod
+    def validate_code(cls, value: str) -> str:
+        normalized = value.upper()
+        if not CODE_PATTERN.fullmatch(normalized):
+            raise ValueError("invalid project code")
+        return normalized
+
+    @field_validator("manager_phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        if value and not PHONE_PATTERN.fullmatch(value):
+            raise ValueError("phone must use E.164 format")
+        return value
+
+    @field_validator("technology_stack")
+    @classmethod
+    def validate_stack(cls, values: list[str]) -> list[str]:
+        cleaned = [clean_text(value) for value in values]
+        if any(not value or len(value) > 100 for value in cleaned):
+            raise ValueError("technology names must contain 1 to 100 characters")
+        return list(dict.fromkeys(cleaned))
+
+    @field_validator("location_country")
+    @classmethod
+    def uppercase_country(cls, value: str) -> str:
+        return value.upper()
+
+    @model_validator(mode="after")
+    def validate_dates_and_location(self) -> "ProjectCreate":
+        if self.end_date and self.end_date < self.start_date:
+            raise ValueError("project end date cannot precede start date")
+        if self.location_type != "REMOTE" and not self.location_city:
+            raise ValueError("location city is required for hybrid and onsite projects")
+        return self
+
+
+class ProjectRead(ProjectCreate):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    version: int
+    created_at: datetime
+
+
+class WorkerAssignmentCreate(WorkforceBase):
+    worker_id: uuid.UUID
+    project_id: uuid.UUID
+    role_title: str = Field(min_length=2, max_length=120)
+    start_date: date
+    end_date: date | None = None
+
+    @model_validator(mode="after")
+    def validate_dates(self) -> "WorkerAssignmentCreate":
+        if self.end_date and self.end_date < self.start_date:
+            raise ValueError("assignment end date cannot precede start date")
+        return self
+
+
+class WorkerAssignmentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    worker_id: uuid.UUID
+    project_id: uuid.UUID
+    client_id: uuid.UUID
+    implementation_id: uuid.UUID
+    vendor_id: uuid.UUID
+    role_title: str
+    start_date: date
+    end_date: date | None
+
+
+class DocumentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    document_type: str
+    status: str
+    original_filename: str
+    detected_mime: str
+    byte_size: int
+    checksum_sha256: str
+    uploaded_at: datetime
+
+
+class ExtractionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    document_id: uuid.UUID
+    provider: str
+    proposed_expiry_date: date | None
+    confidence: Decimal
+    status: str
+    requires_manual_review: bool
+
+
+class ExtractionConfirm(WorkforceBase):
+    expiry_date: date
+    review_reason: str = Field(min_length=3, max_length=1000)
+
+
+class DocumentUploadResult(BaseModel):
+    document: DocumentRead
+    extraction: ExtractionRead | None = None

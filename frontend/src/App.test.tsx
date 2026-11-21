@@ -25,5 +25,9 @@ describe("company onboarding", () => {
       "href",
       "/operations",
     );
+    expect(screen.getByRole("link", { name: "Workforce" })).toHaveAttribute(
+      "href",
+      "/workforce",
+    );
   });
 });

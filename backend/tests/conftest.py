@@ -38,6 +38,7 @@ def client(engine: Engine, tmp_path: Path) -> Generator[TestClient]:
         environment="test",
         database_url="sqlite+pysqlite://",
         mail_outbox_path=tmp_path / "mail",
+        document_storage_path=tmp_path / "uploads",
     )
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_settings] = lambda: settings

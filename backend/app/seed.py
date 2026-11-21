@@ -13,6 +13,12 @@ from app.models import (
     User,
     Vendor,
 )
+from app.workforce_models import (
+    Project,
+    Worker,
+    WorkerPrivateDetails,
+    WorkerProjectAssignment,
+)
 
 
 def seed() -> None:
@@ -126,48 +132,135 @@ def seed() -> None:
                 select(Vendor).where(Vendor.tenant_id == tenant.id, Vendor.code == "DEMOVENDOR")
             )
             if demo_vendor is None:
+                demo_vendor = Vendor(
+                    tenant_id=tenant.id,
+                    client_id=demo_client.id,
+                    implementation_id=demo_implementation.id,
+                    code="DEMOVENDOR",
+                    legal_name="Demo Technology Vendor Ltd",
+                    trading_name="DemoTech",
+                    vendor_type="SaaS Provider",
+                    website="https://example.com/vendor",
+                    address_line1="20 Supplier Road",
+                    city="Manchester",
+                    postal_code="M1 1AA",
+                    country="GB",
+                    primary_contact_name="Alex Vendor",
+                    primary_contact_title="Account Director",
+                    primary_contact_email="alex.vendor@example.com",
+                    primary_contact_phone="+441612345671",
+                    technical_contact_name="Sam Technical",
+                    technical_contact_email="sam.technical@example.com",
+                    technical_contact_phone="+441612345672",
+                    technology_products=["Identity API", "Support Portal"],
+                    service_description="Synthetic hosted identity and integration support.",
+                    integration_method="REST API",
+                    data_access_level="LIMITED",
+                    support_tier="GOLD",
+                    support_timezone="Europe/London",
+                    support_hours="24x7",
+                    support_email="vendor.support@example.com",
+                    support_phone="+441612345673",
+                    support_portal_url="https://example.com/vendor/support",
+                    escalation_contact_name="Robin Escalation",
+                    escalation_contact_email="robin.escalation@example.com",
+                    escalation_contact_phone="+441612345674",
+                    contract_start_date=date(2026, 1, 1),
+                    contract_end_date=date(2026, 12, 31),
+                    notes="Synthetic demonstration vendor.",
+                    created_by=admin.id,
+                )
+                db.add(demo_vendor)
+                db.flush()
+            demo_worker = db.scalar(
+                select(Worker).where(
+                    Worker.tenant_id == tenant.id,
+                    Worker.employee_number == "EMP001",
+                )
+            )
+            if demo_worker is None:
+                demo_worker = Worker(
+                    tenant_id=tenant.id,
+                    employee_number="EMP001",
+                    legal_first_name="Avery",
+                    legal_last_name="Worker",
+                    preferred_name="Avery",
+                    work_email="avery.worker@example.com",
+                    phone="+442071234580",
+                    technology_skills=["React", "Python", "PostgreSQL"],
+                    university="Example University",
+                    status="ACTIVE",
+                    created_by=admin.id,
+                )
+                db.add(demo_worker)
+                db.flush()
                 db.add(
-                    Vendor(
+                    WorkerPrivateDetails(
+                        worker_id=demo_worker.id,
                         tenant_id=tenant.id,
+                        address_line1="30 Workforce Avenue",
+                        city="London",
+                        postal_code="SE1 1AA",
+                        country="GB",
+                        passport_number="SYNTHETIC-PASSPORT-001",
+                        visa_status="Skilled Worker",
+                        visa_expiry_date=date(2028, 12, 31),
+                        updated_by=admin.id,
+                    )
+                )
+            demo_project = db.scalar(
+                select(Project).where(
+                    Project.tenant_id == tenant.id,
+                    Project.code == "DEMOPROJECT",
+                )
+            )
+            if demo_project is None:
+                demo_project = Project(
+                    tenant_id=tenant.id,
+                    client_id=demo_client.id,
+                    implementation_id=demo_implementation.id,
+                    vendor_id=demo_vendor.id,
+                    code="DEMOPROJECT",
+                    name="Demo Workforce Deployment",
+                    description="Synthetic project for employee placement and contract uploads.",
+                    technology_stack=["React", "FastAPI", "PostgreSQL"],
+                    status="ACTIVE",
+                    start_date=date(2026, 2, 1),
+                    end_date=date(2026, 11, 30),
+                    location_type="HYBRID",
+                    location_city="London",
+                    location_country="GB",
+                    manager_name="Morgan Manager",
+                    manager_email="morgan.manager@example.com",
+                    manager_phone="+442071234581",
+                    created_by=admin.id,
+                )
+                db.add(demo_project)
+                db.flush()
+            assignment = db.scalar(
+                select(WorkerProjectAssignment).where(
+                    WorkerProjectAssignment.tenant_id == tenant.id,
+                    WorkerProjectAssignment.worker_id == demo_worker.id,
+                    WorkerProjectAssignment.project_id == demo_project.id,
+                )
+            )
+            if assignment is None:
+                db.add(
+                    WorkerProjectAssignment(
+                        tenant_id=tenant.id,
+                        worker_id=demo_worker.id,
+                        project_id=demo_project.id,
                         client_id=demo_client.id,
                         implementation_id=demo_implementation.id,
-                        code="DEMOVENDOR",
-                        legal_name="Demo Technology Vendor Ltd",
-                        trading_name="DemoTech",
-                        vendor_type="SaaS Provider",
-                        website="https://example.com/vendor",
-                        address_line1="20 Supplier Road",
-                        city="Manchester",
-                        postal_code="M1 1AA",
-                        country="GB",
-                        primary_contact_name="Alex Vendor",
-                        primary_contact_title="Account Director",
-                        primary_contact_email="alex.vendor@example.com",
-                        primary_contact_phone="+441612345671",
-                        technical_contact_name="Sam Technical",
-                        technical_contact_email="sam.technical@example.com",
-                        technical_contact_phone="+441612345672",
-                        technology_products=["Identity API", "Support Portal"],
-                        service_description="Synthetic hosted identity and integration support.",
-                        integration_method="REST API",
-                        data_access_level="LIMITED",
-                        support_tier="GOLD",
-                        support_timezone="Europe/London",
-                        support_hours="24x7",
-                        support_email="vendor.support@example.com",
-                        support_phone="+441612345673",
-                        support_portal_url="https://example.com/vendor/support",
-                        escalation_contact_name="Robin Escalation",
-                        escalation_contact_email="robin.escalation@example.com",
-                        escalation_contact_phone="+441612345674",
-                        contract_start_date=date(2026, 1, 1),
-                        contract_end_date=date(2026, 12, 31),
-                        notes="Synthetic demonstration vendor.",
+                        vendor_id=demo_vendor.id,
+                        role_title="Software Engineer",
+                        start_date=date(2026, 2, 1),
+                        end_date=date(2026, 11, 30),
                         created_by=admin.id,
                     )
                 )
             db.commit()
-    print("Seeded platform admin, isolated tenants, and operational onboarding demos.")
+    print("Seeded platform admin, isolated tenants, workforce, and project demos.")
 
 
 if __name__ == "__main__":

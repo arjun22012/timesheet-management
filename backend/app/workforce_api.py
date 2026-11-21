@@ -1,0 +1,564 @@
+import uuid
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.config import Settings, get_settings
+from app.database import get_db
+from app.document_storage import resolve_document_path, validate_and_store
+from app.models import AuditEvent, Vendor
+from app.security import Actor, get_actor, resolve_tenant
+from app.services import claim_idempotency_key
+from app.workforce_models import (
+    Document,
+    DocumentExtraction,
+    Project,
+    ProjectDocument,
+    Worker,
+    WorkerDocument,
+    WorkerPrivateDetails,
+    WorkerProjectAssignment,
+)
+from app.workforce_schemas import (
+    DocumentRead,
+    DocumentUploadResult,
+    ExtractionConfirm,
+    ExtractionRead,
+    ProjectCreate,
+    ProjectRead,
+    WorkerAssignmentCreate,
+    WorkerAssignmentRead,
+    WorkerCreate,
+    WorkerPrivateRead,
+    WorkerRead,
+)
+
+router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["workforce and projects"])
+MANAGER_ROLES = {"COMPANY_ADMIN", "OPERATIONS_MANAGER"}
+PRIVATE_ROLES = {"COMPANY_ADMIN", "COMPLIANCE_MANAGER"}
+DOCUMENT_ROLES = MANAGER_ROLES | {"COMPLIANCE_MANAGER"}
+
+
+def require_role(role: str, allowed: set[str], detail: str) -> None:
+    if role not in allowed:
+        raise HTTPException(status_code=403, detail=detail)
+
+
+def commit_or_conflict(db: Session, resource: object) -> None:
+    try:
+        db.commit()
+        db.refresh(resource)
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail="Duplicate or invalid tenant relationship"
+        ) from error
+
+
+@router.get("/workers", response_model=list[WorkerRead])
+def list_workers(
+    tenant_slug: str,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[Worker]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, MANAGER_ROLES | PRIVATE_ROLES, "Worker read required")
+    return list(
+        db.scalars(
+            select(Worker)
+            .where(Worker.tenant_id == context.tenant.id)
+            .order_by(Worker.legal_last_name, Worker.legal_first_name)
+        ).all()
+    )
+
+
+@router.post("/workers", response_model=WorkerRead, status_code=status.HTTP_201_CREATED)
+def create_worker(
+    tenant_slug: str,
+    payload: WorkerCreate,
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=8),
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> Worker:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, MANAGER_ROLES, "Worker create required")
+    replay = claim_idempotency_key(
+        db,
+        actor=actor.user,
+        operation="worker.create",
+        key=idempotency_key,
+        resource_id=payload.employee_number,
+        tenant_id=context.tenant.id,
+    )
+    if replay:
+        existing = db.scalar(
+            select(Worker).where(
+                Worker.tenant_id == context.tenant.id,
+                Worker.employee_number == replay,
+            )
+        )
+        if existing:
+            return existing
+
+    data = payload.model_dump()
+    private_names = {
+        "address_line1",
+        "address_line2",
+        "city",
+        "region",
+        "postal_code",
+        "country",
+        "passport_number",
+        "visa_status",
+        "visa_expiry_date",
+    }
+    private_data = {name: data.pop(name) for name in private_names}
+    worker = Worker(
+        id=uuid.uuid4(),
+        tenant_id=context.tenant.id,
+        created_by=actor.user.id,
+        **data,
+    )
+    private = WorkerPrivateDetails(
+        worker_id=worker.id,
+        tenant_id=context.tenant.id,
+        updated_by=actor.user.id,
+        **private_data,
+    )
+    db.add_all([worker, private])
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="worker.create",
+            resource_type="worker",
+            resource_id=str(worker.id),
+            reason="Sensitive fields stored in dedicated private record",
+        )
+    )
+    commit_or_conflict(db, worker)
+    return worker
+
+
+@router.get("/workers/{worker_id}/private", response_model=WorkerPrivateRead)
+def read_worker_private(
+    tenant_slug: str,
+    worker_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> WorkerPrivateDetails:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(
+        context.membership.role,
+        PRIVATE_ROLES,
+        "worker.private.read permission required",
+    )
+    private = db.scalar(
+        select(WorkerPrivateDetails).where(
+            WorkerPrivateDetails.worker_id == worker_id,
+            WorkerPrivateDetails.tenant_id == context.tenant.id,
+        )
+    )
+    if private is None:
+        raise HTTPException(status_code=404, detail="Worker private details not found")
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="worker.private.read",
+            resource_type="worker",
+            resource_id=str(worker_id),
+            reason="Explicit sensitive-field access",
+        )
+    )
+    db.commit()
+    return private
+
+
+@router.get("/projects", response_model=list[ProjectRead])
+def list_projects(
+    tenant_slug: str,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[Project]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, MANAGER_ROLES, "Project read required")
+    return list(
+        db.scalars(
+            select(Project).where(Project.tenant_id == context.tenant.id).order_by(Project.name)
+        ).all()
+    )
+
+
+@router.post("/projects", response_model=ProjectRead, status_code=status.HTTP_201_CREATED)
+def create_project(
+    tenant_slug: str,
+    payload: ProjectCreate,
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=8),
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> Project:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, MANAGER_ROLES, "Project create required")
+    chain = db.scalar(
+        select(Vendor).where(
+            Vendor.id == payload.vendor_id,
+            Vendor.client_id == payload.client_id,
+            Vendor.implementation_id == payload.implementation_id,
+            Vendor.tenant_id == context.tenant.id,
+        )
+    )
+    if chain is None:
+        raise HTTPException(status_code=404, detail="Client/implementation/vendor chain not found")
+    replay = claim_idempotency_key(
+        db,
+        actor=actor.user,
+        operation="project.create",
+        key=idempotency_key,
+        resource_id=payload.code,
+        tenant_id=context.tenant.id,
+    )
+    if replay:
+        existing = db.scalar(
+            select(Project).where(
+                Project.tenant_id == context.tenant.id,
+                Project.code == replay,
+            )
+        )
+        if existing:
+            return existing
+    project = Project(
+        id=uuid.uuid4(),
+        tenant_id=context.tenant.id,
+        created_by=actor.user.id,
+        **payload.model_dump(),
+    )
+    db.add(project)
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="project.create",
+            resource_type="project",
+            resource_id=str(project.id),
+        )
+    )
+    commit_or_conflict(db, project)
+    return project
+
+
+@router.post(
+    "/worker-project-assignments",
+    response_model=WorkerAssignmentRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def assign_worker(
+    tenant_slug: str,
+    payload: WorkerAssignmentCreate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> WorkerProjectAssignment:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, MANAGER_ROLES, "Worker assignment required")
+    worker = db.scalar(
+        select(Worker).where(
+            Worker.id == payload.worker_id,
+            Worker.tenant_id == context.tenant.id,
+        )
+    )
+    project = db.scalar(
+        select(Project).where(
+            Project.id == payload.project_id,
+            Project.tenant_id == context.tenant.id,
+        )
+    )
+    if worker is None or project is None:
+        raise HTTPException(status_code=404, detail="Worker or project not found")
+    assignment = WorkerProjectAssignment(
+        tenant_id=context.tenant.id,
+        worker_id=worker.id,
+        project_id=project.id,
+        client_id=project.client_id,
+        implementation_id=project.implementation_id,
+        vendor_id=project.vendor_id,
+        role_title=payload.role_title,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        created_by=actor.user.id,
+    )
+    db.add(assignment)
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="worker.project.assign",
+            resource_type="worker_project_assignment",
+            resource_id=str(assignment.id),
+        )
+    )
+    commit_or_conflict(db, assignment)
+    return assignment
+
+
+def create_document(
+    *,
+    db: Session,
+    tenant_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    owner_type: str,
+    owner_id: uuid.UUID,
+    document_type: str,
+    upload: UploadFile,
+    settings: Settings,
+) -> tuple[Document, DocumentExtraction | None, Path]:
+    document_id = uuid.uuid4()
+    stored = validate_and_store(
+        upload.file,
+        upload.filename or "document",
+        tenant_id,
+        document_id,
+        settings,
+    )
+    document = Document(
+        id=document_id,
+        tenant_id=tenant_id,
+        document_type=document_type,
+        object_key=stored.object_key,
+        original_filename=(upload.filename or "document")[:255],
+        safe_filename=stored.safe_filename,
+        detected_mime=stored.detected_mime,
+        byte_size=stored.byte_size,
+        checksum_sha256=stored.checksum_sha256,
+        uploaded_by=actor_id,
+    )
+    db.add(document)
+    if owner_type == "worker":
+        db.add(
+            WorkerDocument(
+                document_id=document.id,
+                tenant_id=tenant_id,
+                worker_id=owner_id,
+            )
+        )
+    else:
+        db.add(
+            ProjectDocument(
+                document_id=document.id,
+                tenant_id=tenant_id,
+                project_id=owner_id,
+            )
+        )
+    extraction = None
+    if document_type in {"VISA", "PASSPORT"}:
+        extraction = DocumentExtraction(
+            tenant_id=tenant_id,
+            document_id=document.id,
+            provider="local-safe-fallback",
+            provider_version="1",
+            proposed_expiry_date=None,
+            confidence=Decimal("0"),
+            status="MANUAL_REVIEW",
+            requires_manual_review=True,
+        )
+        db.add(extraction)
+    db.add(
+        AuditEvent(
+            tenant_id=tenant_id,
+            actor_id=actor_id,
+            action="document.upload.validated",
+            resource_type="document",
+            resource_id=str(document.id),
+            reason=(
+                f"owner={owner_type}; type={document_type}; mime={stored.detected_mime}; "
+                f"bytes={stored.byte_size}; checksum={stored.checksum_sha256}"
+            ),
+        )
+    )
+    try:
+        db.commit()
+        db.refresh(document)
+        if extraction:
+            db.refresh(extraction)
+    except Exception:
+        db.rollback()
+        stored.path.unlink(missing_ok=True)
+        raise
+    return document, extraction, stored.path
+
+
+@router.post(
+    "/workers/{worker_id}/documents",
+    response_model=DocumentUploadResult,
+    status_code=status.HTTP_201_CREATED,
+)
+def upload_worker_document(
+    tenant_slug: str,
+    worker_id: uuid.UUID,
+    document_type: str = Form(pattern=r"^(VISA|PASSPORT)$"),
+    file: UploadFile = File(),
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> DocumentUploadResult:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, DOCUMENT_ROLES, "Worker document upload required")
+    worker = db.scalar(
+        select(Worker).where(
+            Worker.id == worker_id,
+            Worker.tenant_id == context.tenant.id,
+        )
+    )
+    if worker is None:
+        raise HTTPException(status_code=404, detail="Worker not found")
+    document, extraction, _ = create_document(
+        db=db,
+        tenant_id=context.tenant.id,
+        actor_id=actor.user.id,
+        owner_type="worker",
+        owner_id=worker.id,
+        document_type=document_type,
+        upload=file,
+        settings=settings,
+    )
+    return DocumentUploadResult(
+        document=DocumentRead.model_validate(document),
+        extraction=ExtractionRead.model_validate(extraction) if extraction else None,
+    )
+
+
+@router.post(
+    "/projects/{project_id}/documents",
+    response_model=DocumentUploadResult,
+    status_code=status.HTTP_201_CREATED,
+)
+def upload_project_document(
+    tenant_slug: str,
+    project_id: uuid.UUID,
+    document_type: str = Form(pattern=r"^(MSA|PO|OTHER_CONTRACT)$"),
+    file: UploadFile = File(),
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> DocumentUploadResult:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, MANAGER_ROLES, "Project document upload required")
+    project = db.scalar(
+        select(Project).where(
+            Project.id == project_id,
+            Project.tenant_id == context.tenant.id,
+        )
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    document, extraction, _ = create_document(
+        db=db,
+        tenant_id=context.tenant.id,
+        actor_id=actor.user.id,
+        owner_type="project",
+        owner_id=project.id,
+        document_type=document_type,
+        upload=file,
+        settings=settings,
+    )
+    return DocumentUploadResult(
+        document=DocumentRead.model_validate(document),
+        extraction=ExtractionRead.model_validate(extraction) if extraction else None,
+    )
+
+
+@router.post("/documents/{document_id}/extraction/confirm", response_model=ExtractionRead)
+def confirm_expiry(
+    tenant_slug: str,
+    document_id: uuid.UUID,
+    payload: ExtractionConfirm,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> DocumentExtraction:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, PRIVATE_ROLES, "document.verify permission required")
+    extraction = db.scalar(
+        select(DocumentExtraction).where(
+            DocumentExtraction.document_id == document_id,
+            DocumentExtraction.tenant_id == context.tenant.id,
+        )
+    )
+    document = db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.tenant_id == context.tenant.id,
+        )
+    )
+    if extraction is None or document is None:
+        raise HTTPException(status_code=404, detail="Extraction not found")
+    extraction.proposed_expiry_date = payload.expiry_date
+    extraction.status = "CONFIRMED"
+    extraction.requires_manual_review = False
+    extraction.reviewer_id = actor.user.id
+    extraction.reviewed_at = datetime.now(UTC)
+    document.status = "VERIFIED"
+    if document.document_type == "VISA":
+        owner = db.scalar(
+            select(WorkerDocument).where(
+                WorkerDocument.document_id == document.id,
+                WorkerDocument.tenant_id == context.tenant.id,
+            )
+        )
+        if owner:
+            private = db.scalar(
+                select(WorkerPrivateDetails).where(
+                    WorkerPrivateDetails.worker_id == owner.worker_id,
+                    WorkerPrivateDetails.tenant_id == context.tenant.id,
+                )
+            )
+            if private:
+                private.visa_expiry_date = payload.expiry_date
+                private.updated_by = actor.user.id
+                private.updated_at = datetime.now(UTC)
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="document.expiry.confirm",
+            resource_type="document",
+            resource_id=str(document.id),
+            reason=payload.review_reason,
+        )
+    )
+    db.commit()
+    db.refresh(extraction)
+    return extraction
+
+
+@router.get("/documents/{document_id}/download")
+def download_document(
+    tenant_slug: str,
+    document_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> FileResponse:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, DOCUMENT_ROLES, "Document read required")
+    document = db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.tenant_id == context.tenant.id,
+        )
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    path = resolve_document_path(document.object_key, settings)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Document content not found")
+    return FileResponse(
+        path,
+        media_type=document.detected_mime,
+        filename=document.safe_filename,
+        headers={"Cache-Control": "private, no-store"},
+    )

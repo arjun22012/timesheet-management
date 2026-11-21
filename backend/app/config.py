@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     platform_admin_emails: str = "admin@platform.local"
     mail_backend: Literal["file", "smtp"] = "file"
     mail_outbox_path: Path = Path("var/mail")
+    document_storage_backend: Literal["local", "s3"] = "local"
+    document_storage_path: Path = Path("var/uploads")
+    document_max_bytes: int = 20 * 1024 * 1024
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_username: str | None = None
@@ -29,6 +32,8 @@ class Settings(BaseSettings):
                 raise ValueError("WORKFORCE_DEV_AUTH_ENABLED must be false in production")
             if self.mail_backend == "file":
                 raise ValueError("file mail backend is development-only")
+            if self.document_storage_backend == "local":
+                raise ValueError("local document storage is development-only")
         if self.mail_backend == "smtp" and not self.smtp_host:
             raise ValueError("SMTP host is required for the smtp mail backend")
         return self

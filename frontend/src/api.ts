@@ -149,3 +149,102 @@ export function createVendor(payload: unknown): Promise<Vendor> {
     body: JSON.stringify(payload),
   });
 }
+
+export interface Worker {
+  id: string;
+  employee_number: string;
+  legal_first_name: string;
+  legal_last_name: string;
+  preferred_name: string | null;
+  work_email: string;
+  technology_skills: string[];
+  university: string | null;
+  status: string;
+}
+
+export interface Project {
+  id: string;
+  client_id: string;
+  implementation_id: string;
+  vendor_id: string;
+  code: string;
+  name: string;
+  status: string;
+  start_date: string;
+  end_date: string | null;
+}
+
+export interface DocumentUploadResult {
+  document: {
+    id: string;
+    document_type: string;
+    detected_mime: string;
+    byte_size: number;
+    checksum_sha256: string;
+  };
+  extraction: {
+    id: string;
+    status: string;
+    confidence: string;
+    requires_manual_review: boolean;
+  } | null;
+}
+
+export const listWorkers = (): Promise<Worker[]> => tenantRequest("/workers");
+export const listProjects = (): Promise<Project[]> => tenantRequest("/projects");
+
+export function createWorker(payload: unknown): Promise<Worker> {
+  return tenantRequest("/workers", {
+    method: "POST",
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createProject(payload: unknown): Promise<Project> {
+  return tenantRequest("/projects", {
+    method: "POST",
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function assignWorker(payload: unknown): Promise<unknown> {
+  return tenantRequest("/worker-project-assignments", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+async function uploadDocument(path: string, documentType: string, file: File): Promise<DocumentUploadResult> {
+  const data = new FormData();
+  data.set("document_type", documentType);
+  data.set("file", file);
+  const response = await fetch(`${API_ROOT}/t/${DEV_TENANT_SLUG}${path}`, {
+    method: "POST",
+    headers: { "X-User-Email": DEV_TENANT_USER },
+    body: data,
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(problem?.detail ?? `Upload failed (${response.status})`);
+  }
+  return response.json() as Promise<DocumentUploadResult>;
+}
+
+export const uploadWorkerDocument = (workerId: string, documentType: string, file: File) =>
+  uploadDocument(`/workers/${workerId}/documents`, documentType, file);
+
+export const uploadProjectDocument = (projectId: string, documentType: string, file: File) =>
+  uploadDocument(`/projects/${projectId}/documents`, documentType, file);
+
+export function confirmDocumentExpiry(
+  documentId: string,
+  expiryDate: string,
+  reviewReason: string,
+): Promise<unknown> {
+  return tenantRequest(`/documents/${documentId}/extraction/confirm`, {
+    method: "POST",
+    body: JSON.stringify({ expiry_date: expiryDate, review_reason: reviewReason }),
+  });
+}

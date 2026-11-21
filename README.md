@@ -125,6 +125,35 @@ Use the `acme-demo` company administrator development identity:
 The UI exposes the same order under `/operations`. Implementation creation requires a client.
 Vendor creation requires a client and an implementation belonging to that same client.
 
+## Employee and project onboarding
+
+The `/workforce` UI and tenant APIs provide:
+
+- Employee creation with public names/contact/technology/university fields and a dedicated private
+  record for address, passport number, visa status, and verified visa expiry.
+- Project creation with client → implementation → vendor integrity, dates, location, technology,
+  and manager contacts.
+- Employee-to-project assignment that snapshots the project client, implementation, and vendor IDs
+  behind composite tenant foreign keys.
+- VISA/passport and MSA/PO/other-contract upload endpoints. Local files are stored outside the web
+  root under random object keys; production settings reject this local adapter.
+
+Uploads enforce the 20 MB limit after reading the actual object, identify PDF/JPEG/PNG from magic
+bytes rather than browser MIME or extension, reject unsupported/encrypted PDF and obvious executable
+content, calculate SHA-256, and create the document only after validation succeeds. Typed worker and
+project owner tables are tenant-consistent. PostgreSQL deferred constraint triggers, protected by a
+transaction advisory lock, require exactly one primary owner at commit.
+
+The safe local extraction adapter never guesses an expiry date. It records confidence `0`,
+`MANUAL_REVIEW`, and `requires_manual_review=true`; a privileged reviewer must compare the source and
+explicitly confirm an expiry. Confirmed VISA expiry updates the private worker record and emits an
+audit event. A production OCR provider remains feature-flagged and requires security, residency,
+DPA, and accuracy approval.
+
+Ordinary worker list responses never include address, passport, or visa fields. The dedicated
+`/workers/{id}/private` endpoint is restricted to company administrators and compliance managers,
+and every successful private read is audited.
+
 ## Architecture audit allocation
 
 Implemented in the foundation/onboarding schema:
@@ -133,6 +162,9 @@ Implemented in the foundation/onboarding schema:
 - Tenant-consistent composite foreign keys for operational onboarding.
 - Database rejection of audit update/delete/truncate.
 - Cross-tenant read and relationship tests.
+- Post-upload size/MIME/checksum/object-key validation for this slice's worker/project documents.
+- Typed worker/project document owners with exactly-one-primary-owner PostgreSQL enforcement.
+- Dedicated worker-private response schemas, role checks, and audited private reads.
 
 Required in Phase 0 identity/deployment hardening:
 
@@ -141,12 +173,11 @@ Required in Phase 0 identity/deployment hardening:
 
 Required in Phase 1 workforce/documents:
 
-- Dedicated encrypted worker-private tables and field-level unmask/export permissions with audit.
-- Typed document-owner link tables with exactly-one-primary-owner enforcement.
-- Post-upload actual byte-size, content-sniffed MIME, checksum, object-key, and upload-owner checks
-  before a document version exists.
-- Retention policies, legal holds, disposal evidence, extraction/retry/callback APIs, malware scan,
-  and OCR behind a feature flag with manual fallback and mandatory human confirmation.
+- Field encryption/tokenization and purpose-bound private unmask/export workflows beyond the
+  dedicated schemas and role checks delivered here.
+- Retention policies, legal holds, disposal evidence, extraction retry/provider-callback APIs,
+  malware scanning, and a production OCR adapter behind a feature flag. Manual fallback and
+  mandatory human confirmation are already delivered.
 
 Required in Phase 2 timesheets:
 

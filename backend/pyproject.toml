@@ -13,6 +13,7 @@ dependencies = [
   "fastapi>=0.116,<1",
   "psycopg[binary]>=3.2,<4",
   "pydantic-settings>=2.10,<3",
+  "python-multipart>=0.0.20,<1",
   "sqlalchemy>=2.0.41,<3",
   "tzdata>=2025.2",
   "uvicorn[standard]>=0.35,<1",
@@ -43,6 +44,7 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 "app/api.py" = ["B008"]
 "app/operations_api.py" = ["B008"]
 "app/security.py" = ["B008"]
+"app/workforce_api.py" = ["B008"]
 
 [tool.mypy]
 python_version = "3.13"
