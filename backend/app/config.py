@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     document_storage_backend: Literal["local", "s3"] = "local"
     document_storage_path: Path = Path("var/uploads")
     document_max_bytes: int = 20 * 1024 * 1024
+    extraction_callback_secret: str = "local-development-only"
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_username: str | None = None
@@ -34,6 +35,11 @@ class Settings(BaseSettings):
                 raise ValueError("file mail backend is development-only")
             if self.document_storage_backend == "local":
                 raise ValueError("local document storage is development-only")
+            if (
+                self.extraction_callback_secret == "local-development-only"
+                or len(self.extraction_callback_secret) < 32
+            ):
+                raise ValueError("a random 32+ character extraction callback secret is required")
         if self.mail_backend == "smtp" and not self.smtp_host:
             raise ValueError("SMTP host is required for the smtp mail backend")
         return self

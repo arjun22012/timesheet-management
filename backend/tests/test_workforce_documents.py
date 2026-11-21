@@ -60,19 +60,23 @@ def project_payload(client_id: str, implementation_id: str, vendor_id: str) -> d
     }
 
 
-def setup_chain(client: TestClient, headers: dict[str, str]) -> tuple[str, str, str]:
+def setup_chain(
+    client: TestClient,
+    headers: dict[str, str],
+    tenant_slug: str = "workforce",
+) -> tuple[str, str, str]:
     created_client = client.post(
-        "/api/v1/t/workforce/clients",
+        f"/api/v1/t/{tenant_slug}/clients",
         json=client_payload("WFCLIENT"),
         headers=headers,
     ).json()
     implementation = client.post(
-        "/api/v1/t/workforce/implementations",
+        f"/api/v1/t/{tenant_slug}/implementations",
         json=implementation_payload(created_client["id"]),
         headers=headers,
     ).json()
     vendor = client.post(
-        "/api/v1/t/workforce/vendors",
+        f"/api/v1/t/{tenant_slug}/vendors",
         json=vendor_payload(created_client["id"], implementation["id"]),
         headers=headers,
     ).json()

@@ -201,7 +201,7 @@ class Document(Base):
             name="ck_documents_type",
         ),
         CheckConstraint(
-            "status IN ('PENDING_REVIEW', 'VERIFIED', 'REJECTED')",
+            "status IN ('PENDING_REVIEW', 'VERIFIED', 'REJECTED', 'EXPIRED', 'ARCHIVED')",
             name="ck_documents_status",
         ),
         CheckConstraint("byte_size > 0 AND byte_size <= 20971520", name="ck_documents_size"),
@@ -219,6 +219,21 @@ class Document(Base):
     checksum_sha256: Mapped[str] = mapped_column(String(64))
     uploaded_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    category_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("document_categories.id"), index=True
+    )
+    retention_policy_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("retention_policies.id"), index=True
+    )
+    title: Mapped[str | None] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    expiration_date: Mapped[date | None] = mapped_column(Date, index=True)
+    metadata_json: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    current_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("document_versions.id"),
+        index=True,
+    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class WorkerDocument(Base):
@@ -292,3 +307,225 @@ class DocumentExtraction(Base):
     reviewer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DocumentCategory(Base):
+    __tablename__ = "document_categories"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "name", name="uq_document_categories_tenant_name"),
+        UniqueConstraint("id", "tenant_id", name="uq_document_categories_id_tenant"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str | None] = mapped_column(Text)
+    allowed_document_types: Mapped[list[str]] = mapped_column(JSON)
+    expiry_required: Mapped[bool] = mapped_column(Boolean, default=False)
+    sensitivity: Mapped[str] = mapped_column(String(30), default="CONFIDENTIAL")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RetentionPolicy(Base):
+    __tablename__ = "retention_policies"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["category_id", "tenant_id"],
+            ["document_categories.id", "document_categories.tenant_id"],
+            name="fk_retention_policy_category_tenant",
+        ),
+        UniqueConstraint("tenant_id", "name", name="uq_retention_policies_tenant_name"),
+        UniqueConstraint("id", "tenant_id", name="uq_retention_policies_id_tenant"),
+        CheckConstraint("retention_days > 0", name="ck_retention_policy_days"),
+        CheckConstraint("disposal_action IN ('ARCHIVE', 'DELETE')", name="ck_retention_action"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    category_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    retention_days: Mapped[int] = mapped_column(Integer)
+    disposal_action: Mapped[str] = mapped_column(String(20))
+    review_required: Mapped[bool] = mapped_column(Boolean, default=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DocumentVersion(Base):
+    __tablename__ = "document_versions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["document_id", "tenant_id"],
+            ["documents.id", "documents.tenant_id"],
+            name="fk_document_versions_document_tenant",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "document_id",
+            "version_number",
+            name="uq_document_versions_number",
+        ),
+        UniqueConstraint("id", "tenant_id", name="uq_document_versions_id_tenant"),
+        CheckConstraint("byte_size > 0 AND byte_size <= 20971520", name="ck_versions_size"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    document_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    version_number: Mapped[int] = mapped_column(Integer)
+    object_key: Mapped[str] = mapped_column(String(500))
+    original_filename: Mapped[str] = mapped_column(String(255))
+    safe_filename: Mapped[str] = mapped_column(String(255))
+    detected_mime: Mapped[str] = mapped_column(String(100))
+    byte_size: Mapped[int] = mapped_column(Integer)
+    checksum_sha256: Mapped[str] = mapped_column(String(64))
+    uploaded_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    replaced_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("document_versions.id")
+    )
+
+
+class ClientDocument(Base):
+    __tablename__ = "client_documents"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["document_id", "tenant_id"],
+            ["documents.id", "documents.tenant_id"],
+            name="fk_client_documents_document_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["client_id", "tenant_id"],
+            ["clients.id", "clients.tenant_id"],
+            name="fk_client_documents_client_tenant",
+        ),
+        UniqueConstraint("document_id", name="uq_client_documents_document"),
+    )
+
+    document_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    client_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ImplementationDocument(Base):
+    __tablename__ = "implementation_documents"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["document_id", "tenant_id"],
+            ["documents.id", "documents.tenant_id"],
+            name="fk_implementation_documents_document_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["implementation_id", "tenant_id"],
+            ["implementations.id", "implementations.tenant_id"],
+            name="fk_implementation_documents_implementation_tenant",
+        ),
+        UniqueConstraint("document_id", name="uq_implementation_documents_document"),
+    )
+
+    document_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    implementation_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class VendorDocument(Base):
+    __tablename__ = "vendor_documents"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["document_id", "tenant_id"],
+            ["documents.id", "documents.tenant_id"],
+            name="fk_vendor_documents_document_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["vendor_id", "tenant_id"],
+            ["vendors.id", "vendors.tenant_id"],
+            name="fk_vendor_documents_vendor_tenant",
+        ),
+        UniqueConstraint("document_id", name="uq_vendor_documents_document"),
+    )
+
+    document_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    vendor_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class LegalHold(Base):
+    __tablename__ = "legal_holds"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["document_id", "tenant_id"],
+            ["documents.id", "documents.tenant_id"],
+            name="fk_legal_holds_document_tenant",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    document_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    reason: Mapped[str] = mapped_column(Text)
+    authority: Mapped[str] = mapped_column(String(200))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    released_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    release_reason: Mapped[str | None] = mapped_column(Text)
+
+
+class DisposalJob(Base):
+    __tablename__ = "disposal_jobs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["document_id", "tenant_id"],
+            ["documents.id", "documents.tenant_id"],
+            name="fk_disposal_jobs_document_tenant",
+        ),
+        CheckConstraint(
+            "status IN ('PENDING_APPROVAL', 'COMPLETED', 'BLOCKED')",
+            name="ck_disposal_jobs_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    document_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    action: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(30))
+    reason: Mapped[str] = mapped_column(Text)
+    evidence: Mapped[str | None] = mapped_column(Text)
+    requested_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    completed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ExtractionJob(Base):
+    __tablename__ = "extraction_jobs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["document_id", "tenant_id"],
+            ["documents.id", "documents.tenant_id"],
+            name="fk_extraction_jobs_document_tenant",
+        ),
+        CheckConstraint(
+            "status IN ('QUEUED', 'MANUAL_REVIEW', 'SUCCEEDED', 'FAILED')",
+            name="ck_extraction_jobs_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    document_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    provider: Mapped[str] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(30))
+    attempts: Mapped[int] = mapped_column(Integer, default=1)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

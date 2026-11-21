@@ -7,6 +7,8 @@ from fastapi.responses import JSONResponse
 from app.api import router
 from app.config import get_settings
 from app.operations_api import router as operations_router
+from app.repository_api import internal_router as repository_internal_router
+from app.repository_api import router as repository_router
 from app.workforce_api import router as workforce_router
 
 settings = get_settings()
@@ -27,6 +29,8 @@ app.add_middleware(
 app.include_router(router)
 app.include_router(operations_router)
 app.include_router(workforce_router)
+app.include_router(repository_router)
+app.include_router(repository_internal_router)
 
 
 @app.middleware("http")

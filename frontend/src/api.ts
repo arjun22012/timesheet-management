@@ -248,3 +248,150 @@ export function confirmDocumentExpiry(
     body: JSON.stringify({ expiry_date: expiryDate, review_reason: reviewReason }),
   });
 }
+
+export interface DocumentCategory {
+  id: string;
+  name: string;
+  description: string | null;
+  allowed_document_types: string[];
+  expiry_required: boolean;
+  sensitivity: string;
+  active: boolean;
+}
+
+export interface RetentionPolicy {
+  id: string;
+  category_id: string | null;
+  name: string;
+  retention_days: number;
+  disposal_action: "ARCHIVE" | "DELETE";
+  review_required: boolean;
+  active: boolean;
+}
+
+export interface RepositoryDocument {
+  id: string;
+  category_id: string | null;
+  retention_policy_id: string | null;
+  document_type: string;
+  title: string | null;
+  description: string | null;
+  status: string;
+  expiration_date: string | null;
+  metadata_json: Record<string, unknown>;
+  current_version_id: string | null;
+  uploaded_at: string;
+}
+
+export interface DocumentVersion {
+  id: string;
+  version_number: number;
+  original_filename: string;
+  detected_mime: string;
+  byte_size: number;
+  checksum_sha256: string;
+  uploaded_at: string;
+}
+
+export interface ExtractionJob {
+  id: string;
+  document_id: string;
+  provider: string;
+  status: string;
+  attempts: number;
+  last_error: string | null;
+  updated_at: string;
+}
+
+export interface DisposalJob {
+  id: string;
+  document_id: string;
+  action: string;
+  status: string;
+  reason: string;
+  evidence: string | null;
+}
+
+export const listDocumentCategories = (): Promise<DocumentCategory[]> =>
+  tenantRequest("/document-categories");
+export const listRetentionPolicies = (): Promise<RetentionPolicy[]> =>
+  tenantRequest("/retention-policies");
+export const listRepositoryDocuments = (query = ""): Promise<RepositoryDocument[]> =>
+  tenantRequest(`/documents${query ? `?query=${encodeURIComponent(query)}` : ""}`);
+export const listDocumentVersions = (documentId: string): Promise<DocumentVersion[]> =>
+  tenantRequest(`/documents/${documentId}/versions`);
+export const listExtractionJobs = (documentId: string): Promise<ExtractionJob[]> =>
+  tenantRequest(`/documents/${documentId}/extractions`);
+export const listDisposalJobs = (): Promise<DisposalJob[]> => tenantRequest("/disposal-jobs");
+
+export function createDocumentCategory(payload: unknown): Promise<DocumentCategory> {
+  return tenantRequest("/document-categories", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createRetentionPolicy(payload: unknown): Promise<RetentionPolicy> {
+  return tenantRequest("/retention-policies", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function uploadRepositoryDocument(data: FormData): Promise<RepositoryDocument> {
+  const response = await fetch(`${API_ROOT}/t/${DEV_TENANT_SLUG}/documents`, {
+    method: "POST",
+    headers: { "X-User-Email": DEV_TENANT_USER },
+    body: data,
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(problem?.detail ?? `Upload failed (${response.status})`);
+  }
+  return response.json() as Promise<RepositoryDocument>;
+}
+
+export async function replaceRepositoryDocument(documentId: string, file: File): Promise<DocumentVersion> {
+  const data = new FormData();
+  data.set("file", file);
+  const response = await fetch(
+    `${API_ROOT}/t/${DEV_TENANT_SLUG}/documents/${documentId}/replace`,
+    {
+      method: "POST",
+      headers: { "X-User-Email": DEV_TENANT_USER },
+      body: data,
+    },
+  );
+  if (!response.ok) throw new Error(`Replacement failed (${response.status})`);
+  return response.json() as Promise<DocumentVersion>;
+}
+
+export async function downloadRepositoryDocument(documentId: string): Promise<void> {
+  const response = await fetch(
+    `${API_ROOT}/t/${DEV_TENANT_SLUG}/documents/${documentId}/download`,
+    { headers: { "X-User-Email": DEV_TENANT_USER } },
+  );
+  if (!response.ok) throw new Error(`Download failed (${response.status})`);
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = window.document.createElement("a");
+  link.href = url;
+  link.download = response.headers.get("content-disposition")?.match(/filename="?([^"]+)/)?.[1] ?? "document";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export const createLegalHold = (documentId: string, reason: string, authority: string) =>
+  tenantRequest("/legal-holds", {
+    method: "POST",
+    body: JSON.stringify({ document_id: documentId, reason, authority }),
+  });
+
+export const requestDocumentDisposal = (documentId: string, reason: string): Promise<DisposalJob> =>
+  tenantRequest("/disposal-jobs", {
+    method: "POST",
+    body: JSON.stringify({ document_id: documentId, reason }),
+  });
+
+export const retryDocumentExtraction = (documentId: string): Promise<ExtractionJob> =>
+  tenantRequest(`/documents/${documentId}/extractions/retry`, { method: "POST" });

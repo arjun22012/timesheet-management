@@ -13,6 +13,7 @@ import {
   type CompanyApplication,
 } from "./api";
 import { Operations } from "./Operations";
+import { Documents } from "./Documents";
 import { Workforce } from "./Workforce";
 
 const applicationSchema = z.object({
@@ -257,6 +258,7 @@ function App() {
           <NavLink to="/platform">Platform review</NavLink>
           <NavLink to="/operations">Operations</NavLink>
           <NavLink to="/workforce">Workforce</NavLink>
+          <NavLink to="/documents">Documents</NavLink>
         </nav>
       </header>
       <main>
@@ -265,6 +267,7 @@ function App() {
           <Route path="/platform" element={<PlatformAdmin />} />
           <Route path="/operations/*" element={<Operations />} />
           <Route path="/workforce/*" element={<Workforce />} />
+          <Route path="/documents" element={<Documents />} />
         </Routes>
       </main>
       <footer>Secure tenant isolation · Auditable lifecycle · Synthetic local data only</footer>

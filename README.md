@@ -154,6 +154,23 @@ Ordinary worker list responses never include address, passport, or visa fields. 
 `/workers/{id}/private` endpoint is restricted to company administrators and compliance managers,
 and every successful private read is audited.
 
+## Document repository
+
+Open `/documents` to manage company PO, MSA, and other-contract records. The tenant APIs under
+`/api/v1/t/{slug}` provide category and retention-policy configuration, metadata/search/expiration
+filters, secure uploads and downloads, immutable replacements, typed project/client/implementation/
+vendor links, legal holds, approval-based disposal, extraction status and retry, and document audit
+history. The local extraction adapter deliberately returns `MANUAL_REVIEW`.
+
+Provider callbacks use `POST /internal/v1/extraction-callbacks/local`, require
+`X-Extraction-Secret`, and bind the authenticated callback to an explicit tenant and job. Set
+`WORKFORCE_EXTRACTION_CALLBACK_SECRET` to a random secret outside local development. Extracted values
+remain subject to human review even when the provider job succeeds.
+
+Production still requires object storage with short-lived signed URLs, malware scanning/quarantine,
+KMS-managed encryption, a reviewed OCR provider and webhook key rotation. The local adapter is
+refused in production.
+
 ## Architecture audit allocation
 
 Implemented in the foundation/onboarding schema:
@@ -163,21 +180,23 @@ Implemented in the foundation/onboarding schema:
 - Database rejection of audit update/delete/truncate.
 - Cross-tenant read and relationship tests.
 - Post-upload size/MIME/checksum/object-key validation for this slice's worker/project documents.
-- Typed worker/project document owners with exactly-one-primary-owner PostgreSQL enforcement.
+- Typed worker/project/client/implementation/vendor document owners with exactly-one-primary-owner
+  PostgreSQL enforcement.
 - Dedicated worker-private response schemas, role checks, and audited private reads.
+- Repository retention policies, legal holds/releases, disposal evidence, immutable versions,
+  extraction status/retry/authenticated callback APIs, and mandatory manual extraction review.
 
 Required in Phase 0 identity/deployment hardening:
 
 - Separate non-owning runtime and migration roles, security-definer audit append ownership, scoped
   grants, host-only session cookies, CSRF, and managed OIDC. SAML remains IdP-brokered only.
 
-Required in Phase 1 workforce/documents:
+Required in Phase 1 production hardening:
 
 - Field encryption/tokenization and purpose-bound private unmask/export workflows beyond the
   dedicated schemas and role checks delivered here.
-- Retention policies, legal holds, disposal evidence, extraction retry/provider-callback APIs,
-  malware scanning, and a production OCR adapter behind a feature flag. Manual fallback and
-  mandatory human confirmation are already delivered.
+- Malware scanning/quarantine, external object storage and a production OCR adapter behind a
+  feature flag. Manual fallback and mandatory human confirmation are delivered.
 
 Required in Phase 2 timesheets:
 

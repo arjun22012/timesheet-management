@@ -14,7 +14,9 @@ from app.models import (
     Vendor,
 )
 from app.workforce_models import (
+    DocumentCategory,
     Project,
+    RetentionPolicy,
     Worker,
     WorkerPrivateDetails,
     WorkerProjectAssignment,
@@ -65,6 +67,47 @@ def seed() -> None:
                         role="COMPANY_ADMIN",
                         status=MembershipStatus.ACTIVE,
                         accepted_at=datetime.now(UTC),
+                    )
+                )
+            for category_name, allowed_types, expiry_required in (
+                ("Master Service Agreements", ["MSA"], False),
+                ("Purchase Orders", ["PO"], True),
+                ("Contracts", ["OTHER_CONTRACT"], True),
+            ):
+                category = db.scalar(
+                    select(DocumentCategory).where(
+                        DocumentCategory.tenant_id == tenant.id,
+                        DocumentCategory.name == category_name,
+                    )
+                )
+                if category is None:
+                    db.add(
+                        DocumentCategory(
+                            tenant_id=tenant.id,
+                            name=category_name,
+                            description=f"Default {category_name.lower()} repository category.",
+                            allowed_document_types=allowed_types,
+                            expiry_required=expiry_required,
+                            sensitivity="CONFIDENTIAL",
+                            created_by=admin.id,
+                        )
+                    )
+            db.flush()
+            retention = db.scalar(
+                select(RetentionPolicy).where(
+                    RetentionPolicy.tenant_id == tenant.id,
+                    RetentionPolicy.name == "Standard seven-year retention",
+                )
+            )
+            if retention is None:
+                db.add(
+                    RetentionPolicy(
+                        tenant_id=tenant.id,
+                        name="Standard seven-year retention",
+                        retention_days=2557,
+                        disposal_action="ARCHIVE",
+                        review_required=True,
+                        created_by=admin.id,
                     )
                 )
             demo_client = db.scalar(

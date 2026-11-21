@@ -18,6 +18,7 @@ from app.services import claim_idempotency_key
 from app.workforce_models import (
     Document,
     DocumentExtraction,
+    DocumentVersion,
     Project,
     ProjectDocument,
     Worker,
@@ -336,8 +337,27 @@ def create_document(
         byte_size=stored.byte_size,
         checksum_sha256=stored.checksum_sha256,
         uploaded_by=actor_id,
+        metadata_json={},
+        updated_at=datetime.now(UTC),
+    )
+    version = DocumentVersion(
+        id=uuid.uuid4(),
+        tenant_id=tenant_id,
+        document_id=document.id,
+        version_number=1,
+        object_key=stored.object_key,
+        original_filename=document.original_filename,
+        safe_filename=stored.safe_filename,
+        detected_mime=stored.detected_mime,
+        byte_size=stored.byte_size,
+        checksum_sha256=stored.checksum_sha256,
+        uploaded_by=actor_id,
     )
     db.add(document)
+    db.flush()
+    db.add(version)
+    db.flush()
+    document.current_version_id = version.id
     if owner_type == "worker":
         db.add(
             WorkerDocument(
