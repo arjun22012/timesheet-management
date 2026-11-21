@@ -1,0 +1,338 @@
+import re
+import uuid
+from datetime import date
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
+from app.models import Membership, MembershipStatus, User
+from app.timesheet_api import period_bounds
+from app.timesheet_models import TimesheetEntry, TimesheetPolicy, TimesheetVersion
+from tests.test_operational_onboarding import seed_tenant
+from tests.test_workforce_documents import (
+    project_payload,
+    setup_chain,
+    worker_payload,
+)
+
+
+def add_reviewer(
+    engine: Engine,
+    tenant_email: str,
+    email: str,
+    role: str,
+) -> None:
+    with Session(engine) as db:
+        admin_membership = db.scalar(
+            select(Membership).join(User).where(User.email == tenant_email)
+        )
+        assert admin_membership is not None
+        user = User(email=email, display_name=role.title())
+        db.add(user)
+        db.flush()
+        db.add(
+            Membership(
+                tenant_id=admin_membership.tenant_id,
+                user_id=user.id,
+                role=role,
+                status=MembershipStatus.ACTIVE,
+            )
+        )
+        db.commit()
+
+
+def setup_timesheet_chain(client: TestClient, engine: Engine) -> dict[str, str]:
+    seed_tenant(engine, "timeco", "admin@timeco.test")
+    add_reviewer(engine, "admin@timeco.test", "client-reviewer@timeco.co.uk", "CLIENT_REVIEWER")
+    add_reviewer(engine, "admin@timeco.test", "approver@timeco.co.uk", "TIMESHEET_APPROVER")
+    headers = {
+        "X-User-Email": "admin@timeco.test",
+        "Idempotency-Key": "timesheet-chain",
+    }
+    client_id, implementation_id, vendor_id = setup_chain(client, headers, "timeco")
+    worker_data = worker_payload()
+    worker_data["work_email"] = "worker@timeco.co.uk"
+    worker_response = client.post(
+        "/api/v1/t/timeco/workers",
+        json=worker_data,
+        headers=headers,
+    )
+    assert worker_response.status_code == 201, worker_response.text
+    worker = worker_response.json()
+    project_response = client.post(
+        "/api/v1/t/timeco/projects",
+        json=project_payload(client_id, implementation_id, vendor_id),
+        headers=headers,
+    )
+    assert project_response.status_code == 201, project_response.text
+    project = project_response.json()
+    assignment = client.post(
+        "/api/v1/t/timeco/worker-project-assignments",
+        json={
+            "worker_id": worker["id"],
+            "project_id": project["id"],
+            "role_title": "Engineer",
+            "start_date": "2026-01-01",
+            "end_date": "2026-12-31",
+        },
+        headers=headers,
+    ).json()
+    policy = client.post(
+        "/api/v1/t/timeco/timesheet-policies",
+        json={
+            "name": "Sequential weekly",
+            "cadence": "WEEKLY",
+            "timezone": "Europe/London",
+            "week_start": 0,
+            "increment_minutes": 15,
+            "standard_weekly_minutes": 2400,
+            "standard_work_days": 5,
+            "standard_daily_minutes": 480,
+            "maximum_daily_minutes": 960,
+            "maximum_weekly_minutes": 4800,
+            "notes_required": True,
+            "project_code_required": True,
+            "submission_deadline_days": 2,
+            "grace_period_days": 1,
+            "reminder_days": [2, 1, 0],
+            "late_behavior": "ALLOW_WITH_WARNING",
+            "approval_route": "CLIENT_THEN_EMPLOYER",
+            "allow_withdrawal": True,
+        },
+        headers=headers,
+    )
+    assert policy.status_code == 201
+    setup = client.post(
+        "/api/v1/t/timeco/timesheet-setups",
+        json={
+            "worker_project_assignment_id": assignment["id"],
+            "policy_id": policy.json()["id"],
+            "effective_start": "2026-01-01",
+            "effective_end": "2026-12-31",
+            "client_reviewer_email": "client-reviewer@timeco.co.uk",
+            "employer_reviewer_email": "approver@timeco.co.uk",
+        },
+        headers=headers,
+    )
+    assert setup.status_code == 201
+    return {
+        "setup_id": setup.json()["id"],
+        "worker_id": worker["id"],
+        "admin_email": "admin@timeco.test",
+    }
+
+
+def accept_worker_invitation(client: TestClient, preview_path: str) -> None:
+    preview = Path(preview_path).read_text(encoding="utf-8")
+    match = re.search(r"/invitations/([A-Za-z0-9_-]+)", preview)
+    assert match
+    accepted = client.post(f"/api/v1/invitations/{match.group(1)}/accept")
+    assert accepted.status_code == 200
+
+
+def test_complete_sequential_timesheet_workflow_and_immutable_versions(
+    client: TestClient,
+    engine: Engine,
+) -> None:
+    chain = setup_timesheet_chain(client, engine)
+    admin_headers = {"X-User-Email": chain["admin_email"]}
+    invited = client.post(
+        f"/api/v1/t/timeco/timesheet-setups/{chain['setup_id']}/invite",
+        json={"display_name": "Worker One"},
+        headers=admin_headers,
+    )
+    assert invited.status_code == 200
+    accept_worker_invitation(client, invited.json()["invitation_preview"])
+    worker_headers = {"X-User-Email": "worker@timeco.co.uk"}
+
+    period = client.post(
+        "/api/v1/t/timeco/timesheets/periods",
+        json={"setup_id": chain["setup_id"], "anchor_date": "2026-06-10"},
+        headers=worker_headers,
+    )
+    assert period.status_code == 201
+    sheet = period.json()
+    assert sheet["period_start"] == "2026-06-08"
+    assert sheet["period_end"] == "2026-06-14"
+
+    entries = [
+        {
+            "work_date": f"2026-06-{day:02d}",
+            "regular_minutes": 480,
+            "overtime_minutes": 0,
+            "other_minutes": 0,
+            "description": "Client delivery",
+            "project_code": "TIMECO",
+        }
+        for day in range(8, 13)
+    ]
+    saved = client.put(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/entries",
+        json={"entries": entries},
+        headers={**worker_headers, "If-Match": '"1"'},
+    )
+    assert saved.status_code == 200
+    assert saved.json()["version"]["total_minutes"] == 2400
+
+    pdf = b"%PDF-1.4\ntimesheet evidence\n%%EOF"
+    uploaded = client.post(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/supporting-documents",
+        files={"file": ("evidence.txt", pdf, "text/plain")},
+        headers=worker_headers,
+    )
+    assert uploaded.status_code == 201
+    assert uploaded.json()["detected_mime"] == "application/pdf"
+
+    submitted = client.post(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/submit",
+        headers={**worker_headers, "If-Match": '"2"'},
+    )
+    assert submitted.status_code == 200
+    assert submitted.json()["version"]["state"] == "SUBMITTED"
+    version_one = submitted.json()["version"]["id"]
+    assert submitted.json()["version"]["policy_snapshot"]["standard_weekly_minutes"] == 2400
+
+    immutable_save = client.put(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/entries",
+        json={"entries": entries},
+        headers={**worker_headers, "If-Match": '"3"'},
+    )
+    assert immutable_save.status_code == 409
+
+    out_of_order = client.post(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/versions/{version_one}/review",
+        json={"decision": "APPROVE", "comment": "Employer approval"},
+        headers={"X-User-Email": "approver@timeco.co.uk", "If-Match": '"3"'},
+    )
+    assert out_of_order.status_code == 403
+    client_approved = client.post(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/versions/{version_one}/review",
+        json={"decision": "APPROVE", "comment": "Client approved"},
+        headers={"X-User-Email": "client-reviewer@timeco.co.uk", "If-Match": '"3"'},
+    )
+    assert client_approved.status_code == 200
+    assert client_approved.json()["status"] == "IN_REVIEW"
+    rejected = client.post(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/versions/{version_one}/review",
+        json={"decision": "REJECT", "comment": "Correct the supporting narrative"},
+        headers={"X-User-Email": "approver@timeco.co.uk", "If-Match": '"4"'},
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["version"]["version_number"] == 2
+    assert rejected.json()["version"]["state"] == "DRAFT"
+    assert [
+        {key: item[key] for key in entries[0]} for item in rejected.json()["entries"]
+    ] == entries
+
+    resaved = client.put(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/entries",
+        json={"entries": entries},
+        headers={**worker_headers, "If-Match": '"5"'},
+    )
+    assert resaved.status_code == 200
+    resubmitted = client.post(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/submit",
+        headers={**worker_headers, "If-Match": '"6"'},
+    )
+    version_two = resubmitted.json()["version"]["id"]
+    first_review = client.post(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/versions/{version_two}/review",
+        json={"decision": "APPROVE", "comment": "Client approved correction"},
+        headers={"X-User-Email": "client-reviewer@timeco.co.uk", "If-Match": '"7"'},
+    )
+    assert first_review.status_code == 200
+    approved = client.post(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/versions/{version_two}/review",
+        json={"decision": "APPROVE", "comment": "Employer approved correction"},
+        headers={"X-User-Email": "approver@timeco.co.uk", "If-Match": '"8"'},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "APPROVED"
+
+    correction = client.post(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/corrections",
+        headers={**worker_headers, "If-Match": '"9"'},
+    )
+    assert correction.status_code == 200
+    assert correction.json()["version"]["version_number"] == 3
+    versions = client.get(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/versions",
+        headers=worker_headers,
+    )
+    assert [(item["version_number"], item["state"]) for item in versions.json()] == [
+        (3, "DRAFT"),
+        (2, "APPROVED"),
+        (1, "REJECTED"),
+    ]
+    reviews = client.get(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/reviews",
+        headers=worker_headers,
+    )
+    assert len(reviews.json()) == 4
+    dashboard = client.get("/api/v1/t/timeco/timesheet-dashboard", headers=worker_headers)
+    assert dashboard.status_code == 200
+    assert len(dashboard.json()["active_setups"]) == 1
+
+    with Session(engine) as db:
+        stored_one = db.get(TimesheetVersion, uuid.UUID(version_one))
+        assert stored_one is not None
+        assert stored_one.state == "REJECTED"
+        assert stored_one.total_minutes == 2400
+        assert (
+            len(
+                db.scalars(
+                    select(TimesheetEntry).where(TimesheetEntry.version_id == stored_one.id)
+                ).all()
+            )
+            == 5
+        )
+
+
+def test_period_cadences_cross_tenant_scope_and_migration_guards(
+    client: TestClient,
+    engine: Engine,
+) -> None:
+    chain = setup_timesheet_chain(client, engine)
+    weekly = TimesheetPolicy(
+        name="unit",
+        cadence="WEEKLY",
+        timezone="UTC",
+        week_start=0,
+        increment_minutes=15,
+        standard_weekly_minutes=2400,
+        standard_work_days=5,
+        standard_daily_minutes=480,
+        maximum_daily_minutes=960,
+        maximum_weekly_minutes=4800,
+        reminder_days=[],
+        approval_route="CLIENT_ONLY",
+    )
+    weekly.cadence = "BIWEEKLY"
+    assert period_bounds(weekly, date(2026, 6, 17), date(2026, 6, 1)) == (
+        date(2026, 6, 15),
+        date(2026, 6, 28),
+    )
+    weekly.cadence = "MONTHLY"
+    assert period_bounds(weekly, date(2026, 2, 15), date(2026, 1, 1)) == (
+        date(2026, 2, 1),
+        date(2026, 2, 28),
+    )
+
+    seed_tenant(engine, "other-timeco", "admin@other-timeco.test")
+    hidden = client.get(
+        "/api/v1/t/other-timeco/timesheet-setups",
+        headers={"X-User-Email": "admin@other-timeco.test"},
+    )
+    assert hidden.status_code == 200
+    assert all(item["id"] != chain["setup_id"] for item in hidden.json())
+
+    migration = (
+        Path(__file__).parents[1] / "migrations" / "versions" / "0005_timesheet_workflow.py"
+    ).read_text(encoding="utf-8")
+    assert "FORCE ROW LEVEL SECURITY" in migration
+    assert "enforce_immutable_timesheet_version" in migration
+    assert "entries may change only on draft versions" in migration
+    assert "DEFERRABLE INITIALLY DEFERRED" in migration
+    assert "timesheet_version_documents" in migration

@@ -171,6 +171,28 @@ Production still requires object storage with short-lived signed URLs, malware s
 KMS-managed encryption, a reviewed OCR provider and webhook key rotation. The local adapter is
 refused in production.
 
+## Timesheet workflow
+
+Open `/timesheets` for company setup and the employee/reviewer portals. The local demonstration
+identity picker exposes the seeded company admin, employee, client reviewer, and employer reviewer.
+Production must derive the same scopes from the authenticated membership, never from a UI selector.
+
+Timesheet setup binds an existing employee/project assignment—therefore its client, implementation,
+vendor, project, worker, and effective dates—to a weekly, biweekly, or monthly policy. Policy defaults
+are 40 hours per week, 5 work days, and 8 hours per day, with configurable increments, maxima,
+deadlines, reminders, notes/project-code requirements, timezone, and sequential approval route.
+
+The API maintains a stable timesheet aggregate and numbered versions. Submission freezes totals and
+policy/assignment snapshots. Reviews reference the exact version. Rejection and withdrawal preserve
+the reviewed version and clone a new draft; approved corrections do the same. ETags reject stale
+edits and decisions. PostgreSQL triggers reject entry mutation and version-content mutation after
+submission. Supporting files reuse the validated document storage pipeline and have a typed
+timesheet-version owner.
+
+Employee invitations use the same hashed, expiring one-time invitation flow as company activation;
+the file mail backend writes safe local previews. Submission, review, approval, rejection, due, and
+overdue notifications are persisted with deduplication and transactional outbox events.
+
 ## Architecture audit allocation
 
 Implemented in the foundation/onboarding schema:
@@ -198,10 +220,11 @@ Required in Phase 1 production hardening:
 - Malware scanning/quarantine, external object storage and a production OCR adapter behind a
   feature flag. Manual fallback and mandatory human confirmation are delivered.
 
-Required in Phase 2 timesheets:
+Implemented in Phase 2 timesheets:
 
-- Stable timesheet aggregates with immutable numbered submitted versions, version-bound entries and
-  reviews, clone-on-reject/withdraw, ETags, and database mutation guards outside `DRAFT`.
+- Stable aggregates with immutable numbered submitted versions, version-bound entries/reviews,
+  clone-on-reject/withdraw/correction, ETags, sequential scoped review, and database mutation guards
+  outside `DRAFT`.
 
 Required in Phase 3 billing:
 

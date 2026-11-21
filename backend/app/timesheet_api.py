@@ -1,0 +1,1337 @@
+import hashlib
+import secrets
+import uuid
+from collections import defaultdict
+from datetime import UTC, date, datetime, timedelta
+
+from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.config import Settings, get_settings
+from app.database import get_db, set_tenant_context
+from app.document_storage import resolve_document_path, validate_and_store
+from app.mail import Mail, Mailer
+from app.models import (
+    AuditEvent,
+    Invitation,
+    Membership,
+    MembershipStatus,
+    OutboxEvent,
+    User,
+)
+from app.security import Actor, get_actor, resolve_tenant
+from app.timesheet_models import (
+    Timesheet,
+    TimesheetEntry,
+    TimesheetNotification,
+    TimesheetPolicy,
+    TimesheetReview,
+    TimesheetSetup,
+    TimesheetVersion,
+    TimesheetVersionDocument,
+)
+from app.timesheet_schemas import (
+    Dashboard,
+    EntriesSave,
+    NotificationRead,
+    PeriodRequest,
+    PolicyCreate,
+    PolicyRead,
+    PortalInviteRequest,
+    PortalInviteResult,
+    ReviewCommand,
+    ReviewRead,
+    SetupCreate,
+    SetupRead,
+    TimesheetDetail,
+    TimesheetRead,
+    VersionRead,
+)
+from app.workforce_models import (
+    Document,
+    DocumentVersion,
+    Worker,
+    WorkerProjectAssignment,
+)
+from app.workforce_schemas import WorkerAssignmentRead
+
+router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["timesheets"])
+SETUP_ROLES = {"COMPANY_ADMIN", "OPERATIONS_MANAGER"}
+EMPLOYER_REVIEW_ROLES = {"COMPANY_ADMIN", "TIMESHEET_APPROVER"}
+
+
+def require_role(role: str, allowed: set[str], detail: str) -> None:
+    if role not in allowed:
+        raise HTTPException(status_code=403, detail=detail)
+
+
+def add_audit(
+    db: Session,
+    tenant_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    action: str,
+    resource_type: str,
+    resource_id: uuid.UUID,
+    reason: str | None = None,
+) -> None:
+    db.add(
+        AuditEvent(
+            tenant_id=tenant_id,
+            actor_id=actor_id,
+            action=action,
+            resource_type=resource_type,
+            resource_id=str(resource_id),
+            reason=reason,
+        )
+    )
+
+
+def assert_etag(timesheet: Timesheet, value: str | None) -> None:
+    if value is None or value.strip('"') != str(timesheet.etag):
+        raise HTTPException(status_code=409, detail="Timesheet changed; refresh and retry")
+
+
+def period_bounds(policy: TimesheetPolicy, anchor: date, setup_start: date) -> tuple[date, date]:
+    if policy.cadence == "MONTHLY":
+        start = anchor.replace(day=1)
+        next_month = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+        return start, next_month - timedelta(days=1)
+    if policy.cadence == "WEEKLY":
+        start = anchor - timedelta(days=(anchor.weekday() - policy.week_start) % 7)
+        return start, start + timedelta(days=6)
+    base = setup_start - timedelta(days=(setup_start.weekday() - policy.week_start) % 7)
+    block = (anchor - base).days // 14
+    start = base + timedelta(days=block * 14)
+    return start, start + timedelta(days=13)
+
+
+def setup_accessible(
+    setup: TimesheetSetup,
+    actor: Actor,
+    membership_role: str,
+) -> bool:
+    return membership_role in SETUP_ROLES or actor.user.id in {
+        setup.employee_user_id,
+        setup.client_reviewer_user_id,
+        setup.employer_reviewer_user_id,
+    }
+
+
+def get_sheet_context(
+    db: Session,
+    tenant_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+) -> tuple[Timesheet, TimesheetSetup, TimesheetPolicy]:
+    row = db.execute(
+        select(Timesheet, TimesheetSetup, TimesheetPolicy)
+        .join(TimesheetSetup, Timesheet.setup_id == TimesheetSetup.id)
+        .join(TimesheetPolicy, TimesheetSetup.policy_id == TimesheetPolicy.id)
+        .where(Timesheet.id == sheet_id, Timesheet.tenant_id == tenant_id)
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Timesheet not found")
+    return row
+
+
+def version_entries(
+    db: Session, tenant_id: uuid.UUID, version_id: uuid.UUID
+) -> list[TimesheetEntry]:
+    return list(
+        db.scalars(
+            select(TimesheetEntry)
+            .where(
+                TimesheetEntry.tenant_id == tenant_id,
+                TimesheetEntry.version_id == version_id,
+            )
+            .order_by(TimesheetEntry.work_date)
+        ).all()
+    )
+
+
+def detail(db: Session, sheet: Timesheet) -> TimesheetDetail:
+    if sheet.current_version_id is None:
+        raise HTTPException(status_code=409, detail="Timesheet has no current version")
+    version = db.scalar(
+        select(TimesheetVersion).where(
+            TimesheetVersion.id == sheet.current_version_id,
+            TimesheetVersion.tenant_id == sheet.tenant_id,
+        )
+    )
+    assert version is not None
+    return TimesheetDetail(
+        **TimesheetRead.model_validate(sheet).model_dump(),
+        version=VersionRead.model_validate(version),
+        entries=version_entries(db, sheet.tenant_id, version.id),
+    )
+
+
+def reviewer_user(
+    db: Session,
+    tenant_id: uuid.UUID,
+    email: str | None,
+    roles: set[str],
+) -> User | None:
+    if email is None:
+        return None
+    row = db.execute(
+        select(User, Membership)
+        .join(Membership, Membership.user_id == User.id)
+        .where(
+            User.email == email.lower(),
+            Membership.tenant_id == tenant_id,
+            Membership.status == MembershipStatus.ACTIVE,
+        )
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(
+            status_code=422, detail=f"Active reviewer membership not found: {email}"
+        )
+    user, membership = row
+    if membership.role not in roles:
+        raise HTTPException(
+            status_code=422, detail=f"Active reviewer membership not found: {email}"
+        )
+    return user
+
+
+def approval_steps(policy: TimesheetPolicy) -> list[str]:
+    return {
+        "CLIENT_ONLY": ["CLIENT"],
+        "EMPLOYER_ONLY": ["EMPLOYER"],
+        "CLIENT_THEN_EMPLOYER": ["CLIENT", "EMPLOYER"],
+        "EMPLOYER_THEN_CLIENT": ["EMPLOYER", "CLIENT"],
+    }[policy.approval_route]
+
+
+def required_reviewer(setup: TimesheetSetup, step: str) -> uuid.UUID | None:
+    return setup.client_reviewer_user_id if step == "CLIENT" else setup.employer_reviewer_user_id
+
+
+def send_notification(
+    db: Session,
+    settings: Settings,
+    sheet: Timesheet,
+    recipient_id: uuid.UUID | None,
+    event_type: str,
+    deduplication_key: str,
+    subject: str,
+    text: str,
+) -> None:
+    if recipient_id is None:
+        return
+    set_tenant_context(db, str(sheet.tenant_id))
+    recipient = db.get(User, recipient_id)
+    if recipient is None:
+        return
+    if db.scalar(
+        select(TimesheetNotification.id).where(
+            TimesheetNotification.deduplication_key == deduplication_key
+        )
+    ):
+        return
+    notification = TimesheetNotification(
+        tenant_id=sheet.tenant_id,
+        timesheet_id=sheet.id,
+        recipient_user_id=recipient.id,
+        event_type=event_type,
+        deduplication_key=deduplication_key,
+    )
+    db.add(notification)
+    db.add(
+        OutboxEvent(
+            tenant_id=sheet.tenant_id,
+            event_type=f"timesheet.{event_type.lower()}",
+            payload={"timesheet_id": str(sheet.id), "recipient": recipient.email},
+            deduplication_key=deduplication_key,
+        )
+    )
+    db.commit()
+    set_tenant_context(db, str(sheet.tenant_id))
+    preview = Mailer(settings).send(Mail(recipient=recipient.email, subject=subject, text=text))
+    notification.status = "SENT"
+    notification.preview_path = preview
+    notification.sent_at = datetime.now(UTC)
+    event = db.scalar(select(OutboxEvent).where(OutboxEvent.deduplication_key == deduplication_key))
+    if event:
+        event.processed_at = datetime.now(UTC)
+    db.commit()
+    set_tenant_context(db, str(sheet.tenant_id))
+
+
+@router.get("/timesheet-policies", response_model=list[PolicyRead])
+def list_policies(
+    tenant_slug: str,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[TimesheetPolicy]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    return list(
+        db.scalars(
+            select(TimesheetPolicy)
+            .where(TimesheetPolicy.tenant_id == context.tenant.id)
+            .order_by(TimesheetPolicy.name)
+        ).all()
+    )
+
+
+@router.post("/timesheet-policies", response_model=PolicyRead, status_code=status.HTTP_201_CREATED)
+def create_policy(
+    tenant_slug: str,
+    payload: PolicyCreate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> TimesheetPolicy:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, {"COMPANY_ADMIN"}, "Policy administration required")
+    policy = TimesheetPolicy(
+        tenant_id=context.tenant.id,
+        created_by=actor.user.id,
+        **payload.model_dump(),
+    )
+    db.add(policy)
+    db.flush()
+    add_audit(
+        db,
+        context.tenant.id,
+        actor.user.id,
+        "timesheet_policy.create",
+        "timesheet_policy",
+        policy.id,
+    )
+    try:
+        db.commit()
+        set_tenant_context(db, str(context.tenant.id))
+        db.refresh(policy)
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Policy name already exists") from error
+    return policy
+
+
+@router.get("/timesheet-setups", response_model=list[SetupRead])
+def list_setups(
+    tenant_slug: str,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[TimesheetSetup]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    statement = select(TimesheetSetup).where(TimesheetSetup.tenant_id == context.tenant.id)
+    if context.membership.role not in SETUP_ROLES:
+        statement = statement.where(
+            (TimesheetSetup.employee_user_id == actor.user.id)
+            | (TimesheetSetup.client_reviewer_user_id == actor.user.id)
+            | (TimesheetSetup.employer_reviewer_user_id == actor.user.id)
+        )
+    return list(db.scalars(statement.order_by(TimesheetSetup.created_at.desc())).all())
+
+
+@router.get("/timesheet-assignments", response_model=list[WorkerAssignmentRead])
+def list_timesheet_assignments(
+    tenant_slug: str,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[WorkerProjectAssignment]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, SETUP_ROLES, "Timesheet setup required")
+    return list(
+        db.scalars(
+            select(WorkerProjectAssignment)
+            .where(WorkerProjectAssignment.tenant_id == context.tenant.id)
+            .order_by(WorkerProjectAssignment.start_date.desc())
+        ).all()
+    )
+
+
+@router.post("/timesheet-setups", response_model=SetupRead, status_code=status.HTTP_201_CREATED)
+def create_setup(
+    tenant_slug: str,
+    payload: SetupCreate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> TimesheetSetup:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, SETUP_ROLES, "Timesheet setup required")
+    assignment = db.scalar(
+        select(WorkerProjectAssignment).where(
+            WorkerProjectAssignment.id == payload.worker_project_assignment_id,
+            WorkerProjectAssignment.tenant_id == context.tenant.id,
+        )
+    )
+    policy = db.scalar(
+        select(TimesheetPolicy).where(
+            TimesheetPolicy.id == payload.policy_id,
+            TimesheetPolicy.tenant_id == context.tenant.id,
+            TimesheetPolicy.active.is_(True),
+        )
+    )
+    if assignment is None or policy is None:
+        raise HTTPException(status_code=404, detail="Assignment or policy not found")
+    if payload.effective_start < assignment.start_date or (
+        assignment.end_date and payload.effective_start > assignment.end_date
+    ):
+        raise HTTPException(status_code=422, detail="Setup dates must fit the worker assignment")
+    if (
+        payload.effective_end
+        and assignment.end_date
+        and payload.effective_end > assignment.end_date
+    ):
+        raise HTTPException(status_code=422, detail="Setup dates must fit the worker assignment")
+    client_reviewer = reviewer_user(
+        db,
+        context.tenant.id,
+        str(payload.client_reviewer_email) if payload.client_reviewer_email else None,
+        {"CLIENT_REVIEWER"},
+    )
+    employer_reviewer = reviewer_user(
+        db,
+        context.tenant.id,
+        str(payload.employer_reviewer_email) if payload.employer_reviewer_email else None,
+        EMPLOYER_REVIEW_ROLES,
+    )
+    steps = approval_steps(policy)
+    if "CLIENT" in steps and client_reviewer is None:
+        raise HTTPException(status_code=422, detail="Client reviewer is required by policy")
+    if "EMPLOYER" in steps and employer_reviewer is None:
+        raise HTTPException(status_code=422, detail="Employer reviewer is required by policy")
+    worker = db.get(Worker, assignment.worker_id)
+    assert worker is not None
+    employee = db.scalar(select(User).where(User.email == worker.work_email.lower()))
+    setup = TimesheetSetup(
+        tenant_id=context.tenant.id,
+        worker_project_assignment_id=assignment.id,
+        worker_id=assignment.worker_id,
+        project_id=assignment.project_id,
+        client_id=assignment.client_id,
+        implementation_id=assignment.implementation_id,
+        vendor_id=assignment.vendor_id,
+        policy_id=policy.id,
+        effective_start=payload.effective_start,
+        effective_end=payload.effective_end,
+        employee_user_id=employee.id if employee else None,
+        client_reviewer_user_id=client_reviewer.id if client_reviewer else None,
+        employer_reviewer_user_id=employer_reviewer.id if employer_reviewer else None,
+        created_by=actor.user.id,
+    )
+    db.add(setup)
+    db.flush()
+    add_audit(
+        db,
+        context.tenant.id,
+        actor.user.id,
+        "timesheet_setup.create",
+        "timesheet_setup",
+        setup.id,
+    )
+    try:
+        db.commit()
+        set_tenant_context(db, str(context.tenant.id))
+        db.refresh(setup)
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=409, detail="Assignment already has timesheet setup"
+        ) from error
+    return setup
+
+
+@router.post("/timesheet-setups/{setup_id}/invite", response_model=PortalInviteResult)
+def invite_employee(
+    tenant_slug: str,
+    setup_id: uuid.UUID,
+    payload: PortalInviteRequest,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> PortalInviteResult:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, SETUP_ROLES, "Employee invitation required")
+    setup = db.scalar(
+        select(TimesheetSetup).where(
+            TimesheetSetup.id == setup_id,
+            TimesheetSetup.tenant_id == context.tenant.id,
+        )
+    )
+    if setup is None:
+        raise HTTPException(status_code=404, detail="Timesheet setup not found")
+    worker = db.get(Worker, setup.worker_id)
+    assert worker is not None
+    user = db.scalar(select(User).where(User.email == worker.work_email.lower()))
+    if user is None:
+        user = User(email=worker.work_email.lower(), display_name=payload.display_name)
+        db.add(user)
+        db.flush()
+    membership = db.scalar(
+        select(Membership).where(
+            Membership.tenant_id == context.tenant.id,
+            Membership.user_id == user.id,
+        )
+    )
+    if membership is None:
+        membership = Membership(
+            tenant_id=context.tenant.id,
+            user_id=user.id,
+            role="WORKER",
+            status=MembershipStatus.INVITED,
+        )
+        db.add(membership)
+    elif membership.role != "WORKER":
+        raise HTTPException(status_code=409, detail="Email already has a non-worker tenant role")
+    setup.employee_user_id = user.id
+    raw_token = secrets.token_urlsafe(32)
+    invitation = Invitation(
+        tenant_id=context.tenant.id,
+        email=user.email,
+        token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+        expires_at=datetime.now(UTC) + timedelta(hours=settings.invitation_ttl_hours),
+    )
+    db.add(invitation)
+    db.flush()
+    invite_event = OutboxEvent(
+        tenant_id=context.tenant.id,
+        event_type="timesheet.portal.invitation",
+        payload={
+            "email": user.email,
+            "tenant_slug": context.tenant.slug,
+            "token": raw_token,
+        },
+        deduplication_key=f"timesheet-portal-invite:{invitation.id}",
+    )
+    db.add(invite_event)
+    add_audit(
+        db,
+        context.tenant.id,
+        actor.user.id,
+        "timesheet_portal.invite",
+        "timesheet_setup",
+        setup.id,
+    )
+    db.commit()
+    url = f"{settings.frontend_url}/invitations/{raw_token}"
+    preview = Mailer(settings).send(
+        Mail(
+            recipient=user.email,
+            subject=f"Your {context.tenant.display_name} timesheet portal",
+            text=f"Activate your employee portal using this one-time link:\n\n{url}\n",
+        )
+    )
+    set_tenant_context(db, str(context.tenant.id))
+    invite_event.processed_at = datetime.now(UTC)
+    db.commit()
+    return PortalInviteResult(status="INVITED", email=user.email, invitation_preview=preview)
+
+
+@router.post(
+    "/timesheets/periods", response_model=TimesheetDetail, status_code=status.HTTP_201_CREATED
+)
+def ensure_period(
+    tenant_slug: str,
+    payload: PeriodRequest,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> TimesheetDetail:
+    context = resolve_tenant(tenant_slug, actor, db)
+    row = db.execute(
+        select(TimesheetSetup, TimesheetPolicy)
+        .join(TimesheetPolicy, TimesheetSetup.policy_id == TimesheetPolicy.id)
+        .where(
+            TimesheetSetup.id == payload.setup_id,
+            TimesheetSetup.tenant_id == context.tenant.id,
+            TimesheetSetup.active.is_(True),
+        )
+    ).one_or_none()
+    if row is None or not setup_accessible(row.TimesheetSetup, actor, context.membership.role):
+        raise HTTPException(status_code=404, detail="Timesheet setup not found")
+    setup, policy = row
+    start, end = period_bounds(policy, payload.anchor_date, setup.effective_start)
+    if end < setup.effective_start or (setup.effective_end and start > setup.effective_end):
+        raise HTTPException(status_code=422, detail="Period is outside setup effective dates")
+    existing = db.scalar(
+        select(Timesheet).where(
+            Timesheet.tenant_id == context.tenant.id,
+            Timesheet.setup_id == setup.id,
+            Timesheet.period_start == start,
+            Timesheet.period_end == end,
+        )
+    )
+    if existing:
+        return detail(db, existing)
+    sheet = Timesheet(
+        tenant_id=context.tenant.id,
+        setup_id=setup.id,
+        worker_id=setup.worker_id,
+        period_start=start,
+        period_end=end,
+    )
+    db.add(sheet)
+    db.flush()
+    version = TimesheetVersion(
+        tenant_id=context.tenant.id,
+        timesheet_id=sheet.id,
+        version_number=1,
+        state="DRAFT",
+        created_by=actor.user.id,
+    )
+    db.add(version)
+    db.flush()
+    sheet.current_version_id = version.id
+    add_audit(
+        db,
+        context.tenant.id,
+        actor.user.id,
+        "timesheet.period.create",
+        "timesheet",
+        sheet.id,
+    )
+    db.commit()
+    set_tenant_context(db, str(context.tenant.id))
+    db.refresh(sheet)
+    return detail(db, sheet)
+
+
+@router.get("/timesheets", response_model=list[TimesheetRead])
+def list_timesheets(
+    tenant_slug: str,
+    status_filter: str | None = None,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[Timesheet]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    statement = (
+        select(Timesheet)
+        .join(TimesheetSetup, Timesheet.setup_id == TimesheetSetup.id)
+        .where(Timesheet.tenant_id == context.tenant.id)
+    )
+    if context.membership.role not in SETUP_ROLES:
+        statement = statement.where(
+            (TimesheetSetup.employee_user_id == actor.user.id)
+            | (TimesheetSetup.client_reviewer_user_id == actor.user.id)
+            | (TimesheetSetup.employer_reviewer_user_id == actor.user.id)
+        )
+    if status_filter:
+        statement = statement.where(Timesheet.status == status_filter)
+    return list(db.scalars(statement.order_by(Timesheet.period_start.desc())).all())
+
+
+@router.get("/timesheets/{sheet_id}", response_model=TimesheetDetail)
+def read_timesheet(
+    tenant_slug: str,
+    sheet_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> TimesheetDetail:
+    context = resolve_tenant(tenant_slug, actor, db)
+    sheet, setup, _ = get_sheet_context(db, context.tenant.id, sheet_id)
+    if not setup_accessible(setup, actor, context.membership.role):
+        raise HTTPException(status_code=404, detail="Timesheet not found")
+    return detail(db, sheet)
+
+
+@router.put("/timesheets/{sheet_id}/entries", response_model=TimesheetDetail)
+def save_entries(
+    tenant_slug: str,
+    sheet_id: uuid.UUID,
+    payload: EntriesSave,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> TimesheetDetail:
+    context = resolve_tenant(tenant_slug, actor, db)
+    sheet, setup, policy = get_sheet_context(db, context.tenant.id, sheet_id)
+    if context.membership.role not in SETUP_ROLES and setup.employee_user_id != actor.user.id:
+        raise HTTPException(status_code=403, detail="Worker timesheet access required")
+    assert_etag(sheet, if_match)
+    version = db.get(TimesheetVersion, sheet.current_version_id)
+    if version is None or version.state != "DRAFT":
+        raise HTTPException(status_code=409, detail="Current version is immutable")
+    seen: set[date] = set()
+    weekly_totals: dict[date, int] = defaultdict(int)
+    for entry in payload.entries:
+        if entry.work_date in seen or not sheet.period_start <= entry.work_date <= sheet.period_end:
+            raise HTTPException(status_code=422, detail="Entry dates must be unique and in period")
+        seen.add(entry.work_date)
+        total = entry.regular_minutes + entry.overtime_minutes + entry.other_minutes
+        if total == 0 or total > policy.maximum_daily_minutes:
+            raise HTTPException(status_code=422, detail="Daily duration is invalid")
+        if any(
+            value % policy.increment_minutes
+            for value in (entry.regular_minutes, entry.overtime_minutes, entry.other_minutes)
+        ):
+            raise HTTPException(status_code=422, detail="Duration does not match policy increment")
+        if policy.notes_required and not entry.description:
+            raise HTTPException(status_code=422, detail="Entry notes are required")
+        if policy.project_code_required and not entry.project_code:
+            raise HTTPException(status_code=422, detail="Project code is required")
+        week = entry.work_date - timedelta(days=(entry.work_date.weekday() - policy.week_start) % 7)
+        weekly_totals[week] += total
+    if any(total > policy.maximum_weekly_minutes for total in weekly_totals.values()):
+        raise HTTPException(status_code=422, detail="Weekly duration exceeds policy maximum")
+    db.execute(
+        delete(TimesheetEntry).where(
+            TimesheetEntry.tenant_id == context.tenant.id,
+            TimesheetEntry.version_id == version.id,
+        )
+    )
+    db.add_all(
+        [
+            TimesheetEntry(
+                tenant_id=context.tenant.id,
+                version_id=version.id,
+                **entry.model_dump(),
+            )
+            for entry in payload.entries
+        ]
+    )
+    version.regular_minutes = sum(item.regular_minutes for item in payload.entries)
+    version.overtime_minutes = sum(item.overtime_minutes for item in payload.entries)
+    version.other_minutes = sum(item.other_minutes for item in payload.entries)
+    version.total_minutes = (
+        version.regular_minutes + version.overtime_minutes + version.other_minutes
+    )
+    sheet.etag += 1
+    sheet.updated_at = datetime.now(UTC)
+    add_audit(
+        db,
+        context.tenant.id,
+        actor.user.id,
+        "timesheet.entries.save",
+        "timesheet_version",
+        version.id,
+    )
+    db.commit()
+    set_tenant_context(db, str(context.tenant.id))
+    db.refresh(sheet)
+    return detail(db, sheet)
+
+
+@router.post("/timesheets/{sheet_id}/submit", response_model=TimesheetDetail)
+def submit_timesheet(
+    tenant_slug: str,
+    sheet_id: uuid.UUID,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> TimesheetDetail:
+    context = resolve_tenant(tenant_slug, actor, db)
+    sheet, setup, policy = get_sheet_context(db, context.tenant.id, sheet_id)
+    if context.membership.role not in SETUP_ROLES and setup.employee_user_id != actor.user.id:
+        raise HTTPException(status_code=403, detail="Worker timesheet access required")
+    assert_etag(sheet, if_match)
+    version = db.get(TimesheetVersion, sheet.current_version_id)
+    assert version is not None
+    entries = version_entries(db, context.tenant.id, version.id)
+    if version.state != "DRAFT" or not entries or version.total_minutes <= 0:
+        raise HTTPException(status_code=409, detail="A populated draft is required")
+    if sheet.period_end < setup.effective_start or (
+        setup.effective_end and sheet.period_start > setup.effective_end
+    ):
+        raise HTTPException(status_code=422, detail="Assignment is not active for this period")
+    now = datetime.now(UTC)
+    version.policy_snapshot = {
+        "policy_id": str(policy.id),
+        "cadence": policy.cadence,
+        "timezone": policy.timezone,
+        "increment_minutes": policy.increment_minutes,
+        "standard_weekly_minutes": policy.standard_weekly_minutes,
+        "standard_work_days": policy.standard_work_days,
+        "standard_daily_minutes": policy.standard_daily_minutes,
+        "approval_route": policy.approval_route,
+    }
+    version.assignment_snapshot = {
+        "setup_id": str(setup.id),
+        "worker_id": str(setup.worker_id),
+        "project_id": str(setup.project_id),
+        "client_id": str(setup.client_id),
+        "implementation_id": str(setup.implementation_id),
+        "vendor_id": str(setup.vendor_id),
+        "effective_start": setup.effective_start.isoformat(),
+        "effective_end": setup.effective_end.isoformat() if setup.effective_end else None,
+    }
+    version.state = "SUBMITTED"
+    version.submitted_by = actor.user.id
+    version.submitted_at = now
+    sheet.status = "SUBMITTED"
+    sheet.etag += 1
+    sheet.updated_at = now
+    add_audit(
+        db,
+        context.tenant.id,
+        actor.user.id,
+        "timesheet.submit",
+        "timesheet_version",
+        version.id,
+    )
+    db.commit()
+    set_tenant_context(db, str(context.tenant.id))
+    first_step = approval_steps(policy)[0]
+    send_notification(
+        db,
+        settings,
+        sheet,
+        required_reviewer(setup, first_step),
+        "SUBMITTED",
+        f"timesheet-submitted:{version.id}:{first_step}",
+        "Timesheet awaiting review",
+        f"Timesheet {sheet.id} for {sheet.period_start}–{sheet.period_end} awaits your review.",
+    )
+    db.refresh(sheet)
+    return detail(db, sheet)
+
+
+def clone_draft(
+    db: Session,
+    sheet: Timesheet,
+    source: TimesheetVersion,
+    actor_id: uuid.UUID,
+) -> TimesheetVersion:
+    clone = TimesheetVersion(
+        tenant_id=sheet.tenant_id,
+        timesheet_id=sheet.id,
+        version_number=source.version_number + 1,
+        state="DRAFT",
+        regular_minutes=source.regular_minutes,
+        overtime_minutes=source.overtime_minutes,
+        other_minutes=source.other_minutes,
+        total_minutes=source.total_minutes,
+        created_by=actor_id,
+    )
+    db.add(clone)
+    db.flush()
+    for entry in version_entries(db, sheet.tenant_id, source.id):
+        db.add(
+            TimesheetEntry(
+                tenant_id=sheet.tenant_id,
+                version_id=clone.id,
+                work_date=entry.work_date,
+                regular_minutes=entry.regular_minutes,
+                overtime_minutes=entry.overtime_minutes,
+                other_minutes=entry.other_minutes,
+                description=entry.description,
+                project_code=entry.project_code,
+            )
+        )
+    sheet.current_version_id = clone.id
+    sheet.status = "DRAFT"
+    sheet.etag += 1
+    sheet.updated_at = datetime.now(UTC)
+    return clone
+
+
+@router.post(
+    "/timesheets/{sheet_id}/versions/{version_id}/review",
+    response_model=TimesheetDetail,
+)
+def review_timesheet(
+    tenant_slug: str,
+    sheet_id: uuid.UUID,
+    version_id: uuid.UUID,
+    payload: ReviewCommand,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> TimesheetDetail:
+    context = resolve_tenant(tenant_slug, actor, db)
+    sheet, setup, policy = get_sheet_context(db, context.tenant.id, sheet_id)
+    assert_etag(sheet, if_match)
+    version = db.scalar(
+        select(TimesheetVersion).where(
+            TimesheetVersion.id == version_id,
+            TimesheetVersion.timesheet_id == sheet.id,
+            TimesheetVersion.tenant_id == context.tenant.id,
+        )
+    )
+    if version is None or version.id != sheet.current_version_id:
+        raise HTTPException(status_code=409, detail="Review must target the exact current version")
+    completed = {
+        row.step
+        for row in db.scalars(
+            select(TimesheetReview).where(
+                TimesheetReview.version_id == version.id,
+                TimesheetReview.tenant_id == context.tenant.id,
+                TimesheetReview.decision == "APPROVED",
+            )
+        ).all()
+    }
+    steps = approval_steps(policy)
+    pending_step = next((step for step in steps if step not in completed), None)
+    if pending_step is None or required_reviewer(setup, pending_step) != actor.user.id:
+        raise HTTPException(status_code=403, detail="This review step is not assigned to you")
+    if setup.employee_user_id == actor.user.id:
+        raise HTTPException(status_code=403, detail="Self-approval is not permitted")
+    review = TimesheetReview(
+        tenant_id=context.tenant.id,
+        version_id=version.id,
+        reviewer_user_id=actor.user.id,
+        step=pending_step,
+        decision="APPROVED" if payload.decision == "APPROVE" else "REJECTED",
+        comment=payload.comment,
+    )
+    db.add(review)
+    if payload.decision == "REJECT":
+        version.state = "REJECTED"
+        sheet.status = "REJECTED"
+        db.flush()
+        clone_draft(db, sheet, version, actor.user.id)
+        event = "timesheet.reject"
+    else:
+        remaining = [step for step in steps if step not in completed | {pending_step}]
+        if remaining:
+            version.state = "IN_REVIEW"
+            sheet.status = "IN_REVIEW"
+            sheet.etag += 1
+            sheet.updated_at = datetime.now(UTC)
+        else:
+            version.state = "APPROVED"
+            sheet.status = "APPROVED"
+            sheet.etag += 1
+            sheet.updated_at = datetime.now(UTC)
+        event = "timesheet.approve"
+    add_audit(
+        db,
+        context.tenant.id,
+        actor.user.id,
+        event,
+        "timesheet_version",
+        version.id,
+        payload.comment,
+    )
+    db.commit()
+    set_tenant_context(db, str(context.tenant.id))
+    if payload.decision == "REJECT":
+        send_notification(
+            db,
+            settings,
+            sheet,
+            setup.employee_user_id,
+            "REJECTED",
+            f"timesheet-rejected:{version.id}",
+            "Timesheet returned for correction",
+            f"Timesheet {sheet.id} was returned. Reason: {payload.comment}",
+        )
+    elif sheet.status == "IN_REVIEW":
+        next_step = next(step for step in steps if step not in completed | {pending_step})
+        send_notification(
+            db,
+            settings,
+            sheet,
+            required_reviewer(setup, next_step),
+            "IN_REVIEW",
+            f"timesheet-review:{version.id}:{next_step}",
+            "Timesheet awaiting your approval",
+            f"Timesheet {sheet.id} advanced to your review step.",
+        )
+    else:
+        send_notification(
+            db,
+            settings,
+            sheet,
+            setup.employee_user_id,
+            "APPROVED",
+            f"timesheet-approved:{version.id}",
+            "Timesheet approved",
+            f"Timesheet {sheet.id} was approved.",
+        )
+    db.refresh(sheet)
+    return detail(db, sheet)
+
+
+@router.post("/timesheets/{sheet_id}/corrections", response_model=TimesheetDetail)
+def create_correction(
+    tenant_slug: str,
+    sheet_id: uuid.UUID,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> TimesheetDetail:
+    context = resolve_tenant(tenant_slug, actor, db)
+    sheet, setup, _ = get_sheet_context(db, context.tenant.id, sheet_id)
+    if context.membership.role not in SETUP_ROLES and setup.employee_user_id != actor.user.id:
+        raise HTTPException(status_code=403, detail="Correction access required")
+    assert_etag(sheet, if_match)
+    source = db.get(TimesheetVersion, sheet.current_version_id)
+    if source is None or source.state not in {"APPROVED", "REJECTED", "WITHDRAWN"}:
+        raise HTTPException(status_code=409, detail="Current version is not correctable")
+    clone = clone_draft(db, sheet, source, actor.user.id)
+    add_audit(
+        db,
+        context.tenant.id,
+        actor.user.id,
+        "timesheet.correction.create",
+        "timesheet_version",
+        clone.id,
+        f"cloned from version {source.version_number}",
+    )
+    db.commit()
+    set_tenant_context(db, str(context.tenant.id))
+    db.refresh(sheet)
+    return detail(db, sheet)
+
+
+@router.post("/timesheets/{sheet_id}/withdraw", response_model=TimesheetDetail)
+def withdraw_timesheet(
+    tenant_slug: str,
+    sheet_id: uuid.UUID,
+    if_match: str | None = Header(default=None, alias="If-Match"),
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> TimesheetDetail:
+    context = resolve_tenant(tenant_slug, actor, db)
+    sheet, setup, policy = get_sheet_context(db, context.tenant.id, sheet_id)
+    if context.membership.role not in SETUP_ROLES and setup.employee_user_id != actor.user.id:
+        raise HTTPException(status_code=403, detail="Withdrawal access required")
+    assert_etag(sheet, if_match)
+    source = db.get(TimesheetVersion, sheet.current_version_id)
+    if (
+        not policy.allow_withdrawal
+        or source is None
+        or source.state not in {"SUBMITTED", "IN_REVIEW"}
+    ):
+        raise HTTPException(status_code=409, detail="Timesheet cannot be withdrawn")
+    source.state = "WITHDRAWN"
+    sheet.status = "WITHDRAWN"
+    db.flush()
+    clone = clone_draft(db, sheet, source, actor.user.id)
+    add_audit(
+        db,
+        context.tenant.id,
+        actor.user.id,
+        "timesheet.withdraw",
+        "timesheet_version",
+        source.id,
+        f"replacement draft {clone.version_number}",
+    )
+    db.commit()
+    set_tenant_context(db, str(context.tenant.id))
+    db.refresh(sheet)
+    return detail(db, sheet)
+
+
+@router.get("/timesheets/{sheet_id}/versions", response_model=list[VersionRead])
+def list_versions(
+    tenant_slug: str,
+    sheet_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[TimesheetVersion]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _, setup, _ = get_sheet_context(db, context.tenant.id, sheet_id)
+    if not setup_accessible(setup, actor, context.membership.role):
+        raise HTTPException(status_code=404, detail="Timesheet not found")
+    return list(
+        db.scalars(
+            select(TimesheetVersion)
+            .where(
+                TimesheetVersion.timesheet_id == sheet_id,
+                TimesheetVersion.tenant_id == context.tenant.id,
+            )
+            .order_by(TimesheetVersion.version_number.desc())
+        ).all()
+    )
+
+
+@router.get("/timesheets/{sheet_id}/reviews", response_model=list[ReviewRead])
+def list_reviews(
+    tenant_slug: str,
+    sheet_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[TimesheetReview]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _, setup, _ = get_sheet_context(db, context.tenant.id, sheet_id)
+    if not setup_accessible(setup, actor, context.membership.role):
+        raise HTTPException(status_code=404, detail="Timesheet not found")
+    return list(
+        db.scalars(
+            select(TimesheetReview)
+            .join(TimesheetVersion, TimesheetReview.version_id == TimesheetVersion.id)
+            .where(
+                TimesheetVersion.timesheet_id == sheet_id,
+                TimesheetReview.tenant_id == context.tenant.id,
+            )
+            .order_by(TimesheetReview.decided_at)
+        ).all()
+    )
+
+
+@router.post(
+    "/timesheets/{sheet_id}/supporting-documents",
+    status_code=status.HTTP_201_CREATED,
+)
+def upload_supporting_document(
+    tenant_slug: str,
+    sheet_id: uuid.UUID,
+    file: UploadFile = File(),
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, object]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    sheet, setup, _ = get_sheet_context(db, context.tenant.id, sheet_id)
+    if context.membership.role not in SETUP_ROLES and setup.employee_user_id != actor.user.id:
+        raise HTTPException(status_code=403, detail="Supporting document upload required")
+    version = db.get(TimesheetVersion, sheet.current_version_id)
+    if version is None or version.state != "DRAFT":
+        raise HTTPException(status_code=409, detail="Documents can only be added to a draft")
+    document_id = uuid.uuid4()
+    stored = validate_and_store(
+        file.file,
+        file.filename or "supporting-document",
+        context.tenant.id,
+        document_id,
+        settings,
+    )
+    document = Document(
+        id=document_id,
+        tenant_id=context.tenant.id,
+        document_type="TIMESHEET_SUPPORT",
+        object_key=stored.object_key,
+        original_filename=(file.filename or "supporting-document")[:255],
+        safe_filename=stored.safe_filename,
+        detected_mime=stored.detected_mime,
+        byte_size=stored.byte_size,
+        checksum_sha256=stored.checksum_sha256,
+        uploaded_by=actor.user.id,
+        metadata_json={},
+        title=f"Timesheet support {sheet.period_start}–{sheet.period_end}",
+        updated_at=datetime.now(UTC),
+    )
+    doc_version = DocumentVersion(
+        tenant_id=context.tenant.id,
+        document_id=document.id,
+        version_number=1,
+        object_key=stored.object_key,
+        original_filename=document.original_filename,
+        safe_filename=stored.safe_filename,
+        detected_mime=stored.detected_mime,
+        byte_size=stored.byte_size,
+        checksum_sha256=stored.checksum_sha256,
+        uploaded_by=actor.user.id,
+    )
+    try:
+        db.add(document)
+        db.flush()
+        db.add(doc_version)
+        db.flush()
+        document.current_version_id = doc_version.id
+        db.add(
+            TimesheetVersionDocument(
+                document_id=document.id,
+                tenant_id=context.tenant.id,
+                timesheet_version_id=version.id,
+            )
+        )
+        add_audit(
+            db,
+            context.tenant.id,
+            actor.user.id,
+            "timesheet.document.upload",
+            "document",
+            document.id,
+            stored.checksum_sha256,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        stored.path.unlink(missing_ok=True)
+        raise
+    return {
+        "id": document.id,
+        "filename": document.original_filename,
+        "detected_mime": document.detected_mime,
+        "byte_size": document.byte_size,
+        "checksum_sha256": document.checksum_sha256,
+    }
+
+
+@router.get("/timesheets/{sheet_id}/supporting-documents")
+def list_supporting_documents(
+    tenant_slug: str,
+    sheet_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[dict[str, object]]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _, setup, _ = get_sheet_context(db, context.tenant.id, sheet_id)
+    if not setup_accessible(setup, actor, context.membership.role):
+        raise HTTPException(status_code=404, detail="Timesheet not found")
+    rows = db.execute(
+        select(Document, TimesheetVersion.version_number)
+        .join(TimesheetVersionDocument, Document.id == TimesheetVersionDocument.document_id)
+        .join(
+            TimesheetVersion, TimesheetVersionDocument.timesheet_version_id == TimesheetVersion.id
+        )
+        .where(
+            TimesheetVersion.timesheet_id == sheet_id,
+            Document.tenant_id == context.tenant.id,
+        )
+    ).all()
+    return [
+        {
+            "id": document.id,
+            "filename": document.original_filename,
+            "detected_mime": document.detected_mime,
+            "byte_size": document.byte_size,
+            "checksum_sha256": document.checksum_sha256,
+            "timesheet_version": number,
+        }
+        for document, number in rows
+    ]
+
+
+@router.get("/timesheets/{sheet_id}/supporting-documents/{document_id}/download")
+def download_supporting_document(
+    tenant_slug: str,
+    sheet_id: uuid.UUID,
+    document_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> FileResponse:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _, setup, _ = get_sheet_context(db, context.tenant.id, sheet_id)
+    if not setup_accessible(setup, actor, context.membership.role):
+        raise HTTPException(status_code=404, detail="Timesheet not found")
+    document = db.scalar(
+        select(Document)
+        .join(TimesheetVersionDocument, Document.id == TimesheetVersionDocument.document_id)
+        .join(
+            TimesheetVersion, TimesheetVersionDocument.timesheet_version_id == TimesheetVersion.id
+        )
+        .where(
+            Document.id == document_id,
+            Document.tenant_id == context.tenant.id,
+            TimesheetVersion.timesheet_id == sheet_id,
+        )
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    path = resolve_document_path(document.object_key, settings)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Document object not found")
+    add_audit(
+        db,
+        context.tenant.id,
+        actor.user.id,
+        "timesheet.document.download",
+        "document",
+        document.id,
+    )
+    db.commit()
+    return FileResponse(path, media_type=document.detected_mime, filename=document.safe_filename)
+
+
+@router.get("/timesheet-dashboard", response_model=Dashboard)
+def dashboard(
+    tenant_slug: str,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> Dashboard:
+    context = resolve_tenant(tenant_slug, actor, db)
+    setups = list_setups(tenant_slug, actor, db)
+    setup_ids = [item.id for item in setups]
+    sheets = (
+        list(
+            db.scalars(
+                select(Timesheet)
+                .where(
+                    Timesheet.tenant_id == context.tenant.id,
+                    Timesheet.setup_id.in_(setup_ids),
+                )
+                .order_by(Timesheet.period_start.desc())
+            ).all()
+        )
+        if setup_ids
+        else []
+    )
+    pending = [
+        sheet
+        for sheet in sheets
+        if sheet.status in {"DRAFT", "REJECTED", "WITHDRAWN"}
+        and any(
+            setup.employee_user_id == actor.user.id
+            for setup in setups
+            if setup.id == sheet.setup_id
+        )
+    ]
+    review_queue = [
+        sheet
+        for sheet in sheets
+        if sheet.status in {"SUBMITTED", "IN_REVIEW"}
+        and any(
+            actor.user.id in {setup.client_reviewer_user_id, setup.employer_reviewer_user_id}
+            for setup in setups
+            if setup.id == sheet.setup_id
+        )
+    ]
+    return Dashboard(
+        active_setups=[SetupRead.model_validate(item) for item in setups if item.active],
+        pending_timesheets=[TimesheetRead.model_validate(item) for item in pending],
+        review_queue=[TimesheetRead.model_validate(item) for item in review_queue],
+    )
+
+
+@router.post("/timesheet-reminders/run", response_model=list[NotificationRead])
+def run_reminders(
+    tenant_slug: str,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> list[TimesheetNotification]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, {"COMPANY_ADMIN"}, "Reminder scheduler access required")
+    today = date.today()
+    rows = db.execute(
+        select(Timesheet, TimesheetSetup, TimesheetPolicy)
+        .join(TimesheetSetup, Timesheet.setup_id == TimesheetSetup.id)
+        .join(TimesheetPolicy, TimesheetSetup.policy_id == TimesheetPolicy.id)
+        .where(
+            Timesheet.tenant_id == context.tenant.id,
+            Timesheet.status == "DRAFT",
+        )
+    ).all()
+    created: list[TimesheetNotification] = []
+    for sheet, setup, policy in rows:
+        due = sheet.period_end + timedelta(days=policy.submission_deadline_days)
+        days_until = (due - today).days
+        if days_until not in policy.reminder_days and days_until >= 0:
+            continue
+        key = f"timesheet-reminder:{sheet.id}:{today.isoformat()}"
+        send_notification(
+            db,
+            settings,
+            sheet,
+            setup.employee_user_id,
+            "OVERDUE" if days_until < 0 else "DUE",
+            key,
+            "Timesheet reminder",
+            f"Timesheet {sheet.id} is {'overdue' if days_until < 0 else 'due soon'}.",
+        )
+        notification = db.scalar(
+            select(TimesheetNotification).where(TimesheetNotification.deduplication_key == key)
+        )
+        if notification:
+            created.append(notification)
+    return created
+
+
+@router.get("/timesheet-notifications", response_model=list[NotificationRead])
+def list_notifications(
+    tenant_slug: str,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[TimesheetNotification]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    return list(
+        db.scalars(
+            select(TimesheetNotification)
+            .where(
+                TimesheetNotification.tenant_id == context.tenant.id,
+                TimesheetNotification.recipient_user_id == actor.user.id,
+            )
+            .order_by(TimesheetNotification.created_at.desc())
+        ).all()
+    )

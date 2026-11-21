@@ -1,4 +1,5 @@
-from datetime import UTC, date, datetime
+import uuid
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 
@@ -12,6 +13,13 @@ from app.models import (
     TenantStatus,
     User,
     Vendor,
+)
+from app.timesheet_models import (
+    Timesheet,
+    TimesheetEntry,
+    TimesheetPolicy,
+    TimesheetSetup,
+    TimesheetVersion,
 )
 from app.workforce_models import (
     DocumentCategory,
@@ -288,22 +296,143 @@ def seed() -> None:
                 )
             )
             if assignment is None:
-                db.add(
-                    WorkerProjectAssignment(
-                        tenant_id=tenant.id,
-                        worker_id=demo_worker.id,
-                        project_id=demo_project.id,
-                        client_id=demo_client.id,
-                        implementation_id=demo_implementation.id,
-                        vendor_id=demo_vendor.id,
-                        role_title="Software Engineer",
-                        start_date=date(2026, 2, 1),
-                        end_date=date(2026, 11, 30),
-                        created_by=admin.id,
+                assignment = WorkerProjectAssignment(
+                    tenant_id=tenant.id,
+                    worker_id=demo_worker.id,
+                    project_id=demo_project.id,
+                    client_id=demo_client.id,
+                    implementation_id=demo_implementation.id,
+                    vendor_id=demo_vendor.id,
+                    role_title="Software Engineer",
+                    start_date=date(2026, 2, 1),
+                    end_date=date(2026, 11, 30),
+                    created_by=admin.id,
+                )
+                db.add(assignment)
+                db.flush()
+            seeded_policies: dict[str, TimesheetPolicy] = {}
+            for cadence in ("WEEKLY", "BIWEEKLY", "MONTHLY"):
+                policy = db.scalar(
+                    select(TimesheetPolicy).where(
+                        TimesheetPolicy.tenant_id == tenant.id,
+                        TimesheetPolicy.name == f"Standard {cadence.lower()}",
                     )
                 )
+                if policy is None:
+                    policy = TimesheetPolicy(
+                        tenant_id=tenant.id,
+                        name=f"Standard {cadence.lower()}",
+                        cadence=cadence,
+                        timezone="Europe/London",
+                        week_start=0,
+                        increment_minutes=15,
+                        standard_weekly_minutes=2400,
+                        standard_work_days=5,
+                        standard_daily_minutes=480,
+                        maximum_daily_minutes=960,
+                        maximum_weekly_minutes=4800,
+                        reminder_days=[2, 1, 0],
+                        approval_route="CLIENT_THEN_EMPLOYER",
+                        created_by=admin.id,
+                    )
+                    db.add(policy)
+                    db.flush()
+                seeded_policies[cadence] = policy
+            reviewer_ids: dict[str, uuid.UUID] = {}
+            for role, reviewer_email, reviewer_name in (
+                ("CLIENT_REVIEWER", f"client-reviewer@{slug}.local", "Client Reviewer"),
+                ("TIMESHEET_APPROVER", f"approver@{slug}.local", "Employer Approver"),
+                ("WORKER", demo_worker.work_email, "Avery Worker"),
+            ):
+                reviewer = db.scalar(select(User).where(User.email == reviewer_email))
+                if reviewer is None:
+                    reviewer = User(email=reviewer_email, display_name=reviewer_name)
+                    db.add(reviewer)
+                    db.flush()
+                reviewer_membership = db.scalar(
+                    select(Membership).where(
+                        Membership.tenant_id == tenant.id,
+                        Membership.user_id == reviewer.id,
+                    )
+                )
+                if reviewer_membership is None:
+                    db.add(
+                        Membership(
+                            tenant_id=tenant.id,
+                            user_id=reviewer.id,
+                            role=role,
+                            status=MembershipStatus.ACTIVE,
+                            accepted_at=datetime.now(UTC),
+                        )
+                    )
+                reviewer_ids[role] = reviewer.id
+            setup = db.scalar(
+                select(TimesheetSetup).where(
+                    TimesheetSetup.tenant_id == tenant.id,
+                    TimesheetSetup.worker_project_assignment_id == assignment.id,
+                )
+            )
+            if setup is None:
+                setup = TimesheetSetup(
+                    tenant_id=tenant.id,
+                    worker_project_assignment_id=assignment.id,
+                    worker_id=assignment.worker_id,
+                    project_id=assignment.project_id,
+                    client_id=assignment.client_id,
+                    implementation_id=assignment.implementation_id,
+                    vendor_id=assignment.vendor_id,
+                    policy_id=seeded_policies["WEEKLY"].id,
+                    effective_start=assignment.start_date,
+                    effective_end=assignment.end_date,
+                    employee_user_id=reviewer_ids["WORKER"],
+                    client_reviewer_user_id=reviewer_ids["CLIENT_REVIEWER"],
+                    employer_reviewer_user_id=reviewer_ids["TIMESHEET_APPROVER"],
+                    created_by=admin.id,
+                )
+                db.add(setup)
+                db.flush()
+            demo_timesheet = db.scalar(
+                select(Timesheet).where(
+                    Timesheet.tenant_id == tenant.id,
+                    Timesheet.setup_id == setup.id,
+                    Timesheet.period_start == date(2026, 11, 16),
+                )
+            )
+            if demo_timesheet is None:
+                demo_timesheet = Timesheet(
+                    tenant_id=tenant.id,
+                    setup_id=setup.id,
+                    worker_id=setup.worker_id,
+                    period_start=date(2026, 11, 16),
+                    period_end=date(2026, 11, 22),
+                )
+                db.add(demo_timesheet)
+                db.flush()
+                demo_version = TimesheetVersion(
+                    tenant_id=tenant.id,
+                    timesheet_id=demo_timesheet.id,
+                    version_number=1,
+                    state="DRAFT",
+                    regular_minutes=2400,
+                    total_minutes=2400,
+                    created_by=reviewer_ids["WORKER"],
+                )
+                db.add(demo_version)
+                db.flush()
+                demo_timesheet.current_version_id = demo_version.id
+                for offset in range(5):
+                    db.add(
+                        TimesheetEntry(
+                            tenant_id=tenant.id,
+                            version_id=demo_version.id,
+                            work_date=date(2026, 11, 16) + timedelta(days=offset),
+                            regular_minutes=480,
+                            description="Synthetic delivery work.",
+                            project_code="DEMO",
+                        )
+                    )
             db.commit()
-    print("Seeded platform admin, isolated tenants, workforce, and project demos.")
+    print("Seeded platform admin, tenants, workforce, projects, and timesheet demos.")
 
 
 if __name__ == "__main__":

@@ -6,7 +6,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas import clean_text
 
-DOCUMENT_TYPES = {"MSA", "PO", "OTHER_CONTRACT", "VISA", "PASSPORT"}
+DOCUMENT_TYPES = {
+    "MSA",
+    "PO",
+    "OTHER_CONTRACT",
+    "VISA",
+    "PASSPORT",
+    "TIMESHEET_SUPPORT",
+}
 
 
 class RepositoryBase(BaseModel):

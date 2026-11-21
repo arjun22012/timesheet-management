@@ -2,11 +2,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { NavLink, Route, Routes } from "react-router";
+import { NavLink, Route, Routes, useParams } from "react-router";
 import { z } from "zod";
 
 import {
   activateTenant,
+  acceptInvitation,
   decideApplication,
   listApplications,
   submitApplication,
@@ -15,6 +16,7 @@ import {
 import { Operations } from "./Operations";
 import { Documents } from "./Documents";
 import { Workforce } from "./Workforce";
+import { Timesheets } from "./Timesheets";
 
 const applicationSchema = z.object({
   legal_name: z.string().trim().min(2, "Enter the registered legal name").max(200),
@@ -248,6 +250,24 @@ function PlatformAdmin() {
   );
 }
 
+function InvitationAcceptance() {
+  const { token } = useParams();
+  const acceptance = useMutation({
+    mutationFn: () => acceptInvitation(token!),
+  });
+  return (
+    <section className="card">
+      <p className="eyebrow">Secure invitation</p>
+      <h1>Activate portal access</h1>
+      <p>This one-time link activates the membership; normal authorization still applies.</p>
+      <button disabled={!token || acceptance.isPending || acceptance.isSuccess} onClick={() => acceptance.mutate()}>
+        {acceptance.isSuccess ? "Portal activated" : "Accept invitation"}
+      </button>
+      {acceptance.error && <p className="error">{acceptance.error.message}</p>}
+    </section>
+  );
+}
+
 function App() {
   return (
     <>
@@ -259,6 +279,7 @@ function App() {
           <NavLink to="/operations">Operations</NavLink>
           <NavLink to="/workforce">Workforce</NavLink>
           <NavLink to="/documents">Documents</NavLink>
+          <NavLink to="/timesheets">Timesheets</NavLink>
         </nav>
       </header>
       <main>
@@ -268,6 +289,8 @@ function App() {
           <Route path="/operations/*" element={<Operations />} />
           <Route path="/workforce/*" element={<Workforce />} />
           <Route path="/documents" element={<Documents />} />
+          <Route path="/timesheets" element={<Timesheets />} />
+          <Route path="/invitations/:token" element={<InvitationAcceptance />} />
         </Routes>
       </main>
       <footer>Secure tenant isolation · Auditable lifecycle · Synthetic local data only</footer>

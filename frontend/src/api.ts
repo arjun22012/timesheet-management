@@ -395,3 +395,227 @@ export const requestDocumentDisposal = (documentId: string, reason: string): Pro
 
 export const retryDocumentExtraction = (documentId: string): Promise<ExtractionJob> =>
   tenantRequest(`/documents/${documentId}/extractions/retry`, { method: "POST" });
+
+export function acceptInvitation(token: string): Promise<{ status: string }> {
+  return request(`/invitations/${encodeURIComponent(token)}/accept`, { method: "POST" });
+}
+
+export interface TimesheetPolicy {
+  id: string;
+  name: string;
+  cadence: "WEEKLY" | "BIWEEKLY" | "MONTHLY";
+  timezone: string;
+  week_start: number;
+  increment_minutes: number;
+  standard_weekly_minutes: number;
+  standard_work_days: number;
+  standard_daily_minutes: number;
+  maximum_daily_minutes: number;
+  maximum_weekly_minutes: number;
+  notes_required: boolean;
+  project_code_required: boolean;
+  submission_deadline_days: number;
+  grace_period_days: number;
+  reminder_days: number[];
+  late_behavior: string;
+  approval_route: string;
+  allow_withdrawal: boolean;
+  active: boolean;
+}
+
+export interface TimesheetSetup {
+  id: string;
+  worker_project_assignment_id: string;
+  worker_id: string;
+  project_id: string;
+  client_id: string;
+  implementation_id: string;
+  vendor_id: string;
+  policy_id: string;
+  effective_start: string;
+  effective_end: string | null;
+  employee_user_id: string | null;
+  client_reviewer_user_id: string | null;
+  employer_reviewer_user_id: string | null;
+  active: boolean;
+}
+
+export interface TimesheetEntry {
+  id: string;
+  work_date: string;
+  regular_minutes: number;
+  overtime_minutes: number;
+  other_minutes: number;
+  description: string | null;
+  project_code: string | null;
+}
+
+export interface TimesheetVersion {
+  id: string;
+  timesheet_id: string;
+  version_number: number;
+  state: string;
+  regular_minutes: number;
+  overtime_minutes: number;
+  other_minutes: number;
+  total_minutes: number;
+  policy_snapshot: Record<string, unknown>;
+  assignment_snapshot: Record<string, unknown>;
+  created_at: string;
+  submitted_at: string | null;
+}
+
+export interface Timesheet {
+  id: string;
+  setup_id: string;
+  worker_id: string;
+  period_start: string;
+  period_end: string;
+  status: string;
+  current_version_id: string;
+  etag: number;
+  updated_at: string;
+}
+
+export interface TimesheetDetail extends Timesheet {
+  version: TimesheetVersion;
+  entries: TimesheetEntry[];
+}
+
+export interface TimesheetDashboard {
+  active_setups: TimesheetSetup[];
+  pending_timesheets: Timesheet[];
+  review_queue: Timesheet[];
+}
+
+export interface WorkerAssignment {
+  id: string;
+  worker_id: string;
+  project_id: string;
+  client_id: string;
+  implementation_id: string;
+  vendor_id: string;
+  role_title: string;
+  start_date: string;
+  end_date: string | null;
+}
+
+function timesheetRequest<T>(path: string, userEmail: string, init?: RequestInit): Promise<T> {
+  return request(`/t/${DEV_TENANT_SLUG}${path}`, {
+    ...init,
+    headers: {
+      "X-User-Email": userEmail,
+      ...init?.headers,
+    },
+  });
+}
+
+export const listTimesheetPolicies = (userEmail: string): Promise<TimesheetPolicy[]> =>
+  timesheetRequest("/timesheet-policies", userEmail);
+export const listTimesheetSetups = (userEmail: string): Promise<TimesheetSetup[]> =>
+  timesheetRequest("/timesheet-setups", userEmail);
+export const listTimesheetAssignments = (userEmail: string): Promise<WorkerAssignment[]> =>
+  timesheetRequest("/timesheet-assignments", userEmail);
+export const listTimesheets = (userEmail: string): Promise<Timesheet[]> =>
+  timesheetRequest("/timesheets", userEmail);
+export const getTimesheet = (id: string, userEmail: string): Promise<TimesheetDetail> =>
+  timesheetRequest(`/timesheets/${id}`, userEmail);
+export const getTimesheetDashboard = (userEmail: string): Promise<TimesheetDashboard> =>
+  timesheetRequest("/timesheet-dashboard", userEmail);
+export const listTimesheetVersions = (id: string, userEmail: string): Promise<TimesheetVersion[]> =>
+  timesheetRequest(`/timesheets/${id}/versions`, userEmail);
+export const listTimesheetReviews = (id: string, userEmail: string): Promise<unknown[]> =>
+  timesheetRequest(`/timesheets/${id}/reviews`, userEmail);
+export const listTimesheetNotifications = (userEmail: string): Promise<unknown[]> =>
+  timesheetRequest("/timesheet-notifications", userEmail);
+
+export const createTimesheetPolicy = (payload: unknown, userEmail: string): Promise<TimesheetPolicy> =>
+  timesheetRequest("/timesheet-policies", userEmail, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const createTimesheetSetup = (payload: unknown, userEmail: string): Promise<TimesheetSetup> =>
+  timesheetRequest("/timesheet-setups", userEmail, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const inviteTimesheetWorker = (
+  setupId: string,
+  displayName: string,
+  userEmail: string,
+): Promise<{ status: string; email: string; invitation_preview: string | null }> =>
+  timesheetRequest(`/timesheet-setups/${setupId}/invite`, userEmail, {
+    method: "POST",
+    body: JSON.stringify({ display_name: displayName }),
+  });
+
+export const ensureTimesheetPeriod = (
+  setupId: string,
+  anchorDate: string,
+  userEmail: string,
+): Promise<TimesheetDetail> =>
+  timesheetRequest("/timesheets/periods", userEmail, {
+    method: "POST",
+    body: JSON.stringify({ setup_id: setupId, anchor_date: anchorDate }),
+  });
+
+export const saveTimesheetEntries = (
+  sheet: TimesheetDetail,
+  entries: Omit<TimesheetEntry, "id">[],
+  userEmail: string,
+): Promise<TimesheetDetail> =>
+  timesheetRequest(`/timesheets/${sheet.id}/entries`, userEmail, {
+    method: "PUT",
+    headers: { "If-Match": `"${sheet.etag}"` },
+    body: JSON.stringify({ entries }),
+  });
+
+export const submitTimesheet = (sheet: TimesheetDetail, userEmail: string): Promise<TimesheetDetail> =>
+  timesheetRequest(`/timesheets/${sheet.id}/submit`, userEmail, {
+    method: "POST",
+    headers: { "If-Match": `"${sheet.etag}"` },
+  });
+
+export const reviewTimesheet = (
+  sheet: TimesheetDetail,
+  decision: "APPROVE" | "REJECT",
+  comment: string,
+  userEmail: string,
+): Promise<TimesheetDetail> =>
+  timesheetRequest(`/timesheets/${sheet.id}/versions/${sheet.version.id}/review`, userEmail, {
+    method: "POST",
+    headers: { "If-Match": `"${sheet.etag}"` },
+    body: JSON.stringify({ decision, comment }),
+  });
+
+export const withdrawTimesheet = (sheet: TimesheetDetail, userEmail: string): Promise<TimesheetDetail> =>
+  timesheetRequest(`/timesheets/${sheet.id}/withdraw`, userEmail, {
+    method: "POST",
+    headers: { "If-Match": `"${sheet.etag}"` },
+  });
+
+export const correctTimesheet = (sheet: TimesheetDetail, userEmail: string): Promise<TimesheetDetail> =>
+  timesheetRequest(`/timesheets/${sheet.id}/corrections`, userEmail, {
+    method: "POST",
+    headers: { "If-Match": `"${sheet.etag}"` },
+  });
+
+export async function uploadTimesheetDocument(
+  sheetId: string,
+  file: File,
+  userEmail: string,
+): Promise<unknown> {
+  const data = new FormData();
+  data.set("file", file);
+  const response = await fetch(
+    `${API_ROOT}/t/${DEV_TENANT_SLUG}/timesheets/${sheetId}/supporting-documents`,
+    { method: "POST", headers: { "X-User-Email": userEmail }, body: data },
+  );
+  if (!response.ok) throw new Error(`Supporting document upload failed (${response.status})`);
+  return response.json();
+}
+
+export const runTimesheetReminders = (userEmail: string): Promise<unknown[]> =>
+  timesheetRequest("/timesheet-reminders/run", userEmail, { method: "POST" });

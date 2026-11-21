@@ -175,6 +175,7 @@ class WorkerProjectAssignment(Base):
             "project_id",
             name="uq_worker_project_assignment",
         ),
+        UniqueConstraint("id", "tenant_id", name="uq_worker_project_assignment_id_tenant"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -197,7 +198,8 @@ class Document(Base):
         UniqueConstraint("tenant_id", "object_key", name="uq_documents_tenant_object_key"),
         UniqueConstraint("id", "tenant_id", name="uq_documents_id_tenant"),
         CheckConstraint(
-            "document_type IN ('VISA', 'PASSPORT', 'MSA', 'PO', 'OTHER_CONTRACT')",
+            "document_type IN ('VISA', 'PASSPORT', 'MSA', 'PO', "
+            "'OTHER_CONTRACT', 'TIMESHEET_SUPPORT')",
             name="ck_documents_type",
         ),
         CheckConstraint(
