@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 
 from app.api import router
 from app.config import get_settings
+from app.operations_api import router as operations_router
 
 settings = get_settings()
 
@@ -23,6 +24,7 @@ app.add_middleware(
     allow_headers=["Content-Type", "Idempotency-Key", "X-User-Email", "X-Correlation-ID"],
 )
 app.include_router(router)
+app.include_router(operations_router)
 
 
 @app.middleware("http")

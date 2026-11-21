@@ -1,9 +1,18 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import select
 
 from app.database import SessionLocal, set_tenant_context
-from app.models import Membership, MembershipStatus, Tenant, TenantStatus, User
+from app.models import (
+    Client,
+    Implementation,
+    Membership,
+    MembershipStatus,
+    Tenant,
+    TenantStatus,
+    User,
+    Vendor,
+)
 
 
 def seed() -> None:
@@ -52,8 +61,113 @@ def seed() -> None:
                         accepted_at=datetime.now(UTC),
                     )
                 )
+            demo_client = db.scalar(
+                select(Client).where(Client.tenant_id == tenant.id, Client.code == "DEMOCLIENT")
+            )
+            if demo_client is None:
+                demo_client = Client(
+                    tenant_id=tenant.id,
+                    code="DEMOCLIENT",
+                    legal_name="Demo Client Services Ltd",
+                    display_name="Demo Client",
+                    industry="Professional Services",
+                    website="https://example.com",
+                    address_line1="10 Example Square",
+                    city="London",
+                    postal_code="EC1A 1AA",
+                    country="GB",
+                    primary_contact_name="Jordan Client",
+                    primary_contact_title="Operations Director",
+                    primary_contact_email="jordan.client@example.com",
+                    primary_contact_phone="+442071234567",
+                    billing_contact_name="Taylor Billing",
+                    billing_contact_email="taylor.billing@example.com",
+                    notes="Synthetic demonstration client.",
+                    created_by=admin.id,
+                )
+                db.add(demo_client)
+                db.flush()
+            demo_implementation = db.scalar(
+                select(Implementation).where(
+                    Implementation.tenant_id == tenant.id,
+                    Implementation.code == "DEMOIMPL",
+                )
+            )
+            if demo_implementation is None:
+                demo_implementation = Implementation(
+                    tenant_id=tenant.id,
+                    client_id=demo_client.id,
+                    code="DEMOIMPL",
+                    name="Workforce Portal Rollout",
+                    description="Synthetic implementation used for local onboarding demos.",
+                    status="IN_PROGRESS",
+                    technology_stack=["React", "FastAPI", "PostgreSQL"],
+                    hosting_model="CLOUD",
+                    source_control_url="https://example.com/demo/repository",
+                    data_classification="CONFIDENTIAL",
+                    planned_start_date=date(2026, 1, 12),
+                    target_go_live_date=date(2026, 6, 1),
+                    project_manager_name="Morgan Manager",
+                    project_manager_email="morgan.manager@example.com",
+                    project_manager_phone="+442071234568",
+                    support_model="BUSINESS_HOURS",
+                    support_timezone="Europe/London",
+                    support_hours="Monday-Friday 09:00-17:00",
+                    support_email="implementation.support@example.com",
+                    support_phone="+442071234569",
+                    escalation_contact_name="Casey Escalation",
+                    escalation_contact_email="casey.escalation@example.com",
+                    escalation_contact_phone="+442071234570",
+                    created_by=admin.id,
+                )
+                db.add(demo_implementation)
+                db.flush()
+            demo_vendor = db.scalar(
+                select(Vendor).where(Vendor.tenant_id == tenant.id, Vendor.code == "DEMOVENDOR")
+            )
+            if demo_vendor is None:
+                db.add(
+                    Vendor(
+                        tenant_id=tenant.id,
+                        client_id=demo_client.id,
+                        implementation_id=demo_implementation.id,
+                        code="DEMOVENDOR",
+                        legal_name="Demo Technology Vendor Ltd",
+                        trading_name="DemoTech",
+                        vendor_type="SaaS Provider",
+                        website="https://example.com/vendor",
+                        address_line1="20 Supplier Road",
+                        city="Manchester",
+                        postal_code="M1 1AA",
+                        country="GB",
+                        primary_contact_name="Alex Vendor",
+                        primary_contact_title="Account Director",
+                        primary_contact_email="alex.vendor@example.com",
+                        primary_contact_phone="+441612345671",
+                        technical_contact_name="Sam Technical",
+                        technical_contact_email="sam.technical@example.com",
+                        technical_contact_phone="+441612345672",
+                        technology_products=["Identity API", "Support Portal"],
+                        service_description="Synthetic hosted identity and integration support.",
+                        integration_method="REST API",
+                        data_access_level="LIMITED",
+                        support_tier="GOLD",
+                        support_timezone="Europe/London",
+                        support_hours="24x7",
+                        support_email="vendor.support@example.com",
+                        support_phone="+441612345673",
+                        support_portal_url="https://example.com/vendor/support",
+                        escalation_contact_name="Robin Escalation",
+                        escalation_contact_email="robin.escalation@example.com",
+                        escalation_contact_phone="+441612345674",
+                        contract_start_date=date(2026, 1, 1),
+                        contract_end_date=date(2026, 12, 31),
+                        notes="Synthetic demonstration vendor.",
+                        created_by=admin.id,
+                    )
+                )
             db.commit()
-    print("Seeded platform admin and two isolated demo tenants.")
+    print("Seeded platform admin, isolated tenants, and operational onboarding demos.")
 
 
 if __name__ == "__main__":

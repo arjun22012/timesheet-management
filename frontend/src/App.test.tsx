@@ -21,5 +21,9 @@ describe("company onboarding", () => {
     expect(screen.getByRole("heading", { name: "Build your workforce workspace" })).toBeVisible();
     expect(screen.getByLabelText("Legal company name")).toBeVisible();
     expect(screen.getByRole("button", { name: "Submit for review" })).toBeEnabled();
+    expect(screen.getByRole("link", { name: "Operations" })).toHaveAttribute(
+      "href",
+      "/operations",
+    );
   });
 });

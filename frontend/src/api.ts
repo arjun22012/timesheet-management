@@ -26,6 +26,8 @@ export interface Tenant {
 
 const API_ROOT = import.meta.env.VITE_API_ROOT ?? "/api/v1";
 const DEV_ADMIN_EMAIL = "admin@platform.local";
+export const DEV_TENANT_SLUG = "acme-demo";
+export const DEV_TENANT_USER = "owner@acme.local";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_ROOT}${path}`, {
@@ -77,5 +79,73 @@ export function activateTenant(tenantId: string): Promise<{ tenant: Tenant; invi
       "X-User-Email": DEV_ADMIN_EMAIL,
       "Idempotency-Key": crypto.randomUUID(),
     },
+  });
+}
+
+export interface Client {
+  id: string;
+  code: string;
+  legal_name: string;
+  display_name: string;
+  status: string;
+  industry: string;
+  primary_contact_name: string;
+}
+
+export interface Implementation {
+  id: string;
+  client_id: string;
+  code: string;
+  name: string;
+  status: string;
+  technology_stack: string[];
+}
+
+export interface Vendor {
+  id: string;
+  client_id: string;
+  implementation_id: string;
+  code: string;
+  legal_name: string;
+  status: string;
+  technology_products: string[];
+}
+
+function tenantRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  return request(`/t/${DEV_TENANT_SLUG}${path}`, {
+    ...init,
+    headers: {
+      "X-User-Email": DEV_TENANT_USER,
+      ...init?.headers,
+    },
+  });
+}
+
+export const listClients = (): Promise<Client[]> => tenantRequest("/clients");
+export const listImplementations = (clientId?: string): Promise<Implementation[]> =>
+  tenantRequest(`/implementations${clientId ? `?client_id=${encodeURIComponent(clientId)}` : ""}`);
+export const listVendors = (): Promise<Vendor[]> => tenantRequest("/vendors");
+
+export function createClient(payload: unknown): Promise<Client> {
+  return tenantRequest("/clients", {
+    method: "POST",
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createImplementation(payload: unknown): Promise<Implementation> {
+  return tenantRequest("/implementations", {
+    method: "POST",
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createVendor(payload: unknown): Promise<Vendor> {
+  return tenantRequest("/vendors", {
+    method: "POST",
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify(payload),
   });
 }

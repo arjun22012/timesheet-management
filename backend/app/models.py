@@ -1,8 +1,21 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 
-from sqlalchemy import JSON, Boolean, DateTime, Enum, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Enum,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -153,3 +166,169 @@ class IdempotencyKey(Base):
     key: Mapped[str] = mapped_column(String(200))
     resource_id: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Client(Base):
+    __tablename__ = "clients"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "code", name="uq_clients_tenant_code"),
+        UniqueConstraint("id", "tenant_id", name="uq_clients_id_tenant"),
+        CheckConstraint("status IN ('ACTIVE', 'INACTIVE')", name="ck_clients_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    code: Mapped[str] = mapped_column(String(30))
+    legal_name: Mapped[str] = mapped_column(String(200))
+    display_name: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(20), default="ACTIVE")
+    industry: Mapped[str] = mapped_column(String(100))
+    website: Mapped[str | None] = mapped_column(String(500))
+    tax_identifier: Mapped[str | None] = mapped_column(String(100))
+    address_line1: Mapped[str] = mapped_column(String(200))
+    address_line2: Mapped[str | None] = mapped_column(String(200))
+    city: Mapped[str] = mapped_column(String(120))
+    region: Mapped[str | None] = mapped_column(String(120))
+    postal_code: Mapped[str] = mapped_column(String(30))
+    country: Mapped[str] = mapped_column(String(2))
+    primary_contact_name: Mapped[str] = mapped_column(String(160))
+    primary_contact_title: Mapped[str | None] = mapped_column(String(120))
+    primary_contact_email: Mapped[str] = mapped_column(String(320))
+    primary_contact_phone: Mapped[str | None] = mapped_column(String(20))
+    billing_contact_name: Mapped[str | None] = mapped_column(String(160))
+    billing_contact_email: Mapped[str | None] = mapped_column(String(320))
+    notes: Mapped[str | None] = mapped_column(Text)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class Implementation(Base):
+    __tablename__ = "implementations"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["client_id", "tenant_id"],
+            ["clients.id", "clients.tenant_id"],
+            name="fk_implementations_client_tenant",
+        ),
+        UniqueConstraint("tenant_id", "code", name="uq_implementations_tenant_code"),
+        UniqueConstraint("id", "tenant_id", name="uq_implementations_id_tenant"),
+        UniqueConstraint(
+            "id",
+            "tenant_id",
+            "client_id",
+            name="uq_implementations_id_tenant_client",
+        ),
+        CheckConstraint(
+            "status IN ('PLANNED', 'IN_PROGRESS', 'LIVE', 'ON_HOLD', 'CLOSED')",
+            name="ck_implementations_status",
+        ),
+        CheckConstraint(
+            "target_go_live_date IS NULL OR planned_start_date IS NULL "
+            "OR target_go_live_date >= planned_start_date",
+            name="ck_implementations_date_order",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    client_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    code: Mapped[str] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="PLANNED")
+    technology_stack: Mapped[list[str]] = mapped_column(JSON)
+    hosting_model: Mapped[str] = mapped_column(String(30))
+    source_control_url: Mapped[str | None] = mapped_column(String(500))
+    data_classification: Mapped[str] = mapped_column(String(30))
+    planned_start_date: Mapped[date | None] = mapped_column(Date)
+    target_go_live_date: Mapped[date | None] = mapped_column(Date)
+    project_manager_name: Mapped[str] = mapped_column(String(160))
+    project_manager_email: Mapped[str] = mapped_column(String(320))
+    project_manager_phone: Mapped[str | None] = mapped_column(String(20))
+    support_model: Mapped[str] = mapped_column(String(40))
+    support_timezone: Mapped[str] = mapped_column(String(64))
+    support_hours: Mapped[str] = mapped_column(String(120))
+    support_email: Mapped[str] = mapped_column(String(320))
+    support_phone: Mapped[str | None] = mapped_column(String(20))
+    escalation_contact_name: Mapped[str] = mapped_column(String(160))
+    escalation_contact_email: Mapped[str] = mapped_column(String(320))
+    escalation_contact_phone: Mapped[str | None] = mapped_column(String(20))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class Vendor(Base):
+    __tablename__ = "vendors"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["client_id", "tenant_id"],
+            ["clients.id", "clients.tenant_id"],
+            name="fk_vendors_client_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["implementation_id", "tenant_id", "client_id"],
+            ["implementations.id", "implementations.tenant_id", "implementations.client_id"],
+            name="fk_vendors_implementation_tenant_client",
+        ),
+        UniqueConstraint("tenant_id", "code", name="uq_vendors_tenant_code"),
+        CheckConstraint("status IN ('ACTIVE', 'INACTIVE')", name="ck_vendors_status"),
+        CheckConstraint(
+            "contract_end_date IS NULL OR contract_start_date IS NULL "
+            "OR contract_end_date >= contract_start_date",
+            name="ck_vendors_contract_date_order",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    client_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    implementation_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    code: Mapped[str] = mapped_column(String(30))
+    legal_name: Mapped[str] = mapped_column(String(200))
+    trading_name: Mapped[str | None] = mapped_column(String(200))
+    vendor_type: Mapped[str] = mapped_column(String(80))
+    status: Mapped[str] = mapped_column(String(20), default="ACTIVE")
+    website: Mapped[str | None] = mapped_column(String(500))
+    address_line1: Mapped[str] = mapped_column(String(200))
+    address_line2: Mapped[str | None] = mapped_column(String(200))
+    city: Mapped[str] = mapped_column(String(120))
+    region: Mapped[str | None] = mapped_column(String(120))
+    postal_code: Mapped[str] = mapped_column(String(30))
+    country: Mapped[str] = mapped_column(String(2))
+    primary_contact_name: Mapped[str] = mapped_column(String(160))
+    primary_contact_title: Mapped[str | None] = mapped_column(String(120))
+    primary_contact_email: Mapped[str] = mapped_column(String(320))
+    primary_contact_phone: Mapped[str | None] = mapped_column(String(20))
+    technical_contact_name: Mapped[str] = mapped_column(String(160))
+    technical_contact_email: Mapped[str] = mapped_column(String(320))
+    technical_contact_phone: Mapped[str | None] = mapped_column(String(20))
+    technology_products: Mapped[list[str]] = mapped_column(JSON)
+    service_description: Mapped[str] = mapped_column(Text)
+    integration_method: Mapped[str] = mapped_column(String(80))
+    data_access_level: Mapped[str] = mapped_column(String(30))
+    support_tier: Mapped[str] = mapped_column(String(40))
+    support_timezone: Mapped[str] = mapped_column(String(64))
+    support_hours: Mapped[str] = mapped_column(String(120))
+    support_email: Mapped[str] = mapped_column(String(320))
+    support_phone: Mapped[str | None] = mapped_column(String(20))
+    support_portal_url: Mapped[str | None] = mapped_column(String(500))
+    escalation_contact_name: Mapped[str] = mapped_column(String(160))
+    escalation_contact_email: Mapped[str] = mapped_column(String(320))
+    escalation_contact_phone: Mapped[str | None] = mapped_column(String(20))
+    contract_start_date: Mapped[date | None] = mapped_column(Date)
+    contract_end_date: Mapped[date | None] = mapped_column(Date)
+    notes: Mapped[str | None] = mapped_column(Text)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )

@@ -38,7 +38,7 @@ def claim_idempotency_key(
     key: str,
     resource_id: str,
     tenant_id: uuid.UUID | None = None,
-) -> None:
+) -> str | None:
     existing = db.scalar(
         select(IdempotencyKey).where(
             IdempotencyKey.actor_id == actor.id,
@@ -52,7 +52,7 @@ def claim_idempotency_key(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Idempotency key was already used for another resource",
             )
-        return
+        return existing.resource_id
     db.add(
         IdempotencyKey(
             actor_id=actor.id,
@@ -63,6 +63,7 @@ def claim_idempotency_key(
         )
     )
     db.flush()
+    return None
 
 
 def _slugify(name: str) -> str:

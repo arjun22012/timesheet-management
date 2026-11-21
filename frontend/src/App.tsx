@@ -12,6 +12,7 @@ import {
   submitApplication,
   type CompanyApplication,
 } from "./api";
+import { Operations } from "./Operations";
 
 const applicationSchema = z.object({
   legal_name: z.string().trim().min(2, "Enter the registered legal name").max(200),
@@ -253,12 +254,14 @@ function App() {
         <nav aria-label="Primary">
           <NavLink to="/">Company application</NavLink>
           <NavLink to="/platform">Platform review</NavLink>
+          <NavLink to="/operations">Operations</NavLink>
         </nav>
       </header>
       <main>
         <Routes>
           <Route path="/" element={<CompanyOnboarding />} />
           <Route path="/platform" element={<PlatformAdmin />} />
+          <Route path="/operations/*" element={<Operations />} />
         </Routes>
       </main>
       <footer>Secure tenant isolation · Auditable lifecycle · Synthetic local data only</footer>
