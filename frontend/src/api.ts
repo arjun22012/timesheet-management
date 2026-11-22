@@ -1,3 +1,5 @@
+import { getSessionEmail, getSessionTenantSlug, type AppPersona } from "./authSession";
+
 export type ApplicationStatus = "SUBMITTED" | "APPROVED" | "REJECTED";
 export type TenantLifecycleStatus = "APPROVED" | "ACTIVE" | "SUSPENDED";
 
@@ -31,6 +33,26 @@ const DEV_ADMIN_EMAIL = "admin@platform.local";
 export const DEV_TENANT_SLUG = "acme-demo";
 export const DEV_TENANT_USER = "owner@acme.local";
 
+function activeTenantSlug(): string {
+  return getSessionTenantSlug(DEV_TENANT_SLUG);
+}
+
+function activeUserEmail(fallback = DEV_TENANT_USER): string {
+  return getSessionEmail(fallback) ?? fallback;
+}
+
+function activePlatformEmail(): string {
+  return getSessionEmail(DEV_ADMIN_EMAIL) ?? DEV_ADMIN_EMAIL;
+}
+
+function problemMessage(detail: unknown, status: number): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail[0] && typeof detail[0].msg === "string") {
+    return detail[0].msg;
+  }
+  return `Request failed (${status})`;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_ROOT}${path}`, {
     ...init,
@@ -40,10 +62,39 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(problem?.detail ?? `Request failed (${response.status})`);
+    const problem = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    throw new Error(problemMessage(problem?.detail, response.status));
   }
   return response.json() as Promise<T>;
+}
+
+export type DevLoginResult = {
+  email: string;
+  display_name: string;
+  persona: AppPersona;
+  is_platform_admin: boolean;
+  tenant_slug: string | null;
+  membership_role: string | null;
+  memberships: Array<{ tenant_slug: string; tenant_name: string; role: string }>;
+};
+
+export function fetchAuthStatus(): Promise<{
+  dev_auth_enabled: boolean;
+  mode: string;
+  demo_credentials_available: boolean;
+}> {
+  return request("/auth/status");
+}
+
+export function devLogin(payload: {
+  email: string;
+  password: string;
+  persona?: AppPersona;
+}): Promise<DevLoginResult> {
+  return request("/auth/dev-login", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 export function submitApplication(payload: unknown): Promise<CompanyApplication> {
@@ -55,7 +106,7 @@ export function submitApplication(payload: unknown): Promise<CompanyApplication>
 
 export function listApplications(): Promise<CompanyApplication[]> {
   return request("/platform/company-applications", {
-    headers: { "X-User-Email": DEV_ADMIN_EMAIL },
+    headers: { "X-User-Email": activePlatformEmail() },
   });
 }
 
@@ -67,7 +118,7 @@ export function decideApplication(
   return request(`/platform/company-applications/${applicationId}/${decision}`, {
     method: "POST",
     headers: {
-      "X-User-Email": DEV_ADMIN_EMAIL,
+      "X-User-Email": activePlatformEmail(),
       "Idempotency-Key": crypto.randomUUID(),
     },
     body: JSON.stringify({ reason }),
@@ -80,7 +131,7 @@ export function activateTenant(
   return request(`/platform/tenants/${tenantId}/activate`, {
     method: "POST",
     headers: {
-      "X-User-Email": DEV_ADMIN_EMAIL,
+      "X-User-Email": activePlatformEmail(),
       "Idempotency-Key": crypto.randomUUID(),
     },
   });
@@ -116,10 +167,10 @@ export interface Vendor {
 }
 
 function tenantRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  return request(`/t/${DEV_TENANT_SLUG}${path}`, {
+  return request(`/t/${activeTenantSlug()}${path}`, {
     ...init,
     headers: {
-      "X-User-Email": DEV_TENANT_USER,
+      "X-User-Email": activeUserEmail(),
       ...init?.headers,
     },
   });
@@ -224,9 +275,9 @@ async function uploadDocument(path: string, documentType: string, file: File): P
   const data = new FormData();
   data.set("document_type", documentType);
   data.set("file", file);
-  const response = await fetch(`${API_ROOT}/t/${DEV_TENANT_SLUG}${path}`, {
+  const response = await fetch(`${API_ROOT}/t/${activeTenantSlug()}${path}`, {
     method: "POST",
-    headers: { "X-User-Email": DEV_TENANT_USER },
+    headers: { "X-User-Email": activeUserEmail() },
     body: data,
   });
   if (!response.ok) {
@@ -343,9 +394,9 @@ export function createRetentionPolicy(payload: unknown): Promise<RetentionPolicy
 }
 
 export async function uploadRepositoryDocument(data: FormData): Promise<RepositoryDocument> {
-  const response = await fetch(`${API_ROOT}/t/${DEV_TENANT_SLUG}/documents`, {
+  const response = await fetch(`${API_ROOT}/t/${activeTenantSlug()}/documents`, {
     method: "POST",
-    headers: { "X-User-Email": DEV_TENANT_USER },
+    headers: { "X-User-Email": activeUserEmail() },
     body: data,
   });
   if (!response.ok) {
@@ -359,10 +410,10 @@ export async function replaceRepositoryDocument(documentId: string, file: File):
   const data = new FormData();
   data.set("file", file);
   const response = await fetch(
-    `${API_ROOT}/t/${DEV_TENANT_SLUG}/documents/${documentId}/replace`,
+    `${API_ROOT}/t/${activeTenantSlug()}/documents/${documentId}/replace`,
     {
       method: "POST",
-      headers: { "X-User-Email": DEV_TENANT_USER },
+      headers: { "X-User-Email": activeUserEmail() },
       body: data,
     },
   );
@@ -372,8 +423,8 @@ export async function replaceRepositoryDocument(documentId: string, file: File):
 
 export async function downloadRepositoryDocument(documentId: string): Promise<void> {
   const response = await fetch(
-    `${API_ROOT}/t/${DEV_TENANT_SLUG}/documents/${documentId}/download`,
-    { headers: { "X-User-Email": DEV_TENANT_USER } },
+    `${API_ROOT}/t/${activeTenantSlug()}/documents/${documentId}/download`,
+    { headers: { "X-User-Email": activeUserEmail() } },
   );
   if (!response.ok) throw new Error(`Download failed (${response.status})`);
   const blob = await response.blob();
@@ -505,7 +556,7 @@ export interface WorkerAssignment {
 }
 
 function timesheetRequest<T>(path: string, userEmail: string, init?: RequestInit): Promise<T> {
-  return request(`/t/${DEV_TENANT_SLUG}${path}`, {
+  return request(`/t/${activeTenantSlug()}${path}`, {
     ...init,
     headers: {
       "X-User-Email": userEmail,
@@ -614,7 +665,7 @@ export async function uploadTimesheetDocument(
   const data = new FormData();
   data.set("file", file);
   const response = await fetch(
-    `${API_ROOT}/t/${DEV_TENANT_SLUG}/timesheets/${sheetId}/supporting-documents`,
+    `${API_ROOT}/t/${activeTenantSlug()}/timesheets/${sheetId}/supporting-documents`,
     { method: "POST", headers: { "X-User-Email": userEmail }, body: data },
   );
   if (!response.ok) throw new Error(`Supporting document upload failed (${response.status})`);
@@ -702,7 +753,7 @@ export interface Payment {
 }
 
 function accountsRequest<T>(path: string, userEmail: string, init?: RequestInit): Promise<T> {
-  return request(`/t/${DEV_TENANT_SLUG}${path}`, {
+  return request(`/t/${activeTenantSlug()}${path}`, {
     ...init,
     headers: { "X-User-Email": userEmail, ...init?.headers },
   });
@@ -785,7 +836,7 @@ export const reversePayment = (paymentId: string, reason: string, email: string)
 
 export async function downloadInvoiceArtifact(invoiceId: string, email: string): Promise<void> {
   const response = await fetch(
-    `${API_ROOT}/t/${DEV_TENANT_SLUG}/invoices/${invoiceId}/artifact`,
+    `${API_ROOT}/t/${activeTenantSlug()}/invoices/${invoiceId}/artifact`,
     { headers: { "X-User-Email": email } },
   );
   if (!response.ok) throw new Error(`Invoice download failed (${response.status})`);

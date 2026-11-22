@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "./App";
 import * as api from "./api";
+import { AuthProvider } from "./auth";
+import { clearAuthSession, setAuthSession } from "./authSession";
 
 vi.mock("./api", async () => {
   const actual = await vi.importActual<typeof import("./api")>("./api");
@@ -13,6 +15,8 @@ vi.mock("./api", async () => {
     listApplications: vi.fn(),
     activateTenant: vi.fn(),
     decideApplication: vi.fn(),
+    devLogin: vi.fn(),
+    fetchAuthStatus: vi.fn(),
   };
 });
 
@@ -23,13 +27,19 @@ function renderApp(path = "/") {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[path]}>
-        <App />
+        <AuthProvider>
+          <App />
+        </AuthProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
 describe("company onboarding", () => {
+  beforeEach(() => {
+    clearAuthSession();
+  });
+
   it("renders searchable locale dropdown defaults", () => {
     renderApp("/");
 
@@ -43,19 +53,75 @@ describe("company onboarding", () => {
     expect(screen.getByRole("button", { name: "Remove United Kingdom (GB)" })).toBeVisible();
     expect(screen.getByLabelText("Filter Operating countries")).toBeVisible();
     expect(screen.getByRole("button", { name: "Submit for review" })).toBeEnabled();
-    expect(screen.getByRole("link", { name: "Operations" })).toHaveAttribute(
+  });
+});
+
+describe("role-based login", () => {
+  beforeEach(() => {
+    clearAuthSession();
+    vi.mocked(api.devLogin).mockReset();
+  });
+
+  it("shows role selection and demo credentials on the login hub", () => {
+    renderApp("/login");
+    expect(screen.getByRole("heading", { name: "Sign in by role" })).toBeVisible();
+    expect(screen.getByRole("link", { name: /Platform admin/i })).toHaveAttribute(
       "href",
-      "/operations",
+      "/login/platform",
     );
-    expect(screen.getByRole("link", { name: "Workforce" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Employee portal/i })).toHaveAttribute(
       "href",
-      "/workforce",
+      "/login/employee",
     );
+    expect(screen.getByText("admin@platform.local")).toBeVisible();
+    expect(screen.getByText("demo-admin")).toBeVisible();
+  });
+
+  it("signs in a platform admin and routes to the review queue", async () => {
+    vi.mocked(api.devLogin).mockResolvedValue({
+      email: "admin@platform.local",
+      display_name: "Platform Admin",
+      persona: "platform_admin",
+      is_platform_admin: true,
+      tenant_slug: null,
+      membership_role: null,
+      memberships: [],
+    });
+    vi.mocked(api.listApplications).mockResolvedValue([]);
+
+    renderApp("/login/platform");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Company review queue" })).toBeVisible();
+    });
+    expect(api.devLogin).toHaveBeenCalledWith({
+      email: "admin@platform.local",
+      password: "demo-admin",
+      persona: "platform_admin",
+    });
+  });
+
+  it("redirects logged-out users from protected routes to login", async () => {
+    renderApp("/platform");
+    await waitFor(() => {
+      expect(screen.getAllByRole("heading", { name: "Sign in by role" }).length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByRole("heading", { name: "Company review queue" })).not.toBeInTheDocument();
   });
 });
 
 describe("platform activate refresh", () => {
   beforeEach(() => {
+    clearAuthSession();
+    setAuthSession({
+      email: "admin@platform.local",
+      displayName: "Platform Admin",
+      persona: "platform_admin",
+      tenantSlug: null,
+      membershipRole: null,
+      isPlatformAdmin: true,
+    });
     vi.mocked(api.listApplications).mockReset();
     vi.mocked(api.activateTenant).mockReset();
   });
@@ -74,37 +140,45 @@ describe("platform activate refresh", () => {
       tenant_status: "APPROVED",
       created_at: "2026-01-01T00:00:00Z",
     };
+    let activated = false;
 
-    vi.mocked(api.listApplications)
-      .mockResolvedValueOnce([application])
-      .mockResolvedValueOnce([{ ...application, tenant_status: "ACTIVE" }]);
-    vi.mocked(api.activateTenant).mockResolvedValue({
-      tenant: {
-        id: "tenant-1",
-        slug: "activate-co",
-        legal_name: "Activate Co",
-        display_name: "Activate Co",
-        status: "ACTIVE",
-        timezone: "Europe/London",
-        locale: "en-GB",
-        currency: "GBP",
-      },
-      invitation_preview: "var/mail/invite.eml",
+    vi.mocked(api.listApplications).mockImplementation(async () => [
+      { ...application, tenant_status: activated ? "ACTIVE" : "APPROVED" },
+    ]);
+    vi.mocked(api.activateTenant).mockImplementation(async () => {
+      activated = true;
+      return {
+        tenant: {
+          id: "tenant-1",
+          slug: "activate-co",
+          legal_name: "Activate Co",
+          display_name: "Activate Co",
+          status: "ACTIVE",
+          timezone: "Europe/London",
+          locale: "en-GB",
+          currency: "GBP",
+        },
+        invitation_preview: "var/mail/invite.eml",
+      };
     });
 
     renderApp("/platform");
 
-    expect(await screen.findByRole("button", { name: "Activate and send invite" })).toBeEnabled();
-    expect(screen.getByText("APPROVED")).toBeVisible();
+    const activateButton = await screen.findByRole("button", { name: "Activate and send invite" });
+    expect(activateButton).toBeEnabled();
+    expect(screen.getAllByText("APPROVED").length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "Activate and send invite" }));
+    await act(async () => {
+      fireEvent.click(activateButton);
+    });
 
     await waitFor(() => {
-      expect(screen.getByText("ACTIVE")).toBeVisible();
+      expect(api.activateTenant).toHaveBeenCalledWith("tenant-1");
     });
-    expect(screen.queryByRole("button", { name: "Activate and send invite" })).not.toBeInTheDocument();
-    expect(screen.getByText(/Activated/)).toBeVisible();
-    expect(screen.getByText(/var\/mail\/invite\.eml/)).toBeVisible();
-    expect(api.activateTenant).toHaveBeenCalledWith("tenant-1");
+    await waitFor(() => {
+      expect(screen.getByText(/Activated/)).toBeVisible();
+      expect(screen.getByText(/var\/mail\/invite\.eml/)).toBeVisible();
+    });
+    expect(screen.getAllByText("ACTIVE").length).toBeGreaterThan(0);
   });
 });

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import {
   correctTimesheet,
@@ -25,6 +25,7 @@ import {
   uploadTimesheetDocument,
   withdrawTimesheet,
 } from "./api";
+import { useAuth } from "./auth";
 
 const identities = {
   administrator: "owner@acme.local",
@@ -169,8 +170,20 @@ function Editor({
 
 export function Timesheets() {
   const queryClient = useQueryClient();
-  const [identity, setIdentity] = useState<keyof typeof identities>("employee");
-  const userEmail = identities[identity];
+  const { session } = useAuth();
+  const defaultIdentity = useMemo<keyof typeof identities>(() => {
+    if (session?.persona === "company_admin") return "administrator";
+    if (session?.persona === "timesheet_reviewer") {
+      return session.email.includes("approver") ? "employerReviewer" : "clientReviewer";
+    }
+    return "employee";
+  }, [session]);
+  const [identity, setIdentity] = useState<keyof typeof identities>(defaultIdentity);
+  const userEmail = session?.email ?? identities[identity];
+  const lockedToSession = Boolean(session && session.persona !== "company_admin");
+  const isAdmin = lockedToSession
+    ? session?.persona === "company_admin"
+    : identity === "administrator";
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [reviewComment, setReviewComment] = useState("");
   const dashboard = useQuery({
@@ -197,7 +210,7 @@ export function Timesheets() {
   const assignments = useQuery({
     queryKey: ["timesheet-assignments", userEmail],
     queryFn: () => listTimesheetAssignments(userEmail),
-    enabled: identity === "administrator",
+    enabled: isAdmin,
   });
   const versions = useQuery({
     queryKey: ["timesheet-versions", selectedId, userEmail],
@@ -242,7 +255,6 @@ export function Timesheets() {
     mutationFn: () => correctTimesheet(selected.data!, userEmail),
     onSuccess: refresh,
   });
-  const isAdmin = identity === "administrator";
 
   return (
     <section>
@@ -250,18 +262,24 @@ export function Timesheets() {
         <p className="eyebrow">Time operations</p>
         <h1>Timesheet workspace</h1>
         <p>Immutable submissions, exact-version review, corrections, evidence, and reminders.</p>
-        <label className="field">Development portal identity
-          <select value={identity} onChange={(event) => {
-            setIdentity(event.target.value as keyof typeof identities);
-            setSelectedId(null);
-          }}>
-            <option value="employee">Employee</option>
-            <option value="clientReviewer">Client reviewer</option>
-            <option value="employerReviewer">Employer reviewer</option>
-            <option value="administrator">Company administrator</option>
-          </select>
-        </label>
-        <code>{userEmail}</code>
+        {lockedToSession ? (
+          <p className="session-inline">Signed in as {userEmail}</p>
+        ) : (
+          <>
+            <label className="field">Development portal identity
+              <select value={identity} onChange={(event) => {
+                setIdentity(event.target.value as keyof typeof identities);
+                setSelectedId(null);
+              }}>
+                <option value="employee">Employee</option>
+                <option value="clientReviewer">Client reviewer</option>
+                <option value="employerReviewer">Employer reviewer</option>
+                <option value="administrator">Company administrator</option>
+              </select>
+            </label>
+            <code>{userEmail}</code>
+          </>
+        )}
       </div>
 
       <div className="workspace-grid">

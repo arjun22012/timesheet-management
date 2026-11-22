@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from app.api import router
 from app.billing_api import router as billing_router
 from app.config import get_settings
+from app.dev_auth import router as auth_router
 from app.operations_api import router as operations_router
 from app.repository_api import internal_router as repository_internal_router
 from app.repository_api import router as repository_router
@@ -29,6 +30,7 @@ app.add_middleware(
     allow_headers=["Content-Type", "Idempotency-Key", "X-User-Email", "X-Correlation-ID"],
 )
 app.include_router(router)
+app.include_router(auth_router)
 app.include_router(operations_router)
 app.include_router(workforce_router)
 app.include_router(repository_router)

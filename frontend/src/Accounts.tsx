@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import {
   allocatePayment,
@@ -27,6 +27,7 @@ import {
   submitInvoiceReview,
   type InvoiceDetail,
 } from "./api";
+import { useAuth } from "./auth";
 
 const identities = {
   finance: "finance@acme-demo.local",
@@ -39,20 +40,32 @@ const money = (minor: number, currency = "GBP") =>
 
 export function Accounts() {
   const queryClient = useQueryClient();
-  const [identity, setIdentity] = useState<keyof typeof identities>("finance");
-  const email = identities[identity];
+  const { session } = useAuth();
+  const defaultIdentity = useMemo<keyof typeof identities>(() => {
+    if (session?.persona === "company_admin") return "administrator";
+    if (session?.persona === "accounts") return "finance";
+    return "finance";
+  }, [session]);
+  const [identity, setIdentity] = useState<keyof typeof identities>(defaultIdentity);
+  const email = session?.email ?? identities[identity];
+  const lockedToSession = Boolean(session && session.persona !== "company_admin");
+  const effectiveIdentity = lockedToSession
+    ? session?.persona === "accounts"
+      ? "finance"
+      : identity
+    : identity;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedSources, setSelectedSources] = useState<string[]>([]);
   const [comment, setComment] = useState("");
   const entities = useQuery({
     queryKey: ["legal-entities", email],
     queryFn: () => listLegalEntities(email),
-    enabled: identity !== "client",
+    enabled: effectiveIdentity !== "client",
   });
   const eligible = useQuery({
     queryKey: ["eligible-invoice-sources", email],
     queryFn: () => listEligibleInvoiceSources(email),
-    enabled: identity !== "client",
+    enabled: effectiveIdentity !== "client",
   });
   const invoices = useQuery({
     queryKey: ["invoices", email],
@@ -66,27 +79,27 @@ export function Accounts() {
   const payments = useQuery({
     queryKey: ["payments", email],
     queryFn: () => listPayments(email),
-    enabled: identity !== "client",
+    enabled: effectiveIdentity !== "client",
   });
   const history = useQuery({
     queryKey: ["payment-history", email],
     queryFn: () => getPaymentHistory(email),
-    enabled: identity !== "client",
+    enabled: effectiveIdentity !== "client",
   });
   const outstanding = useQuery({
     queryKey: ["outstanding", email],
     queryFn: () => getOutstandingBalances(email),
-    enabled: identity !== "client",
+    enabled: effectiveIdentity !== "client",
   });
   const projects = useQuery({
     queryKey: ["projects"],
     queryFn: listProjects,
-    enabled: identity !== "client",
+    enabled: effectiveIdentity !== "client",
   });
   const assignments = useQuery({
     queryKey: ["billing-assignments", email],
     queryFn: () => listTimesheetAssignments(email),
-    enabled: identity !== "client",
+    enabled: effectiveIdentity !== "client",
   });
   const refresh = (invoice?: InvoiceDetail) => {
     if (invoice) queryClient.setQueryData(["invoice", invoice.id, email], invoice);
@@ -113,7 +126,7 @@ export function Accounts() {
     mutationFn: () => sendInvoice(selected.data!.id, email),
     onSuccess: refresh,
   });
-  const isFinance = identity !== "client";
+  const isFinance = effectiveIdentity !== "client";
 
   return (
     <section>
@@ -121,17 +134,23 @@ export function Accounts() {
         <p className="eyebrow">Accounts receivable</p>
         <h1>Invoices and payments</h1>
         <p>Approved-time billing, immutable issue snapshots, credits, allocations, and reversals.</p>
-        <label className="field">Development accounts identity
-          <select value={identity} onChange={(event) => {
-            setIdentity(event.target.value as keyof typeof identities);
-            setSelectedId(null);
-          }}>
-            <option value="finance">Finance manager</option>
-            <option value="administrator">Company administrator</option>
-            <option value="client">Client reviewer</option>
-          </select>
-        </label>
-        <code>{email}</code>
+        {lockedToSession ? (
+          <p className="session-inline">Signed in as {email}</p>
+        ) : (
+          <>
+            <label className="field">Development accounts identity
+              <select value={identity} onChange={(event) => {
+                setIdentity(event.target.value as keyof typeof identities);
+                setSelectedId(null);
+              }}>
+                <option value="finance">Finance manager</option>
+                <option value="administrator">Company administrator</option>
+                <option value="client">Client reviewer</option>
+              </select>
+            </label>
+            <code>{email}</code>
+          </>
+        )}
       </div>
 
       <div className="workspace-grid">

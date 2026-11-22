@@ -13,6 +13,18 @@ import {
   submitApplication,
   type CompanyApplication,
 } from "./api";
+import {
+  AccountsLogin,
+  CompanyLogin,
+  EmployeeLogin,
+  LoginHub,
+  PlatformLogin,
+  RequireAuth,
+  ReviewerLogin,
+  SessionBadge,
+  navItemsForSession,
+  useAuth,
+} from "./auth";
 import { Field, MultiSearchableSelect, SearchableSelect } from "./formControls";
 import {
   COUNTRY_OPTIONS,
@@ -254,6 +266,7 @@ function ApplicationCard({ application }: { application: CompanyApplication }) {
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
   const [invitePreview, setInvitePreview] = useState<string | null>(null);
+  const [tenantStatusOverride, setTenantStatusOverride] = useState(application.tenant_status ?? null);
   const decision = useMutation({
     mutationFn: (action: "approve" | "reject") =>
       decideApplication(application.id, action, reason),
@@ -261,20 +274,25 @@ function ApplicationCard({ application }: { application: CompanyApplication }) {
   });
   const activation = useMutation({
     mutationFn: (tenantId: string) => activateTenant(tenantId),
-    onSuccess: async (result) => {
+    onSuccess: (result) => {
+      setTenantStatusOverride(result.tenant.status);
       setInvitePreview(result.invitation_preview ?? null);
       queryClient.setQueryData<CompanyApplication[]>(["platform", "applications"], (prior) =>
-        prior?.map((entry) =>
+        (prior ?? []).map((entry) =>
           entry.id === application.id
             ? { ...entry, tenant_status: result.tenant.status }
             : entry,
         ),
       );
-      await queryClient.invalidateQueries({ queryKey: ["platform", "applications"] });
+      void queryClient.invalidateQueries({ queryKey: ["platform", "applications"] });
     },
   });
 
-  const isTenantActive = application.tenant_status === "ACTIVE";
+  const tenantStatus =
+    tenantStatusOverride === "ACTIVE" || application.tenant_status === "ACTIVE"
+      ? "ACTIVE"
+      : (tenantStatusOverride ?? application.tenant_status ?? null);
+  const isTenantActive = tenantStatus === "ACTIVE";
   const displayStatus = isTenantActive ? "ACTIVE" : application.status;
   const canActivate =
     application.status === "APPROVED" && Boolean(application.tenant_id) && !isTenantActive;
@@ -364,29 +382,81 @@ function InvitationAcceptance() {
 }
 
 function App() {
+  const { session } = useAuth();
+  const navItems = navItemsForSession(session);
+
   return (
     <>
       <header>
-        <NavLink to="/" className="brand">Workforce<span>Ops</span></NavLink>
+        <NavLink to={session ? navItems[0]?.to ?? "/" : "/"} className="brand">
+          Workforce<span>Ops</span>
+        </NavLink>
         <nav aria-label="Primary">
-          <NavLink to="/">Company application</NavLink>
-          <NavLink to="/platform">Platform review</NavLink>
-          <NavLink to="/operations">Operations</NavLink>
-          <NavLink to="/workforce">Workforce</NavLink>
-          <NavLink to="/documents">Documents</NavLink>
-          <NavLink to="/timesheets">Timesheets</NavLink>
-          <NavLink to="/accounts">Accounts</NavLink>
+          {navItems.map((item) => (
+            <NavLink key={item.to} to={item.to}>
+              {item.label}
+            </NavLink>
+          ))}
         </nav>
+        <SessionBadge />
       </header>
       <main>
         <Routes>
           <Route path="/" element={<CompanyOnboarding />} />
-          <Route path="/platform" element={<PlatformAdmin />} />
-          <Route path="/operations/*" element={<Operations />} />
-          <Route path="/workforce/*" element={<Workforce />} />
-          <Route path="/documents" element={<Documents />} />
-          <Route path="/timesheets" element={<Timesheets />} />
-          <Route path="/accounts/*" element={<Accounts />} />
+          <Route path="/login" element={<LoginHub />} />
+          <Route path="/login/platform" element={<PlatformLogin />} />
+          <Route path="/login/company" element={<CompanyLogin />} />
+          <Route path="/login/employee" element={<EmployeeLogin />} />
+          <Route path="/login/reviewer" element={<ReviewerLogin />} />
+          <Route path="/login/accounts" element={<AccountsLogin />} />
+          <Route
+            path="/platform"
+            element={
+              <RequireAuth personas={["platform_admin"]}>
+                <PlatformAdmin />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/operations/*"
+            element={
+              <RequireAuth personas={["company_admin"]}>
+                <Operations />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/workforce/*"
+            element={
+              <RequireAuth personas={["company_admin"]}>
+                <Workforce />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/documents"
+            element={
+              <RequireAuth personas={["company_admin"]}>
+                <Documents />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/timesheets"
+            element={
+              <RequireAuth personas={["company_admin", "employee", "timesheet_reviewer"]}>
+                <Timesheets />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/accounts/*"
+            element={
+              <RequireAuth personas={["company_admin", "accounts"]}>
+                <Accounts />
+              </RequireAuth>
+            }
+          />
           <Route path="/invitations/:token" element={<InvitationAcceptance />} />
         </Routes>
       </main>
