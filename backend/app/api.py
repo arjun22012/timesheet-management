@@ -66,10 +66,29 @@ def submit_company_application(
 def list_company_applications(
     _: Actor = Depends(require_platform_admin),
     db: Session = Depends(get_db),
-) -> list[CompanyApplication]:
-    return list(
+) -> list[CompanyApplicationRead]:
+    applications = list(
         db.scalars(select(CompanyApplication).order_by(CompanyApplication.created_at.desc())).all()
     )
+    tenant_ids = [application.tenant_id for application in applications if application.tenant_id]
+    tenants_by_id: dict[uuid.UUID, Tenant] = {}
+    if tenant_ids:
+        tenants_by_id = {
+            tenant.id: tenant
+            for tenant in db.scalars(select(Tenant).where(Tenant.id.in_(tenant_ids))).all()
+        }
+    return [
+        CompanyApplicationRead.model_validate(application).model_copy(
+            update={
+                "tenant_status": (
+                    tenants_by_id[application.tenant_id].status
+                    if application.tenant_id and application.tenant_id in tenants_by_id
+                    else None
+                )
+            }
+        )
+        for application in applications
+    ]
 
 
 def get_application(application_id: uuid.UUID, db: Session) -> CompanyApplication:

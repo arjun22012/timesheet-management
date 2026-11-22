@@ -43,7 +43,7 @@ main { margin: 0 auto; max-width: 1100px; min-height: calc(100vh - 140px); paddi
 .form-grid h2 { border-bottom: 1px solid #e7ede9; font-family: Georgia, serif; grid-column: 1 / -1; margin: 1.25rem 0 0; padding-bottom: 0.6rem; }
 .form-grid h2:first-child { margin-top: 0; }
 .field { display: flex; flex-direction: column; gap: 0.45rem; }
-.field > span, .review-actions label { font-size: 0.9rem; font-weight: 700; }
+.field-label, .field > span, .review-actions label { font-size: 0.9rem; font-weight: 700; }
 input, select, textarea {
   background: #fbfcfb;
   border: 1px solid #9fb0aa;
@@ -78,7 +78,97 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .badge { border-radius: 99px; display: inline-block; font-size: 0.72rem; font-weight: 800; padding: 0.25rem 0.55rem; }
 .badge.submitted { background: #fff1b8; color: #684f00; }
 .badge.approved { background: #d8f1e4; color: #15583f; }
+.badge.active { background: #c9ebe0; color: #0f4f3a; }
 .badge.rejected { background: #ffe0dd; color: #862c25; }
+
+.searchable-select { position: relative; }
+.searchable-select-trigger,
+.searchable-select-filter {
+  width: 100%;
+  text-align: left;
+}
+.searchable-select-trigger {
+  background: #fbfcfb;
+  border: 1px solid #9fb0aa;
+  border-radius: 0.5rem;
+  color: #172220;
+  cursor: pointer;
+  font-weight: 500;
+  padding: 0.72rem 0.8rem;
+}
+.searchable-select-trigger:disabled { cursor: not-allowed; opacity: 0.55; }
+.searchable-select-panel {
+  background: white;
+  border: 1px solid #9fb0aa;
+  border-radius: 0.5rem;
+  box-shadow: 0 12px 30px rgb(26 55 47 / 12%);
+  left: 0;
+  margin-top: 0.35rem;
+  position: absolute;
+  right: 0;
+  z-index: 20;
+}
+.searchable-select-panel .searchable-select-filter {
+  border: 0;
+  border-bottom: 1px solid #e2e9e5;
+  border-radius: 0.5rem 0.5rem 0 0;
+}
+.searchable-select-list,
+.multi-select-list {
+  list-style: none;
+  margin: 0;
+  max-height: 14rem;
+  overflow: auto;
+  padding: 0.35rem;
+}
+.searchable-select-list button,
+.multi-select-option {
+  background: transparent;
+  border: 0;
+  border-radius: 0.4rem;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  font-weight: 500;
+  gap: 0.55rem;
+  padding: 0.55rem 0.65rem;
+  text-align: left;
+  width: 100%;
+}
+.searchable-select-list button:hover,
+.multi-select-option:hover,
+.searchable-select-list button.is-selected {
+  background: #e7f0eb;
+}
+.searchable-select-empty {
+  color: #6b7974;
+  font-size: 0.9rem;
+  padding: 0.7rem 0.65rem;
+}
+.multi-searchable-select {
+  display: grid;
+  gap: 0.55rem;
+}
+.multi-select-list {
+  background: #fbfcfb;
+  border: 1px solid #9fb0aa;
+  border-radius: 0.5rem;
+}
+.chip-row { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.chip {
+  align-items: center;
+  background: #e7f0eb;
+  border: 0;
+  border-radius: 999px;
+  color: #15583f;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.82rem;
+  font-weight: 700;
+  gap: 0.35rem;
+  padding: 0.28rem 0.55rem;
+}
+.chip span { font-size: 1rem; line-height: 1; }
 .review-actions { display: grid; gap: 0.7rem; }
 .review-actions label { display: grid; gap: 0.35rem; }
 .button-row { display: flex; gap: 0.7rem; }

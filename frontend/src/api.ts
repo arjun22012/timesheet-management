@@ -1,4 +1,5 @@
 export type ApplicationStatus = "SUBMITTED" | "APPROVED" | "REJECTED";
+export type TenantLifecycleStatus = "APPROVED" | "ACTIVE" | "SUSPENDED";
 
 export interface CompanyApplication {
   id: string;
@@ -10,6 +11,7 @@ export interface CompanyApplication {
   status: ApplicationStatus;
   decision_reason: string | null;
   tenant_id: string | null;
+  tenant_status?: TenantLifecycleStatus | null;
   created_at: string;
 }
 
@@ -72,7 +74,9 @@ export function decideApplication(
   });
 }
 
-export function activateTenant(tenantId: string): Promise<{ tenant: Tenant; invitation_preview: string }> {
+export function activateTenant(
+  tenantId: string,
+): Promise<{ tenant: Tenant; invitation_preview: string | null }> {
   return request(`/platform/tenants/${tenantId}/activate`, {
     method: "POST",
     headers: {

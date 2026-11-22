@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { NavLink, Route, Routes, useParams } from "react-router";
 import { z } from "zod";
 
@@ -13,55 +13,50 @@ import {
   submitApplication,
   type CompanyApplication,
 } from "./api";
+import { Field, MultiSearchableSelect, SearchableSelect } from "./formControls";
+import {
+  COUNTRY_OPTIONS,
+  CURRENCY_OPTIONS,
+  LOCALE_OPTIONS,
+  TIMEZONE_OPTIONS,
+} from "./localeOptions";
 import { Operations } from "./Operations";
 import { Documents } from "./Documents";
 import { Accounts } from "./Accounts";
 import { Workforce } from "./Workforce";
 import { Timesheets } from "./Timesheets";
 
+const countryCode = z.string().regex(/^[A-Za-z]{2}$/, "Use a two-letter country code");
+
 const applicationSchema = z.object({
   legal_name: z.string().trim().min(2, "Enter the registered legal name").max(200),
   trading_name: z.string().trim().max(200).optional(),
   registration_number: z.string().trim().min(2, "Enter the registration number").max(100),
-  jurisdiction: z.string().regex(/^[A-Za-z]{2}$/, "Use a two-letter country code"),
+  jurisdiction: countryCode,
   admin_name: z.string().trim().min(2, "Enter the primary admin name").max(160),
   admin_email: z.email("Enter a valid email"),
   address_line1: z.string().trim().min(3, "Enter the registered address").max(200),
   city: z.string().trim().min(2, "Enter the city").max(120),
   postal_code: z.string().trim().min(2, "Enter the postal code").max(30),
-  country: z.string().regex(/^[A-Za-z]{2}$/, "Use a two-letter country code"),
+  country: countryCode,
   timezone: z.string().min(3),
   locale: z.string().regex(/^[a-z]{2}(?:-[A-Z]{2})?$/, "Use a locale such as en-GB"),
   currency: z.string().regex(/^[A-Za-z]{3}$/, "Use a three-letter currency code"),
-  operating_countries_text: z.string().min(2, "Add at least one country code"),
+  operating_countries: z
+    .array(countryCode)
+    .min(1, "Add at least one operating country")
+    .max(20),
   terms_version: z.literal("2026-01"),
   accept_terms: z.literal(true, { error: "You must accept the terms and privacy notice" }),
 });
 
 type ApplicationForm = z.infer<typeof applicationSchema>;
 
-function Field({
-  label,
-  error,
-  children,
-}: {
-  label: string;
-  error?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <label className="field">
-      <span>{label}</span>
-      {children}
-      {error && <small role="alert">{error}</small>}
-    </label>
-  );
-}
-
 function CompanyOnboarding() {
   const [submitted, setSubmitted] = useState<CompanyApplication | null>(null);
   const {
     register,
+    control,
     handleSubmit,
     formState: { errors },
   } = useForm<ApplicationForm>({
@@ -72,7 +67,7 @@ function CompanyOnboarding() {
       timezone: "Europe/London",
       locale: "en-GB",
       currency: "GBP",
-      operating_countries_text: "GB",
+      operating_countries: ["GB"],
       terms_version: "2026-01",
     },
   });
@@ -80,11 +75,7 @@ function CompanyOnboarding() {
     mutationFn: (values: ApplicationForm) =>
       submitApplication({
         ...values,
-        operating_countries: values.operating_countries_text
-          .split(",")
-          .map((country) => country.trim().toUpperCase())
-          .filter(Boolean),
-        operating_countries_text: undefined,
+        operating_countries: values.operating_countries.map((code) => code.toUpperCase()),
       }),
     onSuccess: setSubmitted,
   });
@@ -112,52 +103,136 @@ function CompanyOnboarding() {
       <form className="card form-grid" onSubmit={handleSubmit((values) => mutation.mutate(values))}>
         <h2>Company identity</h2>
         <Field label="Legal company name" error={errors.legal_name?.message}>
-          <input {...register("legal_name")} autoComplete="organization" />
+          <input {...register("legal_name")} aria-label="Legal company name" autoComplete="organization" />
         </Field>
         <Field label="Trading name (optional)" error={errors.trading_name?.message}>
-          <input {...register("trading_name")} />
+          <input {...register("trading_name")} aria-label="Trading name (optional)" />
         </Field>
         <Field label="Registration number" error={errors.registration_number?.message}>
-          <input {...register("registration_number")} />
+          <input {...register("registration_number")} aria-label="Registration number" />
         </Field>
         <Field label="Jurisdiction" error={errors.jurisdiction?.message}>
-          <input {...register("jurisdiction")} maxLength={2} />
+          <Controller
+            name="jurisdiction"
+            control={control}
+            render={({ field }) => (
+              <SearchableSelect
+                label="Jurisdiction"
+                options={COUNTRY_OPTIONS}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                name={field.name}
+                placeholder="Select jurisdiction…"
+              />
+            )}
+          />
         </Field>
 
         <h2>Primary administrator</h2>
         <Field label="Full name" error={errors.admin_name?.message}>
-          <input {...register("admin_name")} autoComplete="name" />
+          <input {...register("admin_name")} aria-label="Full name" autoComplete="name" />
         </Field>
         <Field label="Work email" error={errors.admin_email?.message}>
-          <input {...register("admin_email")} type="email" autoComplete="email" />
+          <input {...register("admin_email")} aria-label="Work email" type="email" autoComplete="email" />
         </Field>
 
         <h2>Registered address</h2>
         <Field label="Address" error={errors.address_line1?.message}>
-          <input {...register("address_line1")} autoComplete="street-address" />
+          <input {...register("address_line1")} aria-label="Address" autoComplete="street-address" />
         </Field>
         <Field label="City" error={errors.city?.message}>
-          <input {...register("city")} autoComplete="address-level2" />
+          <input {...register("city")} aria-label="City" autoComplete="address-level2" />
         </Field>
         <Field label="Postal code" error={errors.postal_code?.message}>
-          <input {...register("postal_code")} autoComplete="postal-code" />
+          <input {...register("postal_code")} aria-label="Postal code" autoComplete="postal-code" />
         </Field>
         <Field label="Country" error={errors.country?.message}>
-          <input {...register("country")} maxLength={2} autoComplete="country" />
+          <Controller
+            name="country"
+            control={control}
+            render={({ field }) => (
+              <SearchableSelect
+                label="Country"
+                options={COUNTRY_OPTIONS}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                name={field.name}
+                placeholder="Select country…"
+              />
+            )}
+          />
         </Field>
 
         <h2>Workspace defaults</h2>
         <Field label="IANA timezone" error={errors.timezone?.message}>
-          <input {...register("timezone")} />
+          <Controller
+            name="timezone"
+            control={control}
+            render={({ field }) => (
+              <SearchableSelect
+                label="IANA timezone"
+                options={TIMEZONE_OPTIONS}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                name={field.name}
+                placeholder="Select timezone…"
+              />
+            )}
+          />
         </Field>
         <Field label="Locale" error={errors.locale?.message}>
-          <input {...register("locale")} />
+          <Controller
+            name="locale"
+            control={control}
+            render={({ field }) => (
+              <SearchableSelect
+                label="Locale"
+                options={LOCALE_OPTIONS}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                name={field.name}
+                placeholder="Select locale…"
+              />
+            )}
+          />
         </Field>
         <Field label="Currency" error={errors.currency?.message}>
-          <input {...register("currency")} maxLength={3} />
+          <Controller
+            name="currency"
+            control={control}
+            render={({ field }) => (
+              <SearchableSelect
+                label="Currency"
+                options={CURRENCY_OPTIONS}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                name={field.name}
+                placeholder="Select currency…"
+              />
+            )}
+          />
         </Field>
-        <Field label="Operating country codes (comma-separated)" error={errors.operating_countries_text?.message}>
-          <input {...register("operating_countries_text")} />
+        <Field label="Operating countries" error={errors.operating_countries?.message}>
+          <Controller
+            name="operating_countries"
+            control={control}
+            render={({ field }) => (
+              <MultiSearchableSelect
+                label="Operating countries"
+                options={COUNTRY_OPTIONS}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                name={field.name}
+                placeholder="Search and select countries…"
+              />
+            )}
+          />
         </Field>
 
         <input type="hidden" {...register("terms_version")} />
@@ -178,6 +253,7 @@ function CompanyOnboarding() {
 function ApplicationCard({ application }: { application: CompanyApplication }) {
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
+  const [invitePreview, setInvitePreview] = useState<string | null>(null);
   const decision = useMutation({
     mutationFn: (action: "approve" | "reject") =>
       decideApplication(application.id, action, reason),
@@ -185,13 +261,28 @@ function ApplicationCard({ application }: { application: CompanyApplication }) {
   });
   const activation = useMutation({
     mutationFn: (tenantId: string) => activateTenant(tenantId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["platform", "applications"] }),
+    onSuccess: async (result) => {
+      setInvitePreview(result.invitation_preview ?? null);
+      queryClient.setQueryData<CompanyApplication[]>(["platform", "applications"], (prior) =>
+        prior?.map((entry) =>
+          entry.id === application.id
+            ? { ...entry, tenant_status: result.tenant.status }
+            : entry,
+        ),
+      );
+      await queryClient.invalidateQueries({ queryKey: ["platform", "applications"] });
+    },
   });
+
+  const isTenantActive = application.tenant_status === "ACTIVE";
+  const displayStatus = isTenantActive ? "ACTIVE" : application.status;
+  const canActivate =
+    application.status === "APPROVED" && Boolean(application.tenant_id) && !isTenantActive;
 
   return (
     <article className="application">
       <div>
-        <span className={`badge ${application.status.toLowerCase()}`}>{application.status}</span>
+        <span className={`badge ${displayStatus.toLowerCase()}`}>{displayStatus}</span>
         <h3>{application.trading_name || application.legal_name}</h3>
         <p>{application.legal_name} · {application.jurisdiction}</p>
         <p>{application.admin_name} · {application.admin_email}</p>
@@ -212,16 +303,19 @@ function ApplicationCard({ application }: { application: CompanyApplication }) {
           </div>
         </div>
       )}
-      {application.status === "APPROVED" && application.tenant_id && (
+      {canActivate && (
         <button disabled={activation.isPending} onClick={() => activation.mutate(application.tenant_id!)}>
           {activation.isPending ? "Activating…" : "Activate and send invite"}
         </button>
       )}
+      {isTenantActive && (
+        <p className="success-note">
+          Activated
+          {invitePreview ? <> · Local email: {invitePreview}</> : null}
+        </p>
+      )}
       {(decision.error || activation.error) && (
         <p className="error" role="alert">{(decision.error || activation.error)?.message}</p>
-      )}
-      {activation.data && (
-        <p className="success-note">Activated. Local email: {activation.data.invitation_preview}</p>
       )}
     </article>
   );

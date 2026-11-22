@@ -95,6 +95,7 @@ class CompanyApplicationRead(BaseModel):
     status: ApplicationStatus
     decision_reason: str | None
     tenant_id: uuid.UUID | None
+    tenant_status: TenantStatus | None = None
     created_at: datetime
 
 
