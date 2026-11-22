@@ -22,6 +22,7 @@ from app.models import (
     OutboxEvent,
     User,
 )
+from app.notifications_service import create_inbox_notification
 from app.security import Actor, get_actor, resolve_tenant
 from app.timesheet_models import (
     Timesheet,
@@ -240,6 +241,18 @@ def send_notification(
         deduplication_key=deduplication_key,
     )
     db.add(notification)
+    create_inbox_notification(
+        db,
+        tenant_id=sheet.tenant_id,
+        recipient_user_id=recipient.id,
+        event_type=f"timesheet.{event_type.lower()}",
+        title=subject,
+        body=text,
+        deduplication_key=f"inbox:{deduplication_key}",
+        resource_type="timesheet",
+        resource_id=str(sheet.id),
+        link_path="/timesheets",
+    )
     db.add(
         OutboxEvent(
             tenant_id=sheet.tenant_id,

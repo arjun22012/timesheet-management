@@ -847,3 +847,60 @@ export async function downloadInvoiceArtifact(invoiceId: string, email: string):
   link.click();
   URL.revokeObjectURL(url);
 }
+
+export type InboxNotification = {
+  id: string;
+  event_type: string;
+  title: string;
+  body: string;
+  resource_type: string | null;
+  resource_id: string | null;
+  link_path: string | null;
+  channel: string;
+  status: string;
+  created_at: string;
+  read_at: string | null;
+};
+
+export type NotificationPreference = {
+  event_type: string;
+  email_enabled: boolean;
+  in_app_enabled: boolean;
+};
+
+function notificationsRequest<T>(path: string, userEmail: string, init?: RequestInit): Promise<T> {
+  return request(`/t/${activeTenantSlug()}${path}`, {
+    ...init,
+    headers: { "X-User-Email": userEmail, ...init?.headers },
+  });
+}
+
+export const listInboxNotifications = (
+  email: string,
+  statusFilter?: "UNREAD" | "READ",
+): Promise<InboxNotification[]> =>
+  notificationsRequest(
+    `/notifications${statusFilter ? `?status=${statusFilter}` : ""}`,
+    email,
+  );
+
+export const getUnreadNotificationCount = (email: string): Promise<{ unread: number }> =>
+  notificationsRequest("/notifications/unread-count", email);
+
+export const markNotificationRead = (id: string, email: string): Promise<InboxNotification> =>
+  notificationsRequest(`/notifications/${id}/read`, email, { method: "POST" });
+
+export const markAllNotificationsRead = (email: string): Promise<{ unread: number }> =>
+  notificationsRequest("/notifications/read-all", email, { method: "POST" });
+
+export const getNotificationPreferences = (email: string): Promise<NotificationPreference[]> =>
+  notificationsRequest("/notification-preferences", email);
+
+export const updateNotificationPreferences = (
+  preferences: NotificationPreference[],
+  email: string,
+): Promise<NotificationPreference[]> =>
+  notificationsRequest("/notification-preferences", email, {
+    method: "PUT",
+    body: JSON.stringify({ preferences }),
+  });

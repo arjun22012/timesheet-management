@@ -20,6 +20,7 @@ from app.models import (
     User,
     Vendor,
 )
+from app.notifications_service import create_inbox_notification
 from app.timesheet_models import (
     Timesheet,
     TimesheetEntry,
@@ -574,7 +575,66 @@ def seed() -> None:
                         )
                     )
             db.commit()
-    print("Seeded tenants, workforce, timesheets, rates, and accounts demos.")
+
+        # Tenant inbox notifications for local notification-center demos.
+        owner = db.scalar(select(User).where(User.email == "owner@acme.local"))
+        worker = db.scalar(select(User).where(User.email == "avery.worker@example.com"))
+        finance = db.scalar(select(User).where(User.email == "finance@acme-demo.local"))
+        reviewer = db.scalar(select(User).where(User.email == "client-reviewer@acme-demo.local"))
+        acme = db.scalar(select(Tenant).where(Tenant.slug == "acme-demo"))
+        if acme is not None:
+            set_tenant_context(db, str(acme.id))
+            demos = [
+                (
+                    owner,
+                    "invoice.issued",
+                    "Invoice INV-2026-000001 issued",
+                    "A new invoice is ready for finance review and delivery.",
+                    "/accounts",
+                    "invoice",
+                ),
+                (
+                    worker,
+                    "timesheet.due",
+                    "Timesheet due this week",
+                    "Submit your current period timesheet before the deadline.",
+                    "/timesheets",
+                    "timesheet",
+                ),
+                (
+                    reviewer,
+                    "timesheet.submitted",
+                    "Timesheet awaiting client review",
+                    "An employee submitted a timesheet that needs your decision.",
+                    "/timesheets",
+                    "timesheet",
+                ),
+                (
+                    finance,
+                    "invoice.overdue",
+                    "Invoice overdue reminder",
+                    "An issued invoice has passed its due date without full payment.",
+                    "/accounts",
+                    "invoice",
+                ),
+            ]
+            for recipient, event_type, title, body, link, resource_type in demos:
+                if recipient is None:
+                    continue
+                create_inbox_notification(
+                    db,
+                    tenant_id=acme.id,
+                    recipient_user_id=recipient.id,
+                    event_type=event_type,
+                    title=title,
+                    body=body,
+                    deduplication_key=f"seed:{acme.slug}:{recipient.email}:{event_type}",
+                    resource_type=resource_type,
+                    resource_id=str(acme.id),
+                    link_path=link,
+                )
+            db.commit()
+    print("Seeded tenants, workforce, timesheets, rates, accounts, and notifications demos.")
 
 
 if __name__ == "__main__":

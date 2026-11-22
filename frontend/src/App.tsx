@@ -37,6 +37,7 @@ import { Documents } from "./Documents";
 import { Accounts } from "./Accounts";
 import { Workforce } from "./Workforce";
 import { Timesheets } from "./Timesheets";
+import { Notifications } from "./Notifications";
 
 const countryCode = z.string().regex(/^[A-Za-z]{2}$/, "Use a two-letter country code");
 
@@ -454,6 +455,16 @@ function App() {
             element={
               <RequireAuth personas={["company_admin", "accounts"]}>
                 <Accounts />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/notifications"
+            element={
+              <RequireAuth
+                personas={["company_admin", "employee", "timesheet_reviewer", "accounts"]}
+              >
+                <Notifications />
               </RequireAuth>
             }
           />

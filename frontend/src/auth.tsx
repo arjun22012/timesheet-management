@@ -349,12 +349,19 @@ export function navItemsForSession(session: AuthSession | null): Array<{ to: str
         { to: "/documents", label: "Documents" },
         { to: "/timesheets", label: "Timesheets" },
         { to: "/accounts", label: "Accounts" },
+        { to: "/notifications", label: "Notifications" },
       ];
     case "employee":
     case "timesheet_reviewer":
-      return [{ to: "/timesheets", label: "Timesheets" }];
+      return [
+        { to: "/timesheets", label: "Timesheets" },
+        { to: "/notifications", label: "Notifications" },
+      ];
     case "accounts":
-      return [{ to: "/accounts", label: "Accounts" }];
+      return [
+        { to: "/accounts", label: "Accounts" },
+        { to: "/notifications", label: "Notifications" },
+      ];
     default:
       return [{ to: "/login", label: "Sign in" }];
   }
