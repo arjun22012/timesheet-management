@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api import router
+from app.audit_api import router as audit_router
 from app.billing_api import router as billing_router
 from app.config import get_settings
 from app.dev_auth import router as auth_router
@@ -39,6 +40,7 @@ app.include_router(repository_internal_router)
 app.include_router(timesheet_router)
 app.include_router(billing_router)
 app.include_router(notifications_router)
+app.include_router(audit_router)
 
 
 @app.middleware("http")

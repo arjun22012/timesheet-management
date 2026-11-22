@@ -904,3 +904,53 @@ export const updateNotificationPreferences = (
     method: "PUT",
     body: JSON.stringify({ preferences }),
   });
+
+export type AuditEvent = {
+  id: string;
+  action: string;
+  resource_type: string;
+  resource_id: string;
+  outcome: string;
+  reason: string | null;
+  actor_id: string | null;
+  actor_email: string | null;
+  created_at: string;
+};
+
+export function listAuditEvents(
+  email: string,
+  filters?: { action?: string; resourceType?: string; limit?: number },
+): Promise<AuditEvent[]> {
+  const params = new URLSearchParams();
+  if (filters?.action) params.set("action", filters.action);
+  if (filters?.resourceType) params.set("resource_type", filters.resourceType);
+  if (filters?.limit) params.set("limit", String(filters.limit));
+  const suffix = params.toString() ? `?${params}` : "";
+  return request(`/t/${activeTenantSlug()}/audit-events${suffix}`, {
+    headers: { "X-User-Email": email },
+  });
+}
+
+export async function downloadAuditExport(
+  email: string,
+  filters?: { action?: string; resourceType?: string; limit?: number },
+): Promise<void> {
+  const params = new URLSearchParams();
+  if (filters?.action) params.set("action", filters.action);
+  if (filters?.resourceType) params.set("resource_type", filters.resourceType);
+  if (filters?.limit) params.set("limit", String(filters.limit));
+  const suffix = params.toString() ? `?${params}` : "";
+  const response = await fetch(
+    `${API_ROOT}/t/${activeTenantSlug()}/exports/audit-events.csv${suffix}`,
+    { headers: { "X-User-Email": email } },
+  );
+  if (!response.ok) {
+    throw new Error(`Audit export failed (${response.status})`);
+  }
+  const url = URL.createObjectURL(await response.blob());
+  const link = window.document.createElement("a");
+  link.href = url;
+  link.download = "audit-events.csv";
+  link.click();
+  URL.revokeObjectURL(url);
+}

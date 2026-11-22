@@ -350,6 +350,7 @@ export function navItemsForSession(session: AuthSession | null): Array<{ to: str
         { to: "/timesheets", label: "Timesheets" },
         { to: "/accounts", label: "Accounts" },
         { to: "/notifications", label: "Notifications" },
+        { to: "/audit", label: "Audit" },
       ];
     case "employee":
     case "timesheet_reviewer":
