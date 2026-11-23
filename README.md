@@ -54,6 +54,37 @@ docker compose --profile packaged up --build
 
 Open http://localhost:8080. This validates the production frontend image; it still uses development auth/backends.
 
+## Free hosted Postgres (Neon)
+
+Local SQLite/`dev.db` is only a quick laptop fallback. For a free online database:
+
+1. Create a free project at [Neon Console](https://console.neon.tech).
+2. Copy the Postgres connection string.
+3. Create a gitignored `.env` in the repo root **or** `backend/.env` (do not commit it):
+
+```env
+WORKFORCE_DATABASE_URL=postgresql+psycopg://USER:PASSWORD@ep-XXXX.REGION.aws.neon.tech/neondb?sslmode=require
+WORKFORCE_FRONTEND_URL=http://127.0.0.1:5173
+WORKFORCE_DEV_AUTH_ENABLED=true
+WORKFORCE_PLATFORM_ADMIN_EMAILS=admin@platform.local
+WORKFORCE_MAIL_BACKEND=file
+WORKFORCE_MAIL_OUTBOX_PATH=var/mail
+WORKFORCE_DOCUMENT_STORAGE_BACKEND=local
+WORKFORCE_DOCUMENT_STORAGE_PATH=var/uploads
+```
+
+Use the `postgresql+psycopg://` scheme (not plain `postgresql://`) and keep `sslmode=require`.
+
+4. From `backend`, migrate and seed, then start the API:
+
+```powershell
+alembic upgrade head
+python -m app.seed
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Never paste the Neon password into chat; keep it only in `.env`.
+
 ## Run services without Docker
 
 Use PostgreSQL 17 and Python 3.13. From `backend`:
