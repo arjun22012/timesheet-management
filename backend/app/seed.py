@@ -39,12 +39,18 @@ from app.workforce_models import (
 
 
 def seed() -> None:
+    from app.auth_api import ensure_super_admin
+    from app.config import get_settings
+
+    settings = get_settings()
     with SessionLocal() as db:
-        admin = db.scalar(select(User).where(User.email == "admin@platform.local"))
-        if admin is None:
-            admin = User(email="admin@platform.local", display_name="Platform Admin")
-            db.add(admin)
-            db.flush()
+        admin = ensure_super_admin(db, settings)
+        if not settings.seed_demo_data:
+            print(
+                f"Bootstrapped {settings.app_name} super admin only "
+                f"({settings.super_admin_email}). Set WORKFORCE_SEED_DEMO_DATA=true for sample tenants."
+            )
+            return
 
         for slug, name, email in (
             ("acme-demo", "Acme Demo Ltd", "owner@acme.local"),

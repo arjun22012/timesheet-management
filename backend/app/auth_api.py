@@ -1,0 +1,187 @@
+"""Password login and session bootstrap for GFT Connect (no demo credential catalog)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import Settings, get_settings
+from app.database import get_db
+from app.models import Membership, MembershipStatus, Tenant, TenantStatus, User
+from app.passwords import hash_password, verify_password
+from app.security import Actor, get_actor, persona_from_actor
+from app.session_tokens import issue_session_token
+
+router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
+
+
+class MembershipSummary(BaseModel):
+    tenant_slug: str
+    tenant_name: str
+    role: str
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        normalized = str(value).strip().lower()
+        if "@" not in normalized:
+            raise ValueError("Enter a valid email")
+        return normalized
+
+
+class LoginResult(BaseModel):
+    email: str
+    display_name: str
+    persona: str
+    is_platform_admin: bool
+    tenant_slug: str | None = None
+    membership_role: str | None = None
+    memberships: list[MembershipSummary]
+    access_token: str
+    token_type: str = "bearer"
+    app_name: str = "GFT Connect"
+
+
+class SetPasswordRequest(BaseModel):
+    password: str = Field(min_length=8, max_length=128)
+    display_name: str | None = Field(default=None, max_length=160)
+
+
+def _memberships_for(user: User, db: Session) -> list[MembershipSummary]:
+    rows = list(
+        db.execute(
+            select(Membership, Tenant)
+            .join(Tenant, Tenant.id == Membership.tenant_id)
+            .where(
+                Membership.user_id == user.id,
+                Membership.status == MembershipStatus.ACTIVE,
+                Tenant.status == TenantStatus.ACTIVE,
+            )
+            .order_by(Tenant.slug.asc())
+        ).all()
+    )
+    return [
+        MembershipSummary(
+            tenant_slug=tenant.slug,
+            tenant_name=tenant.display_name,
+            role=membership.role,
+        )
+        for membership, tenant in rows
+    ]
+
+
+def ensure_super_admin(db: Session, settings: Settings) -> User:
+    email = settings.super_admin_email.strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        user = User(
+            email=email,
+            display_name=settings.super_admin_name,
+            password_hash=hash_password(settings.super_admin_password),
+            email_verified=True,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        return user
+    if not user.password_hash:
+        user.password_hash = hash_password(settings.super_admin_password)
+        user.display_name = user.display_name or settings.super_admin_name
+        db.commit()
+        db.refresh(user)
+    return user
+
+
+def _login_result(user: User, settings: Settings, db: Session) -> LoginResult:
+    actor = Actor(user=user, is_platform_admin=user.email.lower() in settings.admin_email_set)
+    summaries = _memberships_for(user, db)
+    primary = summaries[0] if summaries else None
+    token = issue_session_token(
+        email=user.email,
+        secret=settings.session_secret,
+        ttl_seconds=settings.session_ttl_hours * 3600,
+    )
+    return LoginResult(
+        email=user.email,
+        display_name=user.display_name,
+        persona=persona_from_actor(actor, primary.role if primary else None),
+        is_platform_admin=actor.is_platform_admin,
+        tenant_slug=primary.tenant_slug if primary else None,
+        membership_role=primary.role if primary else None,
+        memberships=summaries,
+        access_token=token,
+        app_name=settings.app_name,
+    )
+
+
+@router.get("/status")
+def auth_status(
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    ensure_super_admin(db, settings)
+    return {
+        "app_name": settings.app_name,
+        "mode": settings.environment,
+        "demo_credentials_available": False,
+        "password_login": True,
+        "super_admin_email": settings.super_admin_email,
+        "dev_header_compat": settings.dev_auth_enabled,
+    }
+
+
+@router.post("/login", response_model=LoginResult)
+def login(
+    payload: LoginRequest,
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_db),
+) -> LoginResult:
+    ensure_super_admin(db, settings)
+    user = db.scalar(select(User).where(User.email == payload.email))
+    if user is None or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+        )
+    return _login_result(user, settings, db)
+
+
+# Backward-compatible alias used by older frontend builds during transition.
+@router.post("/dev-login", response_model=LoginResult, include_in_schema=False)
+def legacy_login(
+    payload: LoginRequest,
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_db),
+) -> LoginResult:
+    return login(payload, settings, db)
+
+
+@router.get("/me", response_model=LoginResult)
+def auth_me(
+    actor: Actor = Depends(get_actor),
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_db),
+) -> LoginResult:
+    return _login_result(actor.user, settings, db)
+
+
+@router.post("/set-password", response_model=LoginResult)
+def set_password(
+    payload: SetPasswordRequest,
+    actor: Actor = Depends(get_actor),
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_db),
+) -> LoginResult:
+    actor.user.password_hash = hash_password(payload.password)
+    if payload.display_name:
+        actor.user.display_name = payload.display_name.strip()
+    db.commit()
+    db.refresh(actor.user)
+    return _login_result(actor.user, settings, db)

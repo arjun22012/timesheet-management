@@ -1,6 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -171,9 +172,24 @@ def activate(
     return ActivationResult(tenant=TenantRead.model_validate(activated), invitation_preview=preview)
 
 
+class InvitationAcceptRequest(BaseModel):
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+    display_name: str | None = Field(default=None, max_length=160)
+
+
 @router.post("/invitations/{token}/accept", tags=["company lifecycle"])
-def accept(token: str, db: Session = Depends(get_db)) -> dict[str, str]:
-    membership = accept_invitation(db, token)
+def accept(
+    token: str,
+    payload: InvitationAcceptRequest | None = None,
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    body = payload or InvitationAcceptRequest()
+    membership = accept_invitation(
+        db,
+        token,
+        password=body.password,
+        display_name=body.display_name,
+    )
     return {"status": membership.status.value}
 
 

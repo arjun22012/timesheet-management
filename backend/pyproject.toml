@@ -3,9 +3,9 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "workforce-platform-api"
+name = "gft-connect-api"
 version = "0.1.0"
-description = "Secure multi-tenant workforce operations API"
+description = "GFT Connect — secure multi-tenant workforce operations API"
 requires-python = ">=3.13"
 dependencies = [
   "alembic>=1.16,<2",
@@ -45,6 +45,7 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 "app/audit_api.py" = ["B008"]
 "app/billing_api.py" = ["B008"]
 "app/dashboard_api.py" = ["B008"]
+"app/auth_api.py" = ["B008"]
 "app/dev_auth.py" = ["B008"]
 "app/notifications_api.py" = ["B008"]
 "app/operations_api.py" = ["B008"]

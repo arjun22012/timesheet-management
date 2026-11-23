@@ -1,4 +1,5 @@
 from functools import lru_cache
+import os
 from pathlib import Path
 from typing import Literal
 
@@ -8,7 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(".env", "../.env"),
+        env_file=(".env", "../.env", ".env.local", "../.env.local"),
         env_prefix="WORKFORCE_",
         extra="ignore",
     )
@@ -16,8 +17,16 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
     database_url: str = "postgresql+psycopg://workforce:workforce@localhost:5432/workforce"
     frontend_url: str = "http://localhost:5173"
+    # Legacy flag: when true, X-User-Email is still accepted after a password login session.
+    # Password login is always available. Set false in production to require Bearer session tokens only.
     dev_auth_enabled: bool = True
-    platform_admin_emails: str = "admin@platform.local"
+    platform_admin_emails: str = "admin@gftconnect.com"
+    super_admin_email: str = "admin@gftconnect.com"
+    super_admin_password: str = "ChangeMe-GFT-Admin-2026!"
+    super_admin_name: str = "GFT Connect Super Admin"
+    session_secret: str = "local-development-session-secret-change-me"
+    session_ttl_hours: int = 12
+    seed_demo_data: bool = False
     mail_backend: Literal["file", "smtp"] = "file"
     mail_outbox_path: Path = Path("var/mail")
     document_storage_backend: Literal["local", "s3"] = "local"
@@ -29,12 +38,43 @@ class Settings(BaseSettings):
     smtp_username: str | None = None
     smtp_password: str | None = None
     invitation_ttl_hours: int = 48
+    app_name: str = "GFT Connect"
+
+    @model_validator(mode="after")
+    def apply_neon_database_url(self) -> "Settings":
+        # Prefer an explicit WORKFORCE_DATABASE_URL. Fall back to Neon DATABASE_URL
+        # only when the configured value is still the localhost Postgres default.
+        explicit = os.getenv("WORKFORCE_DATABASE_URL")
+        neon_url = os.getenv("DATABASE_URL")
+        if explicit:
+            converted = explicit.strip().strip('"').strip("'")
+            if converted.startswith("postgresql://"):
+                converted = "postgresql+psycopg://" + converted.removeprefix("postgresql://")
+            object.__setattr__(self, "database_url", converted)
+            return self
+        if neon_url and (
+            "localhost" in self.database_url or "workforce:workforce@" in self.database_url
+        ):
+            converted = neon_url.strip().strip('"').strip("'")
+            if converted.startswith("postgresql://"):
+                converted = "postgresql+psycopg://" + converted.removeprefix("postgresql://")
+            object.__setattr__(self, "database_url", converted)
+        return self
 
     @model_validator(mode="after")
     def secure_production_defaults(self) -> "Settings":
         if self.environment == "production":
-            if self.dev_auth_enabled:
-                raise ValueError("WORKFORCE_DEV_AUTH_ENABLED must be false in production")
+            if self.super_admin_password in {
+                "ChangeMe-GFT-Admin-2026!",
+                "changeme",
+                "password",
+            }:
+                raise ValueError("Set a strong WORKFORCE_SUPER_ADMIN_PASSWORD for production")
+            if self.session_secret in {
+                "local-development-session-secret-change-me",
+                "local-development-only",
+            } or len(self.session_secret) < 32:
+                raise ValueError("WORKFORCE_SESSION_SECRET must be a random 32+ character value")
             if self.mail_backend == "file":
                 raise ValueError("file mail backend is development-only")
             if self.document_storage_backend == "local":
@@ -50,7 +90,9 @@ class Settings(BaseSettings):
 
     @property
     def admin_email_set(self) -> set[str]:
-        return {value.strip().lower() for value in self.platform_admin_emails.split(",") if value}
+        values = {value.strip().lower() for value in self.platform_admin_emails.split(",") if value}
+        values.add(self.super_admin_email.strip().lower())
+        return values
 
 
 @lru_cache

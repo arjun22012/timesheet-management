@@ -1,84 +1,67 @@
-from datetime import UTC, datetime
-
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
 
-from app.models import Membership, MembershipStatus, Tenant, TenantStatus, User
+from app.auth_api import ensure_super_admin
+from app.config import Settings
+from app.models import User
+from app.passwords import hash_password
 
 
-def test_dev_login_status_and_platform_admin(client: TestClient) -> None:
+def test_password_login_super_admin(client: TestClient, engine: Engine) -> None:
     status = client.get("/api/v1/auth/status")
     assert status.status_code == 200
-    assert status.json()["dev_auth_enabled"] is True
+    body = status.json()
+    assert body["demo_credentials_available"] is False
+    assert body["password_login"] is True
+    assert body["app_name"] == "GFT Connect"
 
     bad = client.post(
-        "/api/v1/auth/dev-login",
-        json={"email": "admin@platform.local", "password": "wrong", "persona": "platform_admin"},
+        "/api/v1/auth/login",
+        json={"email": "admin@gftconnect.com", "password": "wrong-password"},
     )
     assert bad.status_code == 401
 
-    wrong_role = client.post(
-        "/api/v1/auth/dev-login",
-        json={
-            "email": "admin@platform.local",
-            "password": "demo-admin",
-            "persona": "employee",
-        },
-    )
-    assert wrong_role.status_code == 403
-
     ok = client.post(
-        "/api/v1/auth/dev-login",
-        json={
-            "email": "admin@platform.local",
-            "password": "demo-admin",
-            "persona": "platform_admin",
-        },
+        "/api/v1/auth/login",
+        json={"email": "admin@gftconnect.com", "password": "ChangeMe-GFT-Admin-2026!"},
     )
     assert ok.status_code == 200
-    body = ok.json()
-    assert body["email"] == "admin@platform.local"
-    assert body["persona"] == "platform_admin"
-    assert body["is_platform_admin"] is True
+    payload = ok.json()
+    assert payload["email"] == "admin@gftconnect.com"
+    assert payload["is_platform_admin"] is True
+    assert payload["access_token"]
+
+    me = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {payload['access_token']}"},
+    )
+    assert me.status_code == 200
+    assert me.json()["email"] == "admin@gftconnect.com"
 
 
-def test_dev_login_returns_tenant_membership(client: TestClient, engine: Engine) -> None:
+def test_membership_user_login(client: TestClient, engine: Engine) -> None:
     testing_session = sessionmaker(bind=engine, expire_on_commit=False)
+    settings = Settings(
+        environment="test",
+        database_url="sqlite+pysqlite://",
+        session_secret="test-session-secret-at-least-32-chars",
+        super_admin_email="admin@gftconnect.com",
+        super_admin_password="ChangeMe-GFT-Admin-2026!",
+    )
     with testing_session() as db:
-        tenant = Tenant(
-            slug="acme-demo",
-            legal_name="Acme Demo Ltd",
-            display_name="Acme Demo Ltd",
-            status=TenantStatus.ACTIVE,
-            timezone="Europe/London",
-            locale="en-GB",
-            currency="GBP",
+        ensure_super_admin(db, settings)
+        worker = User(
+            email="worker@example.com",
+            display_name="Worker",
+            password_hash=hash_password("worker-pass-123"),
         )
-        db.add(tenant)
-        db.flush()
-        worker = User(email="avery.worker@example.com", display_name="Avery Worker")
         db.add(worker)
-        db.flush()
-        db.add(
-            Membership(
-                tenant_id=tenant.id,
-                user_id=worker.id,
-                role="WORKER",
-                status=MembershipStatus.ACTIVE,
-                accepted_at=datetime.now(UTC),
-            )
-        )
         db.commit()
 
-    employee = client.post(
-        "/api/v1/auth/dev-login",
-        json={
-            "email": "avery.worker@example.com",
-            "password": "demo-employee",
-            "persona": "employee",
-        },
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "worker@example.com", "password": "worker-pass-123"},
     )
-    assert employee.status_code == 200
-    assert employee.json()["membership_role"] == "WORKER"
-    assert employee.json()["tenant_slug"] == "acme-demo"
+    assert login.status_code == 200
+    assert login.json()["email"] == "worker@example.com"

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.database import get_db, set_tenant_context
 from app.models import Membership, MembershipStatus, Tenant, TenantStatus, User
+from app.session_tokens import verify_session_token
 
 
 @dataclass(frozen=True)
@@ -17,25 +18,32 @@ class Actor:
 
 
 def get_actor(
+    authorization: str | None = Header(default=None),
     x_user_email: str | None = Header(default=None),
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_db),
 ) -> Actor:
-    if not settings.dev_auth_enabled:
+    email: str | None = None
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+        payload = verify_session_token(token, settings.session_secret)
+        if payload is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session"
+            )
+        email = payload["email"]
+    elif x_user_email and settings.dev_auth_enabled:
+        # Compatibility bridge for local tools; production should use Bearer sessions.
+        email = x_user_email.strip().lower()
+    else:
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail="Configure the production OIDC adapter before disabling development auth",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authorization Bearer session required",
         )
-    if not x_user_email:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="X-User-Email required"
-        )
-    email = x_user_email.strip().lower()
+
     user = db.scalar(select(User).where(User.email == email))
     if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Unknown development user"
-        )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unknown user")
     return Actor(user=user, is_platform_admin=email in settings.admin_email_set)
 
 
@@ -80,3 +88,17 @@ def parse_uuid(value: str) -> uuid.UUID:
         return uuid.UUID(value)
     except ValueError as error:
         raise HTTPException(status_code=404, detail="Resource not found") from error
+
+
+def persona_from_actor(actor: Actor, membership_role: str | None) -> str:
+    if actor.is_platform_admin and membership_role is None:
+        return "platform_admin"
+    role = (membership_role or "").upper()
+    mapping = {
+        "COMPANY_ADMIN": "company_admin",
+        "WORKER": "employee",
+        "CLIENT_REVIEWER": "timesheet_reviewer",
+        "TIMESHEET_APPROVER": "timesheet_reviewer",
+        "FINANCE_MANAGER": "accounts",
+    }
+    return mapping.get(role, "company_admin" if membership_role else "platform_admin")

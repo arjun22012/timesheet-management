@@ -10,25 +10,21 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, NavLink, useLocation, useNavigate } from "react-router";
 
-import { devLogin, listMemberships } from "./api";
+import { fetchAuthStatus, listMemberships, login } from "./api";
 import {
   clearAuthSession,
-  DEMO_ACCOUNTS,
-  findDemoAccount,
   getAuthSession,
   PERSONA_HOME,
-  SHOW_DEMO_CREDENTIALS,
+  personaFromMembership,
   subscribeAuth,
   setAuthSession,
   type AppPersona,
   type AuthSession,
-  type DemoAccount,
 } from "./authSession";
 
 type AuthContextValue = {
   session: AuthSession | null;
-  loginWithDemo: (account: DemoAccount) => Promise<AuthSession>;
-  loginWithPassword: (email: string, password: string, persona?: AppPersona) => Promise<AuthSession>;
+  loginWithPassword: (email: string, password: string) => Promise<AuthSession>;
   logout: () => void;
 };
 
@@ -42,33 +38,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
-      async loginWithDemo(account) {
-        const result = await devLogin({
-          email: account.email,
-          password: account.password,
-          persona: account.persona,
-        });
+      async loginWithPassword(email, password) {
+        const result = await login({ email, password });
         const nextSession: AuthSession = {
           email: result.email,
           displayName: result.display_name,
-          persona: result.persona,
-          tenantSlug: result.tenant_slug ?? account.tenantSlug,
-          membershipRole: result.membership_role ?? account.membershipRole,
+          persona: personaFromMembership(result.is_platform_admin, result.membership_role),
+          tenantSlug: result.tenant_slug,
+          membershipRole: result.membership_role,
           isPlatformAdmin: result.is_platform_admin,
-        };
-        setAuthSession(nextSession);
-        return nextSession;
-      },
-      async loginWithPassword(email, password, persona) {
-        const local = findDemoAccount(email, password, persona);
-        const result = await devLogin({ email, password, persona });
-        const nextSession: AuthSession = {
-          email: result.email,
-          displayName: result.display_name,
-          persona: result.persona,
-          tenantSlug: result.tenant_slug ?? local?.tenantSlug ?? null,
-          membershipRole: result.membership_role ?? local?.membershipRole ?? null,
-          isPlatformAdmin: result.is_platform_admin,
+          accessToken: result.access_token,
         };
         setAuthSession(nextSession);
         return nextSession;
@@ -108,41 +87,13 @@ export function RequireAuth({
   return children;
 }
 
-function DemoCredentials({ account }: { account?: DemoAccount }) {
-  if (!SHOW_DEMO_CREDENTIALS) return null;
-  const rows = account ? [account] : DEMO_ACCOUNTS;
-  return (
-    <aside className="demo-credentials" aria-label="Local demo credentials">
-      <p className="eyebrow">Local demo only</p>
-      <p>Seeded credentials for development sign-in. Hidden outside local/dev builds.</p>
-      <ul>
-        {rows.map((row) => (
-          <li key={row.email}>
-            <strong>{row.label}</strong>
-            <span>{row.email}</span>
-            <code>{row.password}</code>
-          </li>
-        ))}
-      </ul>
-    </aside>
-  );
-}
-
-function LoginForm({
-  persona,
-  title,
-  subtitle,
-}: {
-  persona?: AppPersona;
-  title: string;
-  subtitle: string;
-}) {
+function LoginForm() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { session, loginWithPassword, loginWithDemo } = useAuth();
-  const account = persona ? DEMO_ACCOUNTS.find((item) => item.persona === persona) : undefined;
-  const [email, setEmail] = useState(account?.email ?? "");
-  const [password, setPassword] = useState(account?.password ?? "");
+  const { session, loginWithPassword } = useAuth();
+  const status = useQuery({ queryKey: ["auth-status"], queryFn: fetchAuthStatus });
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -151,16 +102,15 @@ function LoginForm({
 
   useEffect(() => {
     if (!session) return;
-    if (persona && session.persona !== persona) return;
     navigate(next || PERSONA_HOME[session.persona], { replace: true });
-  }, [session, persona, next, navigate]);
+  }, [session, next, navigate]);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setPending(true);
     setError(null);
     try {
-      const active = await loginWithPassword(email, password, persona);
+      const active = await loginWithPassword(email, password);
       navigate(next || PERSONA_HOME[active.persona], { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign-in failed");
@@ -172,9 +122,12 @@ function LoginForm({
   return (
     <section className="login-layout">
       <div className="page-heading">
-        <p className="eyebrow">Secure sign-in</p>
-        <h1>{title}</h1>
-        <p>{subtitle}</p>
+        <p className="eyebrow">GFT Connect</p>
+        <h1>Sign in</h1>
+        <p>
+          Use your enrolled work email. The platform super admin reviews company applications and
+          activates workspaces; invited users enroll through secure invitation links.
+        </p>
       </div>
       <form className="card form-grid login-form" onSubmit={onSubmit} noValidate>
         <label className="field">
@@ -197,6 +150,7 @@ function LoginForm({
             type="password"
             autoComplete="current-password"
             required
+            minLength={8}
             aria-label="Password"
           />
         </label>
@@ -204,34 +158,16 @@ function LoginForm({
         <button type="submit" disabled={pending}>
           {pending ? "Signing in…" : "Sign in"}
         </button>
-        {account && SHOW_DEMO_CREDENTIALS && (
-          <button
-            type="button"
-            className="secondary"
-            disabled={pending}
-            onClick={async () => {
-              setPending(true);
-              setError(null);
-              try {
-                await loginWithDemo(account);
-                navigate(next || account.homePath, { replace: true });
-              } catch (err) {
-                setError(err instanceof Error ? err.message : "Sign-in failed");
-              } finally {
-                setPending(false);
-              }
-            }}
-          >
-            Use demo {account.label.toLowerCase()}
-          </button>
-        )}
         <p className="login-switch">
-          <Link to="/login">Choose a different role</Link>
-          {" · "}
-          <Link to="/">Company application</Link>
+          New company? <Link to="/">Submit an application</Link>
         </p>
       </form>
-      <DemoCredentials account={account} />
+      {status.data && (
+        <p className="muted">
+          {status.data.app_name} · enrollment via invitation · super admin{" "}
+          <code>{status.data.super_admin_email}</code>
+        </p>
+      )}
     </section>
   );
 }
@@ -241,75 +177,23 @@ export function LoginHub() {
   if (session) {
     return <Navigate to={PERSONA_HOME[session.persona]} replace />;
   }
-  return (
-    <section className="login-layout">
-      <div className="page-heading">
-        <p className="eyebrow">Workforce Ops access</p>
-        <h1>Sign in by role</h1>
-        <p>Choose your workspace. Development uses seeded demo accounts over the existing X-User-Email auth bridge.</p>
-      </div>
-      <div className="role-grid">
-        {DEMO_ACCOUNTS.map((account) => (
-          <NavLink key={account.persona} to={account.loginPath} className="role-card">
-            <p className="eyebrow">{account.persona.replaceAll("_", " ")}</p>
-            <h2>{account.label}</h2>
-            <p>{account.description}</p>
-          </NavLink>
-        ))}
-      </div>
-      <DemoCredentials />
-    </section>
-  );
+  return <LoginForm />;
 }
 
 export function PlatformLogin() {
-  return (
-    <LoginForm
-      persona="platform_admin"
-      title="Platform admin sign-in"
-      subtitle="Approve companies and activate isolated tenants."
-    />
-  );
+  return <Navigate to="/login" replace />;
 }
-
 export function CompanyLogin() {
-  return (
-    <LoginForm
-      persona="company_admin"
-      title="Company admin sign-in"
-      subtitle="Manage operations, workforce, and document control for your tenant."
-    />
-  );
+  return <Navigate to="/login" replace />;
 }
-
 export function EmployeeLogin() {
-  return (
-    <LoginForm
-      persona="employee"
-      title="Employee portal sign-in"
-      subtitle="Enter and submit your timesheets for the current assignment."
-    />
-  );
+  return <Navigate to="/login" replace />;
 }
-
 export function ReviewerLogin() {
-  return (
-    <LoginForm
-      persona="timesheet_reviewer"
-      title="Timesheet reviewer sign-in"
-      subtitle="Client and employer reviewers approve exact timesheet versions."
-    />
-  );
+  return <Navigate to="/login" replace />;
 }
-
 export function AccountsLogin() {
-  return (
-    <LoginForm
-      persona="accounts"
-      title="Accounts sign-in"
-      subtitle="Invoice, collect, and reconcile tenant billing activity."
-    />
-  );
+  return <Navigate to="/login" replace />;
 }
 
 export function TenantPicker() {
@@ -325,8 +209,8 @@ export function TenantPicker() {
   const rows = memberships.data ?? [];
   if (rows.length <= 1) {
     return (
-      <div className="tenant-chip" title="Active tenant">
-        <span className="tenant-chip-label">Tenant</span>
+      <div className="tenant-chip" title="Active company">
+        <span className="tenant-chip-label">Company</span>
         <strong>{session.tenantSlug ?? "—"}</strong>
       </div>
     );
@@ -334,9 +218,9 @@ export function TenantPicker() {
 
   return (
     <label className="tenant-picker">
-      <span>Tenant</span>
+      <span>Company</span>
       <select
-        aria-label="Active tenant"
+        aria-label="Active company"
         value={session.tenantSlug ?? ""}
         onChange={(event) => {
           const next = rows.find((row) => row.tenant_slug === event.target.value);
@@ -345,6 +229,7 @@ export function TenantPicker() {
             ...session,
             tenantSlug: next.tenant_slug,
             membershipRole: next.role,
+            persona: personaFromMembership(session.isPlatformAdmin, next.role),
           });
           window.location.assign("/home");
         }}

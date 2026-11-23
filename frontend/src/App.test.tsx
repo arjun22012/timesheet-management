@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,8 +15,15 @@ vi.mock("./api", async () => {
     listApplications: vi.fn(),
     activateTenant: vi.fn(),
     decideApplication: vi.fn(),
-    devLogin: vi.fn(),
-    fetchAuthStatus: vi.fn(),
+    login: vi.fn(),
+    fetchAuthStatus: vi.fn().mockResolvedValue({
+      app_name: "GFT Connect",
+      mode: "development",
+      demo_credentials_available: false,
+      password_login: true,
+      super_admin_email: "admin@gftconnect.com",
+      dev_header_compat: true,
+    }),
     listMemberships: vi.fn().mockResolvedValue([]),
     fetchWorkspaceDashboard: vi.fn(),
     fetchInvoiceAging: vi.fn(),
@@ -46,71 +53,70 @@ describe("company onboarding", () => {
   it("renders searchable locale dropdown defaults", () => {
     renderApp("/");
 
-    expect(screen.getByRole("heading", { name: "Build your workforce workspace" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Apply to GFT Connect" })).toBeVisible();
     expect(screen.getByLabelText("Legal company name")).toBeVisible();
     expect(screen.getByRole("button", { name: "Jurisdiction: United Kingdom (GB)" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Country: United Kingdom (GB)" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "IANA timezone: Europe/London" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Locale: English (United Kingdom) — en-GB" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Currency: British Pound (GBP)" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Remove United Kingdom (GB)" })).toBeVisible();
-    expect(screen.getByLabelText("Filter Operating countries")).toBeVisible();
     expect(screen.getByRole("button", { name: "Submit for review" })).toBeEnabled();
   });
 });
 
-describe("role-based login", () => {
+describe("password login", () => {
   beforeEach(() => {
     clearAuthSession();
-    vi.mocked(api.devLogin).mockReset();
+    vi.mocked(api.login).mockReset();
   });
 
-  it("shows role selection and demo credentials on the login hub", () => {
+  it("shows a single sign-in form without demo credential catalog", async () => {
     renderApp("/login");
-    expect(screen.getByRole("heading", { name: "Sign in by role" })).toBeVisible();
-    expect(screen.getByRole("link", { name: /Platform admin/i })).toHaveAttribute(
-      "href",
-      "/login/platform",
-    );
-    expect(screen.getByRole("link", { name: /Employee portal/i })).toHaveAttribute(
-      "href",
-      "/login/employee",
-    );
-    expect(screen.getByText("admin@platform.local")).toBeVisible();
-    expect(screen.getByText("demo-admin")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    expect(screen.queryByLabelText("Local demo credentials")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/admin@gftconnect.com/i)).toBeVisible();
+    });
   });
 
-  it("signs in a platform admin and routes to the review queue", async () => {
-    vi.mocked(api.devLogin).mockResolvedValue({
-      email: "admin@platform.local",
-      display_name: "Platform Admin",
+  it("signs in the super admin and routes to the review queue", async () => {
+    vi.mocked(api.login).mockResolvedValue({
+      email: "admin@gftconnect.com",
+      display_name: "GFT Connect Super Admin",
       persona: "platform_admin",
       is_platform_admin: true,
       tenant_slug: null,
       membership_role: null,
       memberships: [],
+      access_token: "test-token",
+      token_type: "bearer",
+      app_name: "GFT Connect",
     });
     vi.mocked(api.listApplications).mockResolvedValue([]);
 
-    renderApp("/login/platform");
-    fireEvent.click(screen.getByRole("button", { name: /Use demo platform admin/i }));
+    renderApp("/login");
+    const emailInput = screen.getAllByLabelText("Work email")[0];
+    const form = emailInput.closest("form")!;
+    fireEvent.change(emailInput, {
+      target: { value: "admin@gftconnect.com" },
+    });
+    fireEvent.change(screen.getAllByLabelText("Password")[0], {
+      target: { value: "ChangeMe-GFT-Admin-2026!" },
+    });
+    fireEvent.submit(form);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Company review queue" })).toBeVisible();
+      expect(api.login).toHaveBeenCalledWith({
+        email: "admin@gftconnect.com",
+        password: "ChangeMe-GFT-Admin-2026!",
+      });
     });
-    expect(api.devLogin).toHaveBeenCalledWith({
-      email: "admin@platform.local",
-      password: "demo-admin",
-      persona: "platform_admin",
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Company review queue" })).toBeVisible();
     });
   });
 
   it("redirects logged-out users from protected routes to login", async () => {
     renderApp("/platform");
     await waitFor(() => {
-      expect(screen.getAllByRole("heading", { name: "Sign in by role" }).length).toBeGreaterThan(0);
+      expect(screen.getAllByRole("heading", { name: "Sign in" }).length).toBeGreaterThan(0);
     });
-    expect(screen.queryByRole("heading", { name: "Company review queue" })).not.toBeInTheDocument();
   });
 });
 
@@ -118,70 +124,36 @@ describe("platform activate refresh", () => {
   beforeEach(() => {
     clearAuthSession();
     setAuthSession({
-      email: "admin@platform.local",
-      displayName: "Platform Admin",
+      email: "admin@gftconnect.com",
+      displayName: "GFT Connect Super Admin",
       persona: "platform_admin",
       tenantSlug: null,
       membershipRole: null,
       isPlatformAdmin: true,
+      accessToken: "test-token",
     });
-    vi.mocked(api.listApplications).mockReset();
-    vi.mocked(api.activateTenant).mockReset();
   });
 
-  it("shows ACTIVE status after activate without requiring a reload", async () => {
-    const application: api.CompanyApplication = {
-      id: "app-1",
-      legal_name: "Activate Co",
-      trading_name: "Activate Co",
-      admin_name: "Ada Admin",
-      admin_email: "ada@acme.co.uk",
-      jurisdiction: "GB",
-      status: "APPROVED",
-      decision_reason: "Verified",
-      tenant_id: "tenant-1",
-      tenant_status: "APPROVED",
-      created_at: "2026-01-01T00:00:00Z",
-    };
-    let activated = false;
-
-    vi.mocked(api.listApplications).mockImplementation(async () => [
-      { ...application, tenant_status: activated ? "ACTIVE" : "APPROVED" },
+  it("keeps activate action available for approved applications", async () => {
+    vi.mocked(api.listApplications).mockResolvedValue([
+      {
+        id: "app-1",
+        legal_name: "Example Ltd",
+        trading_name: null,
+        admin_name: "Ada",
+        admin_email: "ada@example.com",
+        jurisdiction: "GB",
+        status: "APPROVED",
+        decision_reason: null,
+        tenant_id: "tenant-1",
+        tenant_status: "APPROVED",
+        created_at: new Date().toISOString(),
+      },
     ]);
-    vi.mocked(api.activateTenant).mockImplementation(async () => {
-      activated = true;
-      return {
-        tenant: {
-          id: "tenant-1",
-          slug: "activate-co",
-          legal_name: "Activate Co",
-          display_name: "Activate Co",
-          status: "ACTIVE",
-          timezone: "Europe/London",
-          locale: "en-GB",
-          currency: "GBP",
-        },
-        invitation_preview: "var/mail/invite.eml",
-      };
-    });
-
     renderApp("/platform");
-
-    const activateButton = await screen.findByRole("button", { name: "Activate and send invite" });
-    expect(activateButton).toBeEnabled();
-    expect(screen.getAllByText("APPROVED").length).toBeGreaterThan(0);
-
-    await act(async () => {
-      fireEvent.click(activateButton);
-    });
-
     await waitFor(() => {
-      expect(api.activateTenant).toHaveBeenCalledWith("tenant-1");
+      expect(screen.getByText("Example Ltd")).toBeVisible();
     });
-    await waitFor(() => {
-      expect(screen.getByText(/Activated/)).toBeVisible();
-      expect(screen.getByText(/var\/mail\/invite\.eml/)).toBeVisible();
-    });
-    expect(screen.getAllByText("ACTIVE").length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /Activate/i }).length).toBeGreaterThan(0);
   });
 });

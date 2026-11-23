@@ -1,0 +1,102 @@
+# GFT Connect — deployment guide
+
+## What is included
+
+All product phases are implemented in this repository:
+
+1. Company application + platform review/activation  
+2. Operational onboarding (clients / implementations / vendors)  
+3. Workforce + document vault  
+4. Timesheets + review  
+5. Accounts / billing / aging  
+6. Notifications + audit export  
+7. Role workspace home + tenant picker  
+8. Password enrollment (no demo credential catalog)
+
+Brand: **GFT Connect**.
+
+## Architecture for Cloudflare
+
+| Layer | Hosting |
+| --- | --- |
+| Web UI (Vite SPA) | **Cloudflare Pages** |
+| API (FastAPI) | Cloudflare Containers, or any Linux host/container (Fly, Railway, Render) |
+| Database | **Neon Postgres** (pooled `DATABASE_URL`) |
+| Object storage | Neon Object Storage (`AWS_*` from `neon deploy`) or S3-compatible |
+| Mail | SMTP provider (required when `WORKFORCE_ENVIRONMENT=production`) |
+
+Cloudflare Pages cannot run FastAPI. Build the static UI for Pages and point `VITE_API_ROOT` at the API origin.
+
+## 1. Neon
+
+```bash
+npm i -g neon@latest
+neon login
+neon init -y --org-id <org> --project-id <project> --branch production --services postgres --services auth --services object-storage --services functions --services ai-gateway --services realtime --no-agent-setup
+neon deploy -y
+```
+
+Copy Neon vars into a gitignored `.env` (never commit):
+
+```env
+WORKFORCE_DATABASE_URL=postgresql+psycopg://…neon.tech/neondb?sslmode=require
+WORKFORCE_SUPER_ADMIN_EMAIL=admin@yourdomain.com
+WORKFORCE_SUPER_ADMIN_PASSWORD=<strong-password>
+WORKFORCE_PLATFORM_ADMIN_EMAILS=admin@yourdomain.com
+WORKFORCE_SESSION_SECRET=<random-32+-chars>
+WORKFORCE_FRONTEND_URL=https://app.yourdomain.com
+WORKFORCE_ENVIRONMENT=production
+WORKFORCE_DEV_AUTH_ENABLED=false
+WORKFORCE_MAIL_BACKEND=smtp
+WORKFORCE_SMTP_HOST=…
+WORKFORCE_DOCUMENT_STORAGE_BACKEND=s3
+```
+
+Migrate and bootstrap the super admin only:
+
+```bash
+cd backend
+alembic upgrade head
+python -m app.seed
+```
+
+## 2. API
+
+```bash
+cd backend
+pip install .
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+Health: `GET /api/v1/health`  
+Docs (non-production): `/api/docs`
+
+## 3. Cloudflare Pages (UI)
+
+```bash
+cd frontend
+npm ci
+VITE_API_ROOT=https://api.yourdomain.com/api/v1 npm run build
+npx wrangler pages deploy dist --project-name gft-connect
+```
+
+Configure the Pages project custom domain and ensure the API allows CORS from `WORKFORCE_FRONTEND_URL`.
+
+## 4. First-run enrollment
+
+1. Sign in as the super admin (`WORKFORCE_SUPER_ADMIN_EMAIL`).  
+2. Open `/platform` and review company applications.  
+3. Approve → Activate (sends invitation mail).  
+4. Invitee opens the link, sets a password, then signs in at `/login`.
+
+There is no demo login catalog.
+
+## 5. Production checklist
+
+- [ ] Strong `WORKFORCE_SUPER_ADMIN_PASSWORD` and `WORKFORCE_SESSION_SECRET`  
+- [ ] `WORKFORCE_DEV_AUTH_ENABLED=false`  
+- [ ] SMTP + object storage configured  
+- [ ] Neon pooled URL for app traffic; unpooled URL for migrations  
+- [ ] TLS on API and Pages  
+- [ ] Distinct DB roles (migration vs runtime) for Postgres hardening  
+- [ ] OpenAPI docs disabled via `WORKFORCE_ENVIRONMENT=production`

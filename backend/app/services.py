@@ -283,7 +283,15 @@ def activate_tenant(
     return tenant, preview
 
 
-def accept_invitation(db: Session, raw_token: str) -> Membership:
+def accept_invitation(
+    db: Session,
+    raw_token: str,
+    *,
+    password: str | None = None,
+    display_name: str | None = None,
+) -> Membership:
+    from app.passwords import hash_password
+
     token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
     if db.bind is not None and db.bind.dialect.name == "postgresql":
         tenant_id = db.scalar(
@@ -308,6 +316,12 @@ def accept_invitation(db: Session, raw_token: str) -> Membership:
         )
     )
     assert membership is not None
+    if password:
+        if len(password) < 8:
+            raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+        user.password_hash = hash_password(password)
+    if display_name:
+        user.display_name = display_name.strip()
     invitation.accepted_at = now
     membership.status = MembershipStatus.ACTIVE
     membership.accepted_at = now

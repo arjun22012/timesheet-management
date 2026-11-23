@@ -111,9 +111,12 @@ function CompanyOnboarding() {
   return (
     <section>
       <div className="page-heading">
-        <p className="eyebrow">Company onboarding</p>
-        <h1>Build your workforce workspace</h1>
-        <p>Submit verified company details for platform review and secure tenant activation.</p>
+        <p className="eyebrow">Company enrollment</p>
+        <h1>Apply to GFT Connect</h1>
+        <p>
+          Submit verified company details. The GFT Connect super admin reviews applications and
+          activates your isolated workspace.
+        </p>
       </div>
       <form className="card form-grid" onSubmit={handleSubmit((values) => mutation.mutate(values))}>
         <h2>Company identity</h2>
@@ -368,17 +371,45 @@ function PlatformAdmin() {
 
 function InvitationAcceptance() {
   const { token } = useParams();
+  const [password, setPassword] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const acceptance = useMutation({
-    mutationFn: () => acceptInvitation(token!),
+    mutationFn: () =>
+      acceptInvitation(token!, {
+        password,
+        display_name: displayName || undefined,
+      }),
   });
   return (
-    <section className="card">
+    <section className="card login-form">
       <p className="eyebrow">Secure invitation</p>
-      <h1>Activate portal access</h1>
-      <p>This one-time link activates the membership; normal authorization still applies.</p>
-      <button disabled={!token || acceptance.isPending || acceptance.isSuccess} onClick={() => acceptance.mutate()}>
-        {acceptance.isSuccess ? "Portal activated" : "Accept invitation"}
+      <h1>Enroll in GFT Connect</h1>
+      <p>Set your password to activate membership. You will sign in with this email afterward.</p>
+      <label className="field">
+        <span className="field-label">Display name</span>
+        <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
+      </label>
+      <label className="field">
+        <span className="field-label">Choose a password</span>
+        <input
+          type="password"
+          minLength={8}
+          required
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+      </label>
+      <button
+        disabled={!token || password.length < 8 || acceptance.isPending || acceptance.isSuccess}
+        onClick={() => acceptance.mutate()}
+      >
+        {acceptance.isSuccess ? "Enrollment complete" : "Accept invitation"}
       </button>
+      {acceptance.isSuccess && (
+        <p className="success-note">
+          You can now <a href="/login">sign in</a>.
+        </p>
+      )}
       {acceptance.error && <p className="error">{acceptance.error.message}</p>}
     </section>
   );
@@ -393,9 +424,9 @@ function App() {
       <header className="app-header">
         <div className="header-brand-block">
           <NavLink to={session ? navItems[0]?.to ?? "/" : "/"} className="brand">
-            Workforce<span>Ops</span>
+            GFT <span>Connect</span>
           </NavLink>
-          <p className="brand-tagline">Enterprise workforce control</p>
+          <p className="brand-tagline">Workforce operations platform</p>
         </div>
         <nav aria-label="Primary" className="primary-nav">
           {navItems.map((item) => (
@@ -495,8 +526,8 @@ function App() {
         </Routes>
       </main>
       <footer>
-        <span>WorkforceOps</span>
-        <span>Tenant isolation · Audit trail · Controlled access</span>
+        <span>GFT Connect</span>
+        <span>Tenant isolation · Audit trail · Controlled enrollment</span>
       </footer>
     </div>
   );

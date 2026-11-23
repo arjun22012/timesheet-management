@@ -1,4 +1,9 @@
-import { getSessionEmail, getSessionTenantSlug, type AppPersona } from "./authSession";
+import {
+  getAccessToken,
+  getSessionEmail,
+  getSessionTenantSlug,
+  type AppPersona,
+} from "./authSession";
 
 export type ApplicationStatus = "SUBMITTED" | "APPROVED" | "REJECTED";
 export type TenantLifecycleStatus = "APPROVED" | "ACTIVE" | "SUSPENDED";
@@ -29,20 +34,30 @@ export interface Tenant {
 }
 
 const API_ROOT = import.meta.env.VITE_API_ROOT ?? "/api/v1";
-const DEV_ADMIN_EMAIL = "admin@platform.local";
-export const DEV_TENANT_SLUG = "acme-demo";
-export const DEV_TENANT_USER = "owner@acme.local";
+export const DEV_TENANT_SLUG = "";
+export const DEV_TENANT_USER = "";
 
 function activeTenantSlug(): string {
-  return getSessionTenantSlug(DEV_TENANT_SLUG);
+  const slug = getSessionTenantSlug("");
+  if (!slug) throw new Error("Select an active company workspace first");
+  return slug;
 }
 
-function activeUserEmail(fallback = DEV_TENANT_USER): string {
+function activeUserEmail(fallback = ""): string {
   return getSessionEmail(fallback) ?? fallback;
 }
 
 function activePlatformEmail(): string {
-  return getSessionEmail(DEV_ADMIN_EMAIL) ?? DEV_ADMIN_EMAIL;
+  return getSessionEmail("") ?? "";
+}
+
+function authHeaders(email?: string): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const token = getAccessToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const sessionEmail = email || getSessionEmail();
+  if (sessionEmail) headers["X-User-Email"] = sessionEmail;
+  return headers;
 }
 
 function problemMessage(detail: unknown, status: number): string {
@@ -58,6 +73,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...authHeaders(),
       ...init?.headers,
     },
   });
@@ -68,7 +84,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export type DevLoginResult = {
+export type LoginResult = {
   email: string;
   display_name: string;
   persona: AppPersona;
@@ -76,25 +92,42 @@ export type DevLoginResult = {
   tenant_slug: string | null;
   membership_role: string | null;
   memberships: Array<{ tenant_slug: string; tenant_name: string; role: string }>;
+  access_token: string;
+  token_type: string;
+  app_name: string;
 };
 
+/** @deprecated use LoginResult */
+export type DevLoginResult = LoginResult;
+
 export function fetchAuthStatus(): Promise<{
-  dev_auth_enabled: boolean;
+  app_name: string;
   mode: string;
   demo_credentials_available: boolean;
+  password_login: boolean;
+  super_admin_email: string;
+  dev_header_compat: boolean;
 }> {
   return request("/auth/status");
 }
 
+export function login(payload: {
+  email: string;
+  password: string;
+}): Promise<LoginResult> {
+  return request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** @deprecated use login() */
 export function devLogin(payload: {
   email: string;
   password: string;
   persona?: AppPersona;
-}): Promise<DevLoginResult> {
-  return request("/auth/dev-login", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+}): Promise<LoginResult> {
+  return login({ email: payload.email, password: payload.password });
 }
 
 export function submitApplication(payload: unknown): Promise<CompanyApplication> {
@@ -451,8 +484,14 @@ export const requestDocumentDisposal = (documentId: string, reason: string): Pro
 export const retryDocumentExtraction = (documentId: string): Promise<ExtractionJob> =>
   tenantRequest(`/documents/${documentId}/extractions/retry`, { method: "POST" });
 
-export function acceptInvitation(token: string): Promise<{ status: string }> {
-  return request(`/invitations/${encodeURIComponent(token)}/accept`, { method: "POST" });
+export function acceptInvitation(
+  token: string,
+  payload?: { password?: string; display_name?: string },
+): Promise<{ status: string }> {
+  return request(`/invitations/${encodeURIComponent(token)}/accept`, {
+    method: "POST",
+    body: JSON.stringify(payload ?? {}),
+  });
 }
 
 export interface TimesheetPolicy {

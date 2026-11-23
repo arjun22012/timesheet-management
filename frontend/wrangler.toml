@@ -1,0 +1,7 @@
+name = "gft-connect"
+compatibility_date = "2026-11-01"
+pages_build_output_dir = "dist"
+
+# Cloudflare Pages hosts the Vite SPA.
+# Point VITE_API_ROOT at your API origin during `npm run build`.
+# Example: VITE_API_ROOT=https://api.gftconnect.example/api/v1

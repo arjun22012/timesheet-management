@@ -9,7 +9,7 @@ from app.audit_api import router as audit_router
 from app.billing_api import router as billing_router
 from app.config import get_settings
 from app.dashboard_api import router as dashboard_router
-from app.dev_auth import router as auth_router
+from app.auth_api import router as auth_router
 from app.notifications_api import router as notifications_router
 from app.operations_api import router as operations_router
 from app.repository_api import internal_router as repository_internal_router
@@ -20,7 +20,7 @@ from app.workforce_api import router as workforce_router
 settings = get_settings()
 
 app = FastAPI(
-    title="Workforce Operations API",
+    title=f"{settings.app_name} API",
     version="0.1.0",
     docs_url="/api/docs" if settings.environment != "production" else None,
     redoc_url=None,
