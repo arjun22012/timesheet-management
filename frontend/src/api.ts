@@ -1081,6 +1081,16 @@ export function inviteStaff(
   });
 }
 
+export function resendStaffInvite(
+  email: string,
+  membershipId: string,
+): Promise<StaffInviteResult> {
+  return request(`/t/${activeTenantSlug()}/staff/${membershipId}/resend`, {
+    method: "POST",
+    headers: { "X-User-Email": email },
+  });
+}
+
 export function listMemberships(email: string): Promise<MembershipTenant[]> {
   return request("/auth/memberships", {
     headers: { "X-User-Email": email },

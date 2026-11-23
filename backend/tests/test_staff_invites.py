@@ -103,6 +103,46 @@ def test_company_admin_invites_hierarchy_roles_and_blocks_duplicates(
     assert "ops.lead@example.com" in emails
 
 
+def test_resend_pending_invite_only(client: TestClient, tmp_path: Path) -> None:
+    slug, token = _active_company(client, "Resend Co", "resend.admin@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    created = client.post(
+        f"/api/v1/t/{slug}/staff/invitations",
+        headers=headers,
+        json={
+            "email": "pending.ops@example.com",
+            "display_name": "Pending Ops",
+            "role": "OPERATIONS_MANAGER",
+        },
+    )
+    assert created.status_code == 201
+    membership_id = created.json()["membership_id"]
+    before = len(list((tmp_path / "mail").glob("*.eml")))
+    resent = client.post(
+        f"/api/v1/t/{slug}/staff/{membership_id}/resend",
+        headers=headers,
+    )
+    assert resent.status_code == 200
+    assert len(list((tmp_path / "mail").glob("*.eml"))) == before + 1
+
+    invite_token = (
+        sorted((tmp_path / "mail").glob("*.eml"))[-1]
+        .read_text(encoding="utf-8")
+        .split("/invitations/")[1]
+        .split()[0]
+        .strip()
+    )
+    client.post(
+        f"/api/v1/invitations/{invite_token}/accept",
+        json={"password": "PendingOps-Pass-2026!"},
+    )
+    blocked = client.post(
+        f"/api/v1/t/{slug}/staff/{membership_id}/resend",
+        headers=headers,
+    )
+    assert blocked.status_code == 409
+
+
 def test_non_admin_cannot_invite_staff(client: TestClient, tmp_path: Path) -> None:
     slug, admin_token = _active_company(client, "Gate Co", "gate.admin@example.com")
     admin_headers_auth = {"Authorization": f"Bearer {admin_token}"}

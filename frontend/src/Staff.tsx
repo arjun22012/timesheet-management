@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
-import { inviteStaff, listStaff } from "./api";
+import { inviteStaff, listStaff, resendStaffInvite } from "./api";
 import { useAuth } from "./auth";
 
 const ROLE_OPTIONS = [
@@ -47,6 +47,18 @@ export function Staff() {
         result.invitation_preview
           ? `Invite created for ${result.email}. Local mail preview: ${result.invitation_preview}`
           : `Invite email sent to ${result.email}.`,
+      );
+      queryClient.invalidateQueries({ queryKey: ["staff", email, session?.tenantSlug] });
+    },
+  });
+
+  const resend = useMutation({
+    mutationFn: (membershipId: string) => resendStaffInvite(email, membershipId),
+    onSuccess: (result) => {
+      setNotice(
+        result.invitation_preview
+          ? `Invite resent for ${result.email}. Local mail preview: ${result.invitation_preview}`
+          : `Invite email resent to ${result.email}.`,
       );
       queryClient.invalidateQueries({ queryKey: ["staff", email, session?.tenantSlug] });
     },
@@ -125,6 +137,7 @@ export function Staff() {
                 <th scope="col">Email</th>
                 <th scope="col">Role</th>
                 <th scope="col">Status</th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -134,6 +147,24 @@ export function Staff() {
                   <td>{member.email}</td>
                   <td>{formatRole(member.role)}</td>
                   <td>{member.status.toLowerCase()}</td>
+                  <td>
+                    {member.status === "INVITED" ? (
+                      <div className="row-actions">
+                        <button
+                          type="button"
+                          disabled={resend.isPending}
+                          onClick={() => {
+                            setNotice(null);
+                            resend.mutate(member.membership_id);
+                          }}
+                        >
+                          Resend invite
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="muted">—</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

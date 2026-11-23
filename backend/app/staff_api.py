@@ -235,3 +235,99 @@ def invite_staff(
         status=membership.status.value,
         invitation_preview=preview,
     )
+
+
+@router.post("/{membership_id}/resend", response_model=StaffInviteResult)
+def resend_staff_invite(
+    tenant_slug: str,
+    membership_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> StaffInviteResult:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_staff_manager(context.membership.role)
+    set_tenant_context(db, str(context.tenant.id))
+
+    membership = db.scalar(
+        select(Membership).where(
+            Membership.id == membership_id,
+            Membership.tenant_id == context.tenant.id,
+        )
+    )
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Membership not found")
+    if membership.status != MembershipStatus.INVITED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only pending invitations can be resent",
+        )
+    user = db.get(User, membership.user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    raw_token = secrets.token_urlsafe(32)
+    invitation = Invitation(
+        tenant_id=context.tenant.id,
+        email=user.email,
+        token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+        expires_at=datetime.now(UTC) + timedelta(hours=settings.invitation_ttl_hours),
+    )
+    db.add(invitation)
+    db.flush()
+    db.add(
+        OutboxEvent(
+            tenant_id=context.tenant.id,
+            event_type="staff.invitation.resend",
+            payload={
+                "email": user.email,
+                "tenant_slug": context.tenant.slug,
+                "role": membership.role,
+                "token": raw_token,
+            },
+            deduplication_key=f"staff-invite-resend:{invitation.id}",
+        )
+    )
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="staff.invite.resend",
+            resource_type="membership",
+            resource_id=str(membership.id),
+            reason=membership.role,
+        )
+    )
+    db.commit()
+
+    invite_url = f"{settings.frontend_url.rstrip('/')}/invitations/{raw_token}"
+    preview = Mailer(settings).send(
+        Mail(
+            recipient=user.email,
+            subject=f"Reminder: join {context.tenant.display_name} on {settings.app_name}",
+            text=(
+                f"This is a reminder invitation as {membership.role.replace('_', ' ').title()} "
+                f"for {context.tenant.display_name}.\n\n"
+                f"Set your password using this one-time link "
+                f"(expires in {settings.invitation_ttl_hours} hours):\n\n"
+                f"{invite_url}\n"
+            ),
+        )
+    )
+    set_tenant_context(db, str(context.tenant.id))
+    event = db.scalar(
+        select(OutboxEvent).where(
+            OutboxEvent.deduplication_key == f"staff-invite-resend:{invitation.id}"
+        )
+    )
+    if event:
+        event.processed_at = datetime.now(UTC)
+        db.commit()
+
+    return StaffInviteResult(
+        membership_id=membership.id,
+        email=user.email,
+        role=membership.role,
+        status=membership.status.value,
+        invitation_preview=preview,
+    )

@@ -23,6 +23,7 @@ from app.models import (
     User,
 )
 from app.passwords import hash_password, verify_password
+from app.rate_limit import forgot_password_limiter, login_limiter
 from app.security import Actor, get_actor, persona_from_actor
 from app.session_tokens import issue_session_token
 
@@ -165,6 +166,8 @@ def auth_status(
         "mode": settings.environment,
         "demo_credentials_available": False,
         "password_login": True,
+        "forgot_password": True,
+        "staff_invites": True,
         "super_admin_email": settings.super_admin_email,
         "dev_header_compat": settings.dev_auth_enabled,
     }
@@ -177,6 +180,7 @@ def login(
     db: Session = Depends(get_db),
 ) -> LoginResult:
     ensure_super_admin(db, settings)
+    login_limiter.check(f"login:{payload.email}")
     user = db.scalar(select(User).where(User.email == payload.email))
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(
@@ -227,6 +231,7 @@ def forgot_password(
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     """Always returns the same message so callers cannot probe for account existence."""
+    forgot_password_limiter.check(f"forgot:{payload.email}")
     message = (
         "If an account exists for that email, a password reset link has been sent. "
         "The link expires soon."
