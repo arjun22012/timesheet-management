@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_username: str | None = None
     smtp_password: str | None = None
+    # Visible From: address (defaults to smtp_username).
+    smtp_from: str | None = None
+    # true = STARTTLS (port 587), false = SMTP_SSL (port 465).
+    smtp_starttls: bool = True
     invitation_ttl_hours: int = 48
     app_name: str = "GFT Connect"
 
@@ -94,8 +98,11 @@ class Settings(BaseSettings):
                 or len(self.extraction_callback_secret) < 32
             ):
                 raise ValueError("a random 32+ character extraction callback secret is required")
-        if self.mail_backend == "smtp" and not self.smtp_host:
-            raise ValueError("SMTP host is required for the smtp mail backend")
+        if self.mail_backend == "smtp":
+            if not self.smtp_host:
+                raise ValueError("SMTP host is required for the smtp mail backend")
+            if not (self.smtp_from or self.smtp_username):
+                raise ValueError("Set WORKFORCE_SMTP_FROM or WORKFORCE_SMTP_USERNAME for outbound mail")
         return self
 
     @property
