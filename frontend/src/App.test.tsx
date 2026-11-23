@@ -70,6 +70,7 @@ describe("password login", () => {
     renderApp("/login");
     expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
     expect(screen.queryByLabelText("Local demo credentials")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Forgot password/i })).toBeVisible();
     await waitFor(() => {
       expect(screen.getByText(/admin@gftconnect.com/i)).toBeVisible();
     });

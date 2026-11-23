@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import secrets
+from datetime import UTC, datetime, timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
@@ -9,7 +13,15 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.database import get_db
-from app.models import Membership, MembershipStatus, Tenant, TenantStatus, User
+from app.mail import Mail, Mailer
+from app.models import (
+    Membership,
+    MembershipStatus,
+    PasswordResetToken,
+    Tenant,
+    TenantStatus,
+    User,
+)
 from app.passwords import hash_password, verify_password
 from app.security import Actor, get_actor, persona_from_actor
 from app.session_tokens import issue_session_token
@@ -52,6 +64,27 @@ class LoginResult(BaseModel):
 class SetPasswordRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     display_name: str | None = Field(default=None, max_length=160)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        normalized = str(value).strip().lower()
+        if "@" not in normalized:
+            raise ValueError("Enter a valid email")
+        return normalized
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    password: str = Field(min_length=8, max_length=128)
+
+
+def _hash_reset_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 
 def _memberships_for(user: User, db: Session) -> list[MembershipSummary]:
@@ -185,3 +218,94 @@ def set_password(
     db.commit()
     db.refresh(actor.user)
     return _login_result(actor.user, settings, db)
+
+
+@router.post("/forgot-password")
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Always returns the same message so callers cannot probe for account existence."""
+    message = (
+        "If an account exists for that email, a password reset link has been sent. "
+        "The link expires soon."
+    )
+    user = db.scalar(select(User).where(User.email == payload.email))
+    if user is None or not user.password_hash:
+        return {"status": "ok", "message": message}
+
+    now = datetime.now(UTC)
+    pending = list(
+        db.scalars(
+            select(PasswordResetToken).where(
+                PasswordResetToken.user_id == user.id,
+                PasswordResetToken.used_at.is_(None),
+            )
+        ).all()
+    )
+    for row in pending:
+        row.used_at = now
+
+    raw_token = secrets.token_urlsafe(32)
+    db.add(
+        PasswordResetToken(
+            user_id=user.id,
+            email=user.email,
+            token_hash=_hash_reset_token(raw_token),
+            expires_at=now + timedelta(hours=settings.password_reset_ttl_hours),
+        )
+    )
+    db.commit()
+
+    reset_url = f"{settings.frontend_url.rstrip('/')}/reset-password/{raw_token}"
+    Mailer(settings).send(
+        Mail(
+            recipient=user.email,
+            subject=f"Reset your {settings.app_name} password",
+            text=(
+                f"We received a request to reset your {settings.app_name} password.\n\n"
+                f"Open this one-time link within {settings.password_reset_ttl_hours} hours:\n\n"
+                f"{reset_url}\n\n"
+                "If you did not request this, you can ignore this email."
+            ),
+        )
+    )
+    return {"status": "ok", "message": message}
+
+
+@router.post("/reset-password", response_model=LoginResult)
+def reset_password(
+    payload: ResetPasswordRequest,
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_db),
+) -> LoginResult:
+    token_hash = _hash_reset_token(payload.token.strip())
+    reset = db.scalar(select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash))
+    now = datetime.now(UTC)
+    if (
+        reset is None
+        or reset.used_at is not None
+        or reset.expires_at.replace(tzinfo=UTC) < now
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Reset link is invalid or expired",
+        )
+    user = db.get(User, reset.user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
+
+    user.password_hash = hash_password(payload.password)
+    reset.used_at = now
+    for other in db.scalars(
+        select(PasswordResetToken).where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+            PasswordResetToken.id != reset.id,
+        )
+    ).all():
+        other.used_at = now
+    db.commit()
+    db.refresh(user)
+    return _login_result(user, settings, db)

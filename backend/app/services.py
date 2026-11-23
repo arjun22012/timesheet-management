@@ -88,9 +88,46 @@ def reserve_slug(db: Session, name: str) -> str:
 
 
 def create_application(db: Session, data: CompanyApplicationCreate) -> CompanyApplication:
+    admin_email = str(data.admin_email).lower()
+    open_statuses = (ApplicationStatus.SUBMITTED, ApplicationStatus.APPROVED)
+    existing_email = db.scalar(
+        select(CompanyApplication).where(
+            CompanyApplication.admin_email == admin_email,
+            CompanyApplication.status.in_(open_statuses),
+        )
+    )
+    if existing_email is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An open application already exists for this admin email",
+        )
+    registration = data.registration_number.strip().upper()
+    jurisdiction = data.jurisdiction.strip().upper()
+    existing_registration = db.scalar(
+        select(CompanyApplication).where(
+            CompanyApplication.jurisdiction == jurisdiction,
+            CompanyApplication.status.in_(open_statuses),
+        )
+    )
+    # Compare normalized registration numbers in Python for SQLite/Postgres parity.
+    if existing_registration is not None:
+        clash = db.scalars(
+            select(CompanyApplication).where(
+                CompanyApplication.jurisdiction == jurisdiction,
+                CompanyApplication.status.in_(open_statuses),
+            )
+        ).all()
+        if any(row.registration_number.strip().upper() == registration for row in clash):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An open application already exists for this company registration",
+            )
+
     application = CompanyApplication(
-        **data.model_dump(exclude={"accept_terms", "admin_email"}),
-        admin_email=str(data.admin_email).lower(),
+        **data.model_dump(exclude={"accept_terms", "admin_email", "registration_number", "jurisdiction"}),
+        admin_email=admin_email,
+        registration_number=data.registration_number.strip(),
+        jurisdiction=jurisdiction,
         terms_accepted_at=datetime.now(UTC),
     )
     db.add(application)
@@ -316,10 +353,9 @@ def accept_invitation(
         )
     )
     assert membership is not None
-    if password:
-        if len(password) < 8:
-            raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
-        user.password_hash = hash_password(password)
+    if not password or len(password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+    user.password_hash = hash_password(password)
     if display_name:
         user.display_name = display_name.strip()
     invitation.accepted_at = now

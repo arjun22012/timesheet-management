@@ -8,9 +8,9 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, Navigate, NavLink, useLocation, useNavigate } from "react-router";
+import { Link, Navigate, NavLink, useLocation, useNavigate, useParams } from "react-router";
 
-import { fetchAuthStatus, listMemberships, login } from "./api";
+import { fetchAuthStatus, forgotPassword, listMemberships, login, resetPassword } from "./api";
 import {
   clearAuthSession,
   getAuthSession,
@@ -159,6 +159,9 @@ function LoginForm() {
           {pending ? "Signing in…" : "Sign in"}
         </button>
         <p className="login-switch">
+          <Link to="/forgot-password">Forgot password?</Link>
+        </p>
+        <p className="login-switch">
           New company? <Link to="/">Submit an application</Link>
         </p>
       </form>
@@ -178,6 +181,153 @@ export function LoginHub() {
     return <Navigate to={PERSONA_HOME[session.persona]} replace />;
   }
   return <LoginForm />;
+}
+
+export function ForgotPasswordPage() {
+  const { session } = useAuth();
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  if (session) {
+    return <Navigate to={PERSONA_HOME[session.persona]} replace />;
+  }
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    setPending(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await forgotPassword(email);
+      setMessage(result.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start password reset");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section className="login-layout">
+      <div className="page-heading">
+        <p className="eyebrow">GFT Connect</p>
+        <h1>Forgot password</h1>
+        <p>Enter your work email and we will send a one-time reset link if an account exists.</p>
+      </div>
+      <form className="card form-grid login-form" onSubmit={onSubmit} noValidate>
+        <label className="field">
+          <span className="field-label">Work email</span>
+          <input
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            type="email"
+            autoComplete="username"
+            required
+            aria-label="Work email"
+          />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        {message && <p className="success-note" role="status">{message}</p>}
+        <button type="submit" disabled={pending || !email.includes("@")}>
+          {pending ? "Sending…" : "Send reset link"}
+        </button>
+        <p className="login-switch">
+          <Link to="/login">Back to sign in</Link>
+        </p>
+      </form>
+    </section>
+  );
+}
+
+export function ResetPasswordPage() {
+  const { token } = useParams();
+  const navigate = useNavigate();
+  const { session } = useAuth();
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  if (session) {
+    return <Navigate to={PERSONA_HOME[session.persona]} replace />;
+  }
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!token) {
+      setError("Reset link is missing");
+      return;
+    }
+    if (password !== confirm) {
+      setError("Passwords do not match");
+      return;
+    }
+    setPending(true);
+    setError(null);
+    try {
+      const result = await resetPassword({ token, password });
+      const nextSession: AuthSession = {
+        email: result.email,
+        displayName: result.display_name,
+        persona: personaFromMembership(result.is_platform_admin, result.membership_role),
+        tenantSlug: result.tenant_slug,
+        membershipRole: result.membership_role,
+        isPlatformAdmin: result.is_platform_admin,
+        accessToken: result.access_token,
+      };
+      setAuthSession(nextSession);
+      navigate(PERSONA_HOME[nextSession.persona], { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not reset password");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section className="login-layout">
+      <div className="page-heading">
+        <p className="eyebrow">GFT Connect</p>
+        <h1>Choose a new password</h1>
+        <p>This link works once. After saving, you will be signed in automatically.</p>
+      </div>
+      <form className="card form-grid login-form" onSubmit={onSubmit} noValidate>
+        <label className="field">
+          <span className="field-label">New password</span>
+          <input
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            type="password"
+            autoComplete="new-password"
+            required
+            minLength={8}
+            aria-label="New password"
+          />
+        </label>
+        <label className="field">
+          <span className="field-label">Confirm password</span>
+          <input
+            value={confirm}
+            onChange={(event) => setConfirm(event.target.value)}
+            type="password"
+            autoComplete="new-password"
+            required
+            minLength={8}
+            aria-label="Confirm password"
+          />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button type="submit" disabled={pending || password.length < 8}>
+          {pending ? "Saving…" : "Save password"}
+        </button>
+        <p className="login-switch">
+          <Link to="/login">Back to sign in</Link>
+        </p>
+      </form>
+    </section>
+  );
 }
 
 export function PlatformLogin() {

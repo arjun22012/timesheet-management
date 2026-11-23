@@ -17,9 +17,11 @@ import {
   AccountsLogin,
   CompanyLogin,
   EmployeeLogin,
+  ForgotPasswordPage,
   LoginHub,
   PlatformLogin,
   RequireAuth,
+  ResetPasswordPage,
   ReviewerLogin,
   SessionBadge,
   navItemsForSession,
@@ -441,6 +443,8 @@ function App() {
         <Routes>
           <Route path="/" element={<CompanyOnboarding />} />
           <Route path="/login" element={<LoginHub />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
           <Route path="/login/platform" element={<PlatformLogin />} />
           <Route path="/login/company" element={<CompanyLogin />} />
           <Route path="/login/employee" element={<EmployeeLogin />} />

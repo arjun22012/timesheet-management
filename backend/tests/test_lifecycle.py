@@ -4,10 +4,12 @@ from fastapi.testclient import TestClient
 
 
 def application_payload(name: str, email: str) -> dict[str, object]:
+    # Unique registration per application so duplicate-hardening tests stay precise.
+    unique = "".join(ch for ch in email.upper() if ch.isalnum())[-10:].rjust(10, "0")
     return {
         "legal_name": name,
         "trading_name": name,
-        "registration_number": "12345678",
+        "registration_number": unique,
         "jurisdiction": "GB",
         "admin_name": f"{name} Owner",
         "admin_email": email,
@@ -57,7 +59,10 @@ def test_company_application_activation_and_tenant_isolation(
     assert preview_path.is_file()
     token = preview_path.read_text(encoding="utf-8").split("/invitations/", 1)[1].strip()
 
-    accepted = client.post(f"/api/v1/invitations/{token}/accept")
+    accepted = client.post(
+        f"/api/v1/invitations/{token}/accept",
+        json={"password": "AcmeOwner-Pass-2026!"},
+    )
     assert accepted.status_code == 200
     assert accepted.json()["status"] == "ACTIVE"
 

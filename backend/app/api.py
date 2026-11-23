@@ -173,22 +173,21 @@ def activate(
 
 
 class InvitationAcceptRequest(BaseModel):
-    password: str | None = Field(default=None, min_length=8, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
     display_name: str | None = Field(default=None, max_length=160)
 
 
 @router.post("/invitations/{token}/accept", tags=["company lifecycle"])
 def accept(
     token: str,
-    payload: InvitationAcceptRequest | None = None,
+    payload: InvitationAcceptRequest,
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
-    body = payload or InvitationAcceptRequest()
     membership = accept_invitation(
         db,
         token,
-        password=body.password,
-        display_name=body.display_name,
+        password=payload.password,
+        display_name=payload.display_name,
     )
     return {"status": membership.status.value}
 

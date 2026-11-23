@@ -121,6 +121,23 @@ export function login(payload: {
   });
 }
 
+export function forgotPassword(email: string): Promise<{ status: string; message: string }> {
+  return request("/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function resetPassword(payload: {
+  token: string;
+  password: string;
+}): Promise<LoginResult> {
+  return request("/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 /** @deprecated use login() */
 export function devLogin(payload: {
   email: string;

@@ -131,7 +131,7 @@ def accept_worker_invitation(client: TestClient, preview_path: str) -> None:
     preview = Path(preview_path).read_text(encoding="utf-8")
     match = re.search(r"/invitations/([A-Za-z0-9_-]+)", preview)
     assert match
-    accepted = client.post(f"/api/v1/invitations/{match.group(1)}/accept")
+    accepted = client.post(f"/api/v1/invitations/{match.group(1)}/accept", json={"password": "WorkerPortal-Pass-2026!"})
     assert accepted.status_code == 200
 
 
@@ -339,3 +339,4 @@ def test_period_cadences_cross_tenant_scope_and_migration_guards(
     assert "entries may change only on draft versions" in migration
     assert "DEFERRABLE INITIALLY DEFERRED" in migration
     assert "timesheet_version_documents" in migration
+

@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     # true = STARTTLS (port 587), false = SMTP_SSL (port 465).
     smtp_starttls: bool = True
     invitation_ttl_hours: int = 48
+    password_reset_ttl_hours: int = 2
     app_name: str = "GFT Connect"
 
     @model_validator(mode="after")
