@@ -1,0 +1,237 @@
+"""Company-admin staff credential invitations by hierarchy role."""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, EmailStr, Field, field_validator
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import Settings, get_settings
+from app.database import get_db, set_tenant_context
+from app.mail import Mail, Mailer
+from app.models import (
+    AuditEvent,
+    Invitation,
+    Membership,
+    MembershipStatus,
+    OutboxEvent,
+    User,
+)
+from app.security import Actor, get_actor, resolve_tenant
+
+router = APIRouter(prefix="/api/v1/t/{tenant_slug}/staff", tags=["staff credentials"])
+
+STAFF_MANAGER_ROLES = {"COMPANY_ADMIN"}
+INVITABLE_ROLES = {
+    "COMPANY_ADMIN",
+    "OPERATIONS_MANAGER",
+    "FINANCE_MANAGER",
+    "TIMESHEET_APPROVER",
+    "CLIENT_REVIEWER",
+    "COMPLIANCE_MANAGER",
+    "WORKER",
+}
+
+
+class StaffInviteRequest(BaseModel):
+    email: EmailStr
+    display_name: str = Field(min_length=2, max_length=160)
+    role: str = Field(min_length=2, max_length=40)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: object) -> str:
+        return str(value).strip().lower()
+
+    @field_validator("display_name", mode="before")
+    @classmethod
+    def normalize_name(cls, value: object) -> str:
+        return " ".join(str(value).split())
+
+    @field_validator("role", mode="after")
+    @classmethod
+    def normalize_role(cls, value: str) -> str:
+        role = value.strip().upper()
+        if role not in INVITABLE_ROLES:
+            raise ValueError(
+                "role must be one of: "
+                + ", ".join(sorted(INVITABLE_ROLES))
+            )
+        return role
+
+
+class StaffMemberRead(BaseModel):
+    membership_id: uuid.UUID
+    email: str
+    display_name: str
+    role: str
+    status: str
+    invited_at: datetime
+    accepted_at: datetime | None
+
+
+class StaffInviteResult(BaseModel):
+    membership_id: uuid.UUID
+    email: str
+    role: str
+    status: str
+    invitation_preview: str | None = None
+
+
+def _require_staff_manager(role: str) -> None:
+    if role not in STAFF_MANAGER_ROLES:
+        raise HTTPException(status_code=403, detail="Company admin access required")
+
+
+@router.get("", response_model=list[StaffMemberRead])
+def list_staff(
+    tenant_slug: str,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[StaffMemberRead]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_staff_manager(context.membership.role)
+    set_tenant_context(db, str(context.tenant.id))
+    rows = db.execute(
+        select(Membership, User)
+        .join(User, User.id == Membership.user_id)
+        .where(Membership.tenant_id == context.tenant.id)
+        .order_by(Membership.invited_at.desc())
+    ).all()
+    return [
+        StaffMemberRead(
+            membership_id=membership.id,
+            email=user.email,
+            display_name=user.display_name,
+            role=membership.role,
+            status=membership.status.value,
+            invited_at=membership.invited_at,
+            accepted_at=membership.accepted_at,
+        )
+        for membership, user in rows
+    ]
+
+
+@router.post("/invitations", response_model=StaffInviteResult, status_code=status.HTTP_201_CREATED)
+def invite_staff(
+    tenant_slug: str,
+    payload: StaffInviteRequest,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> StaffInviteResult:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_staff_manager(context.membership.role)
+    set_tenant_context(db, str(context.tenant.id))
+
+    if payload.email == actor.user.email.lower() and payload.role != context.membership.role:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You cannot change your own role through invitations",
+        )
+
+    user = db.scalar(select(User).where(User.email == payload.email))
+    if user is None:
+        user = User(email=payload.email, display_name=payload.display_name)
+        db.add(user)
+        db.flush()
+    else:
+        user.display_name = payload.display_name
+
+    membership = db.scalar(
+        select(Membership).where(
+            Membership.tenant_id == context.tenant.id,
+            Membership.user_id == user.id,
+        )
+    )
+    if membership is not None:
+        if membership.status == MembershipStatus.ACTIVE:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This email already has an active membership in the company",
+            )
+        if membership.role != payload.role:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Pending invite already exists with role {membership.role}",
+            )
+    else:
+        membership = Membership(
+            tenant_id=context.tenant.id,
+            user_id=user.id,
+            role=payload.role,
+            status=MembershipStatus.INVITED,
+        )
+        db.add(membership)
+        db.flush()
+
+    raw_token = secrets.token_urlsafe(32)
+    invitation = Invitation(
+        tenant_id=context.tenant.id,
+        email=user.email,
+        token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+        expires_at=datetime.now(UTC) + timedelta(hours=settings.invitation_ttl_hours),
+    )
+    db.add(invitation)
+    db.flush()
+    db.add(
+        OutboxEvent(
+            tenant_id=context.tenant.id,
+            event_type="staff.invitation",
+            payload={
+                "email": user.email,
+                "tenant_slug": context.tenant.slug,
+                "role": payload.role,
+                "token": raw_token,
+            },
+            deduplication_key=f"staff-invite:{invitation.id}",
+        )
+    )
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="staff.invite",
+            resource_type="membership",
+            resource_id=str(membership.id),
+            reason=payload.role,
+        )
+    )
+    db.commit()
+
+    invite_url = f"{settings.frontend_url.rstrip('/')}/invitations/{raw_token}"
+    preview = Mailer(settings).send(
+        Mail(
+            recipient=user.email,
+            subject=f"Join {context.tenant.display_name} on {settings.app_name}",
+            text=(
+                f"You were invited as {payload.role.replace('_', ' ').title()} "
+                f"for {context.tenant.display_name}.\n\n"
+                f"Set your password using this one-time link "
+                f"(expires in {settings.invitation_ttl_hours} hours):\n\n"
+                f"{invite_url}\n"
+            ),
+        )
+    )
+    set_tenant_context(db, str(context.tenant.id))
+    event = db.scalar(
+        select(OutboxEvent).where(OutboxEvent.deduplication_key == f"staff-invite:{invitation.id}")
+    )
+    if event:
+        event.processed_at = datetime.now(UTC)
+        db.commit()
+
+    db.refresh(membership)
+    return StaffInviteResult(
+        membership_id=membership.id,
+        email=user.email,
+        role=membership.role,
+        status=membership.status.value,
+        invitation_preview=preview,
+    )

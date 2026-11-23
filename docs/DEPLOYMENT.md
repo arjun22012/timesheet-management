@@ -97,9 +97,10 @@ Configure the Pages project custom domain and ensure the API allows CORS from `W
 1. Sign in as the super admin (`WORKFORCE_SUPER_ADMIN_EMAIL`).  
 2. Open `/platform` and review company applications.  
 3. Approve → Activate (sends invitation mail).  
-4. Invitee opens the link, sets a password, then signs in at `/login`.
+4. Invitee opens the link, sets a password, then signs in at `/login`.  
+5. Company admin opens **Staff** and invites hierarchy roles (operations, finance, approvers, workers). Each invitee sets their own password from email.
 
-There is no demo login catalog.
+There is no demo login catalog. Forgot password is available at `/forgot-password`.
 
 ## 5. Production checklist
 

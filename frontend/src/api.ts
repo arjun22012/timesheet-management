@@ -1046,6 +1046,41 @@ export type InvoiceAgingReport = {
   total_outstanding_minor: number;
 };
 
+export type StaffMember = {
+  membership_id: string;
+  email: string;
+  display_name: string;
+  role: string;
+  status: string;
+  invited_at: string;
+  accepted_at: string | null;
+};
+
+export type StaffInviteResult = {
+  membership_id: string;
+  email: string;
+  role: string;
+  status: string;
+  invitation_preview: string | null;
+};
+
+export function listStaff(email: string): Promise<StaffMember[]> {
+  return request(`/t/${activeTenantSlug()}/staff`, {
+    headers: { "X-User-Email": email },
+  });
+}
+
+export function inviteStaff(
+  email: string,
+  payload: { email: string; display_name: string; role: string },
+): Promise<StaffInviteResult> {
+  return request(`/t/${activeTenantSlug()}/staff/invitations`, {
+    method: "POST",
+    headers: { "X-User-Email": email },
+    body: JSON.stringify(payload),
+  });
+}
+
 export function listMemberships(email: string): Promise<MembershipTenant[]> {
   return request("/auth/memberships", {
     headers: { "X-User-Email": email },

@@ -68,6 +68,11 @@ export function Home() {
             {(session?.persona === "company_admin") && (
               <>
                 <article className="metric-tile">
+                  <p className="metric-label">Staff credentials</p>
+                  <p className="metric-value">Invite</p>
+                  <Link to="/staff">Manage hierarchy logins</Link>
+                </article>
+                <article className="metric-tile">
                   <p className="metric-label">Docs expiring ≤30d</p>
                   <p className="metric-value">{data.documents_expiring_30}</p>
                   <Link to="/documents">Document vault</Link>

@@ -104,6 +104,8 @@ export function personaFromMembership(
       return "timesheet_reviewer";
     case "FINANCE_MANAGER":
       return "accounts";
+    case "OPERATIONS_MANAGER":
+    case "COMPLIANCE_MANAGER":
     case "COMPANY_ADMIN":
       return "company_admin";
     default:

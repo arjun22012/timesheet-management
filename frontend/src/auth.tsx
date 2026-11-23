@@ -433,6 +433,7 @@ export function navItemsForSession(session: AuthSession | null): Array<{ to: str
     case "company_admin":
       return [
         { to: "/home", label: "Home" },
+        { to: "/staff", label: "Staff" },
         { to: "/operations", label: "Operations" },
         { to: "/workforce", label: "Workforce" },
         { to: "/documents", label: "Documents" },

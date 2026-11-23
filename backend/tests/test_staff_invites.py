@@ -1,0 +1,139 @@
+"""Company-admin hierarchy credential invitation coverage."""
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from tests.test_lifecycle import admin_headers, application_payload
+
+
+def _active_company(client: TestClient, name: str, email: str) -> tuple[str, str]:
+    application = client.post(
+        "/api/v1/company-applications",
+        json=application_payload(name, email),
+    ).json()
+    tenant = client.post(
+        f"/api/v1/platform/company-applications/{application['id']}/approve",
+        json={"reason": "Verified"},
+        headers=admin_headers(f"approve-{email}"),
+    ).json()
+    activated = client.post(
+        f"/api/v1/platform/tenants/{tenant['id']}/activate",
+        headers=admin_headers(f"activate-{email}"),
+    ).json()
+    token = (
+        Path(activated["invitation_preview"])
+        .read_text(encoding="utf-8")
+        .split("/invitations/", 1)[1]
+        .strip()
+    )
+    accepted = client.post(
+        f"/api/v1/invitations/{token}/accept",
+        json={"password": "CompanyAdmin-Pass-2026!"},
+    )
+    assert accepted.status_code == 200
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "CompanyAdmin-Pass-2026!"},
+    )
+    assert login.status_code == 200
+    return tenant["slug"], login.json()["access_token"]
+
+
+def test_company_admin_invites_hierarchy_roles_and_blocks_duplicates(
+    client: TestClient, tmp_path: Path
+) -> None:
+    slug, token = _active_company(client, "Staff Co", "staff.admin@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    created = client.post(
+        f"/api/v1/t/{slug}/staff/invitations",
+        headers=headers,
+        json={
+            "email": "ops.lead@example.com",
+            "display_name": "Ops Lead",
+            "role": "OPERATIONS_MANAGER",
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["role"] == "OPERATIONS_MANAGER"
+    assert created.json()["status"] == "INVITED"
+
+    mail = sorted((tmp_path / "mail").glob("*.eml"))[-1].read_text(encoding="utf-8")
+    invite_token = mail.split("/invitations/")[1].split()[0].strip()
+    accepted = client.post(
+        f"/api/v1/invitations/{invite_token}/accept",
+        json={"password": "OpsLead-Pass-2026!!"},
+    )
+    assert accepted.status_code == 200
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "ops.lead@example.com", "password": "OpsLead-Pass-2026!!"},
+    )
+    assert login.status_code == 200
+    assert login.json()["membership_role"] == "OPERATIONS_MANAGER"
+
+    duplicate = client.post(
+        f"/api/v1/t/{slug}/staff/invitations",
+        headers=headers,
+        json={
+            "email": "ops.lead@example.com",
+            "display_name": "Ops Lead",
+            "role": "OPERATIONS_MANAGER",
+        },
+    )
+    assert duplicate.status_code == 409
+
+    bad_role = client.post(
+        f"/api/v1/t/{slug}/staff/invitations",
+        headers=headers,
+        json={
+            "email": "mystery@example.com",
+            "display_name": "Mystery",
+            "role": "SUPERUSER",
+        },
+    )
+    assert bad_role.status_code == 422
+
+    listed = client.get(f"/api/v1/t/{slug}/staff", headers=headers)
+    assert listed.status_code == 200
+    emails = {row["email"] for row in listed.json()}
+    assert "staff.admin@example.com" in emails
+    assert "ops.lead@example.com" in emails
+
+
+def test_non_admin_cannot_invite_staff(client: TestClient, tmp_path: Path) -> None:
+    slug, admin_token = _active_company(client, "Gate Co", "gate.admin@example.com")
+    admin_headers_auth = {"Authorization": f"Bearer {admin_token}"}
+    invite = client.post(
+        f"/api/v1/t/{slug}/staff/invitations",
+        headers=admin_headers_auth,
+        json={
+            "email": "worker.only@example.com",
+            "display_name": "Worker Only",
+            "role": "WORKER",
+        },
+    )
+    assert invite.status_code == 201
+    mail = sorted((tmp_path / "mail").glob("*.eml"))[-1].read_text(encoding="utf-8")
+    invite_token = mail.split("/invitations/")[1].split()[0].strip()
+    client.post(
+        f"/api/v1/invitations/{invite_token}/accept",
+        json={"password": "WorkerOnly-Pass-2026!"},
+    )
+    worker_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "worker.only@example.com", "password": "WorkerOnly-Pass-2026!"},
+    )
+    assert worker_login.status_code == 200
+    denied = client.post(
+        f"/api/v1/t/{slug}/staff/invitations",
+        headers={"Authorization": f"Bearer {worker_login.json()['access_token']}"},
+        json={
+            "email": "another@example.com",
+            "display_name": "Another",
+            "role": "FINANCE_MANAGER",
+        },
+    )
+    assert denied.status_code == 403

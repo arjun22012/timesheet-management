@@ -39,6 +39,7 @@ import { Operations } from "./Operations";
 import { Documents } from "./Documents";
 import { Accounts } from "./Accounts";
 import { Workforce } from "./Workforce";
+import { Staff } from "./Staff";
 import { Timesheets } from "./Timesheets";
 import { Notifications } from "./Notifications";
 import { Audit } from "./Audit";
@@ -465,6 +466,14 @@ function App() {
             element={
               <RequireAuth personas={["platform_admin"]}>
                 <PlatformAdmin />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/staff"
+            element={
+              <RequireAuth personas={["company_admin"]}>
+                <Staff />
               </RequireAuth>
             }
           />
