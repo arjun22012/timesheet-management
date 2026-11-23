@@ -17,6 +17,9 @@ vi.mock("./api", async () => {
     decideApplication: vi.fn(),
     devLogin: vi.fn(),
     fetchAuthStatus: vi.fn(),
+    listMemberships: vi.fn().mockResolvedValue([]),
+    fetchWorkspaceDashboard: vi.fn(),
+    fetchInvoiceAging: vi.fn(),
   };
 });
 
@@ -90,7 +93,7 @@ describe("role-based login", () => {
     vi.mocked(api.listApplications).mockResolvedValue([]);
 
     renderApp("/login/platform");
-    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    fireEvent.click(screen.getByRole("button", { name: /Use demo platform admin/i }));
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Company review queue" })).toBeVisible();

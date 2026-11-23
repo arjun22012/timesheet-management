@@ -7,9 +7,10 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, NavLink, useLocation, useNavigate } from "react-router";
 
-import { devLogin } from "./api";
+import { devLogin, listMemberships } from "./api";
 import {
   clearAuthSession,
   DEMO_ACCOUNTS,
@@ -26,8 +27,8 @@ import {
 
 type AuthContextValue = {
   session: AuthSession | null;
-  loginWithDemo: (account: DemoAccount) => Promise<void>;
-  loginWithPassword: (email: string, password: string, persona?: AppPersona) => Promise<void>;
+  loginWithDemo: (account: DemoAccount) => Promise<AuthSession>;
+  loginWithPassword: (email: string, password: string, persona?: AppPersona) => Promise<AuthSession>;
   logout: () => void;
 };
 
@@ -47,26 +48,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           password: account.password,
           persona: account.persona,
         });
-        setAuthSession({
+        const nextSession: AuthSession = {
           email: result.email,
           displayName: result.display_name,
           persona: result.persona,
           tenantSlug: result.tenant_slug ?? account.tenantSlug,
           membershipRole: result.membership_role ?? account.membershipRole,
           isPlatformAdmin: result.is_platform_admin,
-        });
+        };
+        setAuthSession(nextSession);
+        return nextSession;
       },
       async loginWithPassword(email, password, persona) {
         const local = findDemoAccount(email, password, persona);
         const result = await devLogin({ email, password, persona });
-        setAuthSession({
+        const nextSession: AuthSession = {
           email: result.email,
           displayName: result.display_name,
           persona: result.persona,
           tenantSlug: result.tenant_slug ?? local?.tenantSlug ?? null,
           membershipRole: result.membership_role ?? local?.membershipRole ?? null,
           isPlatformAdmin: result.is_platform_admin,
-        });
+        };
+        setAuthSession(nextSession);
+        return nextSession;
       },
       logout() {
         clearAuthSession();
@@ -155,9 +160,8 @@ function LoginForm({
     setPending(true);
     setError(null);
     try {
-      await loginWithPassword(email, password, persona);
-      const active = getAuthSession();
-      navigate(next || (active ? PERSONA_HOME[active.persona] : "/"), { replace: true });
+      const active = await loginWithPassword(email, password, persona);
+      navigate(next || PERSONA_HOME[active.persona], { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign-in failed");
     } finally {
@@ -172,13 +176,14 @@ function LoginForm({
         <h1>{title}</h1>
         <p>{subtitle}</p>
       </div>
-      <form className="card form-grid login-form" onSubmit={onSubmit}>
+      <form className="card form-grid login-form" onSubmit={onSubmit} noValidate>
         <label className="field">
           <span className="field-label">Work email</span>
           <input
             value={email}
             onChange={(event) => setEmail(event.target.value)}
-            type="email"
+            type="text"
+            inputMode="email"
             autoComplete="username"
             required
             aria-label="Work email"
@@ -307,6 +312,53 @@ export function AccountsLogin() {
   );
 }
 
+export function TenantPicker() {
+  const { session } = useAuth();
+  const memberships = useQuery({
+    queryKey: ["auth-memberships", session?.email],
+    queryFn: () => listMemberships(session!.email),
+    enabled: Boolean(session?.email && !session.isPlatformAdmin),
+  });
+
+  if (!session || session.isPlatformAdmin) return null;
+
+  const rows = memberships.data ?? [];
+  if (rows.length <= 1) {
+    return (
+      <div className="tenant-chip" title="Active tenant">
+        <span className="tenant-chip-label">Tenant</span>
+        <strong>{session.tenantSlug ?? "—"}</strong>
+      </div>
+    );
+  }
+
+  return (
+    <label className="tenant-picker">
+      <span>Tenant</span>
+      <select
+        aria-label="Active tenant"
+        value={session.tenantSlug ?? ""}
+        onChange={(event) => {
+          const next = rows.find((row) => row.tenant_slug === event.target.value);
+          if (!next) return;
+          setAuthSession({
+            ...session,
+            tenantSlug: next.tenant_slug,
+            membershipRole: next.role,
+          });
+          window.location.assign("/home");
+        }}
+      >
+        {rows.map((row) => (
+          <option key={row.tenant_id} value={row.tenant_slug}>
+            {row.tenant_name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export function SessionBadge() {
   const { session, logout } = useAuth();
   if (!session) {
@@ -318,11 +370,12 @@ export function SessionBadge() {
   }
   return (
     <div className="session-badge">
+      <TenantPicker />
       <span>
         {session.displayName}
         <small>{session.persona.replaceAll("_", " ")}</small>
       </span>
-      <button type="button" className="secondary" onClick={logout}>
+      <button type="button" className="ghost" onClick={logout}>
         Sign out
       </button>
     </div>
@@ -332,36 +385,39 @@ export function SessionBadge() {
 export function navItemsForSession(session: AuthSession | null): Array<{ to: string; label: string }> {
   if (!session) {
     return [
-      { to: "/", label: "Company application" },
+      { to: "/", label: "Apply" },
       { to: "/login", label: "Sign in" },
     ];
   }
   switch (session.persona) {
     case "platform_admin":
       return [
-        { to: "/platform", label: "Platform review" },
-        { to: "/", label: "Company application" },
+        { to: "/platform", label: "Platform" },
+        { to: "/", label: "Apply" },
       ];
     case "company_admin":
       return [
+        { to: "/home", label: "Home" },
         { to: "/operations", label: "Operations" },
         { to: "/workforce", label: "Workforce" },
         { to: "/documents", label: "Documents" },
         { to: "/timesheets", label: "Timesheets" },
         { to: "/accounts", label: "Accounts" },
-        { to: "/notifications", label: "Notifications" },
+        { to: "/notifications", label: "Alerts" },
         { to: "/audit", label: "Audit" },
       ];
     case "employee":
     case "timesheet_reviewer":
       return [
+        { to: "/home", label: "Home" },
         { to: "/timesheets", label: "Timesheets" },
-        { to: "/notifications", label: "Notifications" },
+        { to: "/notifications", label: "Alerts" },
       ];
     case "accounts":
       return [
+        { to: "/home", label: "Home" },
         { to: "/accounts", label: "Accounts" },
-        { to: "/notifications", label: "Notifications" },
+        { to: "/notifications", label: "Alerts" },
       ];
     default:
       return [{ to: "/login", label: "Sign in" }];

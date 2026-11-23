@@ -954,3 +954,56 @@ export async function downloadAuditExport(
   link.click();
   URL.revokeObjectURL(url);
 }
+
+export type MembershipTenant = {
+  tenant_id: string;
+  tenant_slug: string;
+  tenant_name: string;
+  role: string;
+  status: string;
+};
+
+export type AgingBucket = {
+  label: string;
+  count: number;
+  outstanding_minor: number;
+};
+
+export type WorkspaceDashboard = {
+  tenant_slug: string;
+  tenant_name: string;
+  role: string;
+  unread_notifications: number;
+  pending_timesheets: number;
+  review_queue: number;
+  active_timesheet_setups: number;
+  documents_expiring_30: number;
+  documents_expiring_90: number;
+  invoice_aging: AgingBucket[];
+  quick_links: Array<{ to: string; label: string }>;
+};
+
+export type InvoiceAgingReport = {
+  as_of: string;
+  currency: string;
+  buckets: AgingBucket[];
+  total_outstanding_minor: number;
+};
+
+export function listMemberships(email: string): Promise<MembershipTenant[]> {
+  return request("/auth/memberships", {
+    headers: { "X-User-Email": email },
+  });
+}
+
+export function fetchWorkspaceDashboard(email: string): Promise<WorkspaceDashboard> {
+  return request(`/t/${activeTenantSlug()}/dashboard`, {
+    headers: { "X-User-Email": email },
+  });
+}
+
+export function fetchInvoiceAging(email: string): Promise<InvoiceAgingReport> {
+  return request(`/t/${activeTenantSlug()}/accounts/aging`, {
+    headers: { "X-User-Email": email },
+  });
+}

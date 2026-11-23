@@ -26,6 +26,7 @@ import {
   useAuth,
 } from "./auth";
 import { Field, MultiSearchableSelect, SearchableSelect } from "./formControls";
+import { Home } from "./Home";
 import {
   COUNTRY_OPTIONS,
   CURRENCY_OPTIONS,
@@ -388,14 +389,17 @@ function App() {
   const navItems = navItemsForSession(session);
 
   return (
-    <>
-      <header>
-        <NavLink to={session ? navItems[0]?.to ?? "/" : "/"} className="brand">
-          Workforce<span>Ops</span>
-        </NavLink>
-        <nav aria-label="Primary">
+    <div className="app-shell">
+      <header className="app-header">
+        <div className="header-brand-block">
+          <NavLink to={session ? navItems[0]?.to ?? "/" : "/"} className="brand">
+            Workforce<span>Ops</span>
+          </NavLink>
+          <p className="brand-tagline">Enterprise workforce control</p>
+        </div>
+        <nav aria-label="Primary" className="primary-nav">
           {navItems.map((item) => (
-            <NavLink key={item.to} to={item.to}>
+            <NavLink key={item.to} to={item.to} end={item.to === "/home"}>
               {item.label}
             </NavLink>
           ))}
@@ -411,6 +415,16 @@ function App() {
           <Route path="/login/employee" element={<EmployeeLogin />} />
           <Route path="/login/reviewer" element={<ReviewerLogin />} />
           <Route path="/login/accounts" element={<AccountsLogin />} />
+          <Route
+            path="/home"
+            element={
+              <RequireAuth
+                personas={["company_admin", "employee", "timesheet_reviewer", "accounts"]}
+              >
+                <Home />
+              </RequireAuth>
+            }
+          />
           <Route
             path="/platform"
             element={
@@ -480,8 +494,11 @@ function App() {
           <Route path="/invitations/:token" element={<InvitationAcceptance />} />
         </Routes>
       </main>
-      <footer>Secure tenant isolation · Auditable lifecycle · Synthetic local data only</footer>
-    </>
+      <footer>
+        <span>WorkforceOps</span>
+        <span>Tenant isolation · Audit trail · Controlled access</span>
+      </footer>
+    </div>
   );
 }
 

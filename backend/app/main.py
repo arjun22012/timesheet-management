@@ -8,6 +8,7 @@ from app.api import router
 from app.audit_api import router as audit_router
 from app.billing_api import router as billing_router
 from app.config import get_settings
+from app.dashboard_api import router as dashboard_router
 from app.dev_auth import router as auth_router
 from app.notifications_api import router as notifications_router
 from app.operations_api import router as operations_router
@@ -41,6 +42,7 @@ app.include_router(timesheet_router)
 app.include_router(billing_router)
 app.include_router(notifications_router)
 app.include_router(audit_router)
+app.include_router(dashboard_router)
 
 
 @app.middleware("http")

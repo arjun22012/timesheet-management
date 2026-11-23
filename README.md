@@ -4,14 +4,16 @@ Runnable foundation plus company-scoped client, implementation, and vendor onboa
 
 ## Included
 
-- React 19 + TypeScript onboarding and platform-admin review UI.
+- React 19 + TypeScript onboarding, role dashboards, and platform-admin review UI.
 - FastAPI + SQLAlchemy API with validated company applications and auditable decisions.
+- Role-aware workspace home, tenant membership picker, notification inbox, audit CSV export, and AR aging.
 - PostgreSQL 17 migration with UUID identifiers, tenant-scoped row-level security (RLS), and a transaction-local tenant context.
 - Idempotent approval/activation behavior, hashed one-time invitations, transactional outbox records, and append-only audit events.
 - Safe development mail backend that writes `.eml` previews instead of contacting real recipients.
 - Validated address, contact, technology, support, and contract data with tenant-consistent
   client → implementation → vendor relationships.
 - Two synthetic demo tenants, operational records, and tenant-isolation tests.
+- Packaged frontend image (nginx) for release rehearsal via Compose profile `packaged`.
 
 Development authentication uses the `X-User-Email` header so the slice can be exercised locally. The settings validator refuses to start production with this mechanism or file-based mail enabled. A verified OIDC adapter is intentionally a required production follow-up.
 
@@ -31,13 +33,26 @@ Open:
 
 Compose migrates the database, then seeds:
 
-- Platform admin: `admin@platform.local`
-- Acme company admin: `owner@acme.local` (`acme-demo`)
+- Platform admin: `admin@platform.local` / `demo-admin`
+- Acme company admin: `owner@acme.local` / `demo-owner` (`acme-demo`, also membership on `northstar-demo`)
 - Northstar company admin: `owner@northstar.local` (`northstar-demo`)
+- Employee / reviewer / finance demo accounts (see Sign-in hub)
+
+Sign in at `/login`, then open `/home` for the role dashboard.
 
 Mail previews are stored in the `mail-outbox` Docker volume. The activation API also returns the local preview path in development. Never enable that response behavior for a production mail adapter.
 
 Stop the stack with `docker compose down`. Add `-v` only when you intentionally want to delete the local database and mail volume.
+
+### Packaged UI rehearsal
+
+Builds the static nginx frontend and proxies `/api` to the API service:
+
+```bash
+docker compose --profile packaged up --build
+```
+
+Open http://localhost:8080. This validates the production frontend image; it still uses development auth/backends.
 
 ## Run services without Docker
 
@@ -212,6 +227,28 @@ financial-history triggers, issued-invoice mutation guards, and tenant legal-ent
 Production rollout still requires a non-owning runtime database role, tested serialization-retry
 policy, durable outbox worker/retries/dead-letter handling, scheduler, external object storage and
 scanning, KMS, and a production-reviewed PDF/tax presentation layer.
+
+## Workspace dashboard and finance aging
+
+Authenticated tenant users land on `/home` after sign-in. The API exposes:
+
+- `GET /api/v1/auth/memberships` — active tenant memberships for the session picker
+- `GET /api/v1/t/{slug}/dashboard` — unread alerts, timesheet queue counts, document expiry windows, and AR aging for finance roles
+- `GET /api/v1/t/{slug}/accounts/aging` — current / 1–30 / 31–60 / 61+ outstanding invoice buckets
+
+## Deployment readiness checklist
+
+Local Compose is **not** a production deployment. Before any shared or customer environment:
+
+1. Set `WORKFORCE_ENVIRONMENT=production` and `WORKFORCE_DEV_AUTH_ENABLED=false`.
+2. Replace development header auth with managed OIDC (authorization code + PKCE) and host-only session cookies.
+3. Configure SMTP (or another production mail adapter) and S3-compatible document storage with scanning/KMS.
+4. Provision distinct migration, audit-function-owner, and non-owning runtime database roles (no `BYPASSRLS`).
+5. Set a random 32+ character `WORKFORCE_EXTRACTION_CALLBACK_SECRET`.
+6. Build frontend with `frontend/Dockerfile` target `production` and serve behind TLS termination.
+7. Confirm `/api/v1/health`, CORS `WORKFORCE_FRONTEND_URL`, and that OpenAPI docs are disabled in production.
+
+Use `.env.example` as the variable inventory; never commit real secrets.
 
 ## Architecture audit allocation
 

@@ -53,7 +53,7 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
     tenantSlug: "acme-demo",
     membershipRole: "COMPANY_ADMIN",
     isPlatformAdmin: false,
-    homePath: "/operations",
+    homePath: "/home",
     loginPath: "/login/company",
   },
   {
@@ -66,7 +66,7 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
     tenantSlug: "acme-demo",
     membershipRole: "WORKER",
     isPlatformAdmin: false,
-    homePath: "/timesheets",
+    homePath: "/home",
     loginPath: "/login/employee",
   },
   {
@@ -79,7 +79,7 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
     tenantSlug: "acme-demo",
     membershipRole: "CLIENT_REVIEWER",
     isPlatformAdmin: false,
-    homePath: "/timesheets",
+    homePath: "/home",
     loginPath: "/login/reviewer",
   },
   {
@@ -92,7 +92,7 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
     tenantSlug: "acme-demo",
     membershipRole: "FINANCE_MANAGER",
     isPlatformAdmin: false,
-    homePath: "/accounts",
+    homePath: "/home",
     loginPath: "/login/accounts",
   },
 ];

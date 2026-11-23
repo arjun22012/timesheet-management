@@ -11,6 +11,7 @@ import {
   createLegalEntity,
   createPayment,
   downloadInvoiceArtifact,
+  fetchInvoiceAging,
   getInvoice,
   getOutstandingBalances,
   getPaymentHistory,
@@ -89,6 +90,11 @@ export function Accounts() {
   const outstanding = useQuery({
     queryKey: ["outstanding", email],
     queryFn: () => getOutstandingBalances(email),
+    enabled: effectiveIdentity !== "client",
+  });
+  const aging = useQuery({
+    queryKey: ["invoice-aging", email],
+    queryFn: () => fetchInvoiceAging(email),
     enabled: effectiveIdentity !== "client",
   });
   const projects = useQuery({
@@ -314,6 +320,17 @@ export function Accounts() {
             ))}
             <p>{history.data?.length ?? 0} payment history record(s)</p>
             <p>{outstanding.data?.length ?? 0} invoice(s) with outstanding balances</p>
+            {aging.data && (
+              <div className="aging-grid" style={{ marginTop: "1rem" }}>
+                {aging.data.buckets.map((bucket) => (
+                  <article key={bucket.label} className="aging-bucket">
+                    <p className="metric-label">{bucket.label}</p>
+                    <p className="metric-value">{bucket.count}</p>
+                    <p>{money(bucket.outstanding_minor, aging.data.currency)}</p>
+                  </article>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

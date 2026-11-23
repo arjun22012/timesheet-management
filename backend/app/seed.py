@@ -576,8 +576,30 @@ def seed() -> None:
                     )
             db.commit()
 
-        # Tenant inbox notifications for local notification-center demos.
+        # Multi-tenant picker demo: Acme owner also administers Northstar.
         owner = db.scalar(select(User).where(User.email == "owner@acme.local"))
+        northstar = db.scalar(select(Tenant).where(Tenant.slug == "northstar-demo"))
+        if owner is not None and northstar is not None:
+            set_tenant_context(db, str(northstar.id))
+            cross = db.scalar(
+                select(Membership).where(
+                    Membership.tenant_id == northstar.id,
+                    Membership.user_id == owner.id,
+                )
+            )
+            if cross is None:
+                db.add(
+                    Membership(
+                        tenant_id=northstar.id,
+                        user_id=owner.id,
+                        role="COMPANY_ADMIN",
+                        status=MembershipStatus.ACTIVE,
+                        accepted_at=datetime.now(UTC),
+                    )
+                )
+                db.commit()
+
+        # Tenant inbox notifications for local notification-center demos.
         worker = db.scalar(select(User).where(User.email == "avery.worker@example.com"))
         finance = db.scalar(select(User).where(User.email == "finance@acme-demo.local"))
         reviewer = db.scalar(select(User).where(User.email == "client-reviewer@acme-demo.local"))
