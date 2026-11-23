@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
     database_url: str = "postgresql+psycopg://workforce:workforce@localhost:5432/workforce"
     frontend_url: str = "http://localhost:5173"
+    # Comma-separated extra browser origins (Cloudflare Pages preview URLs, etc.).
+    cors_origins: str = ""
     # Legacy flag: when true, X-User-Email is still accepted after a password login session.
     # Password login is always available. Set false in production to require Bearer session tokens only.
     dev_auth_enabled: bool = True
@@ -47,19 +49,27 @@ class Settings(BaseSettings):
         explicit = os.getenv("WORKFORCE_DATABASE_URL")
         neon_url = os.getenv("DATABASE_URL")
         if explicit:
-            converted = explicit.strip().strip('"').strip("'")
-            if converted.startswith("postgresql://"):
-                converted = "postgresql+psycopg://" + converted.removeprefix("postgresql://")
-            object.__setattr__(self, "database_url", converted)
+            object.__setattr__(self, "database_url", self._normalize_database_url(explicit))
             return self
         if neon_url and (
             "localhost" in self.database_url or "workforce:workforce@" in self.database_url
         ):
-            converted = neon_url.strip().strip('"').strip("'")
-            if converted.startswith("postgresql://"):
-                converted = "postgresql+psycopg://" + converted.removeprefix("postgresql://")
-            object.__setattr__(self, "database_url", converted)
+            object.__setattr__(self, "database_url", self._normalize_database_url(neon_url))
         return self
+
+    @staticmethod
+    def _normalize_database_url(raw: str) -> str:
+        converted = raw.strip().strip('"').strip("'")
+        # Fix common paste mistakes: postgresql+psycopg://postgresql://…
+        while "postgresql+psycopg://postgresql://" in converted:
+            converted = converted.replace(
+                "postgresql+psycopg://postgresql://", "postgresql+psycopg://", 1
+            )
+        while converted.startswith("postgresql://postgresql://"):
+            converted = "postgresql://" + converted.removeprefix("postgresql://postgresql://")
+        if converted.startswith("postgresql://"):
+            converted = "postgresql+psycopg://" + converted.removeprefix("postgresql://")
+        return converted
 
     @model_validator(mode="after")
     def secure_production_defaults(self) -> "Settings":
@@ -93,6 +103,15 @@ class Settings(BaseSettings):
         values = {value.strip().lower() for value in self.platform_admin_emails.split(",") if value}
         values.add(self.super_admin_email.strip().lower())
         return values
+
+    @property
+    def allowed_cors_origins(self) -> list[str]:
+        origins = {self.frontend_url.strip().rstrip("/")}
+        for value in self.cors_origins.split(","):
+            cleaned = value.strip().rstrip("/")
+            if cleaned:
+                origins.add(cleaned)
+        return sorted(origins)
 
 
 @lru_cache

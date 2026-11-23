@@ -171,6 +171,7 @@ def upgrade() -> None:
             name="fk_vendors_implementation_tenant_client",
         ),
         sa.UniqueConstraint("tenant_id", "code", name="uq_vendors_tenant_code"),
+        sa.UniqueConstraint("id", "tenant_id", name="uq_vendors_id_tenant"),
         sa.CheckConstraint("status IN ('ACTIVE', 'INACTIVE')", name="ck_vendors_status"),
         sa.CheckConstraint(
             "contract_end_date IS NULL OR contract_start_date IS NULL "

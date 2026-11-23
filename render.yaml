@@ -1,0 +1,37 @@
+# One-click API host on Render: https://render.com/deploy
+services:
+  - type: web
+    name: gft-connect-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install .
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: WORKFORCE_ENVIRONMENT
+        value: development
+      - key: WORKFORCE_APP_NAME
+        value: GFT Connect
+      - key: WORKFORCE_FRONTEND_URL
+        value: https://gft-connect.pages.dev
+      - key: WORKFORCE_CORS_ORIGINS
+        value: https://gft-connect.pages.dev
+      - key: WORKFORCE_DEV_AUTH_ENABLED
+        value: "false"
+      - key: WORKFORCE_SEED_DEMO_DATA
+        value: "false"
+      - key: WORKFORCE_MAIL_BACKEND
+        value: file
+      - key: WORKFORCE_DOCUMENT_STORAGE_BACKEND
+        value: local
+      - key: WORKFORCE_DATABASE_URL
+        sync: false
+      - key: WORKFORCE_SUPER_ADMIN_EMAIL
+        sync: false
+      - key: WORKFORCE_SUPER_ADMIN_PASSWORD
+        sync: false
+      - key: WORKFORCE_PLATFORM_ADMIN_EMAILS
+        sync: false
+      - key: WORKFORCE_SESSION_SECRET
+        generateValue: true

@@ -27,10 +27,10 @@ app = FastAPI(
 )
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.frontend_url],
+    allow_origins=settings.allowed_cors_origins,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PATCH", "PUT"],
-    allow_headers=["Content-Type", "Idempotency-Key", "X-User-Email", "X-Correlation-ID"],
+    allow_methods=["GET", "POST", "PATCH", "PUT", "OPTIONS"],
+    allow_headers=["Content-Type", "Idempotency-Key", "X-User-Email", "X-Correlation-ID", "Authorization"],
 )
 app.include_router(router)
 app.include_router(auth_router)

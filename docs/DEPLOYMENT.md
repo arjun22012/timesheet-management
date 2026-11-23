@@ -68,6 +68,11 @@ pip install .
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
+Or deploy `backend/` with the included `render.yaml` (Render) / `railway.toml` (Railway).
+
+Set `WORKFORCE_FRONTEND_URL=https://gft-connect.pages.dev` and
+`WORKFORCE_CORS_ORIGINS=https://gft-connect.pages.dev` so the Cloudflare UI can call the API.
+
 Health: `GET /api/v1/health`  
 Docs (non-production): `/api/docs`
 
