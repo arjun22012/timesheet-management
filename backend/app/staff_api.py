@@ -133,10 +133,13 @@ def invite_staff(
     _require_staff_manager(context.membership.role)
     set_tenant_context(db, str(context.tenant.id))
 
-    if payload.email == actor.user.email.lower() and payload.role != context.membership.role:
+    if payload.email == actor.user.email.lower():
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="You cannot change your own role through invitations",
+            detail=(
+                "That is your own signed-in email — you are already a member. "
+                "Invite a different work email address."
+            ),
         )
 
     user = db.scalar(select(User).where(User.email == payload.email))
