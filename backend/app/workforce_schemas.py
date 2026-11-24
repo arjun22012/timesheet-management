@@ -38,6 +38,7 @@ class WorkerCreate(WorkforceBase):
     postal_code: str = Field(min_length=2, max_length=30)
     country: str = Field(pattern=r"^[A-Za-z]{2}$")
     passport_number: str = Field(min_length=4, max_length=100)
+    passport_expiry_date: date | None = None
     visa_status: str = Field(min_length=2, max_length=50)
     visa_expiry_date: date | None = None
 
@@ -99,6 +100,7 @@ class WorkerPrivateRead(BaseModel):
     postal_code: str
     country: str
     passport_number: str
+    passport_expiry_date: date | None
     visa_status: str
     visa_expiry_date: date | None
     version: int

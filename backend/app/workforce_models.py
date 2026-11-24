@@ -68,6 +68,7 @@ class WorkerPrivateDetails(Base):
     postal_code: Mapped[str] = mapped_column(String(30))
     country: Mapped[str] = mapped_column(String(2))
     passport_number: Mapped[str] = mapped_column(String(100))
+    passport_expiry_date: Mapped[date | None] = mapped_column(Date)
     visa_status: Mapped[str] = mapped_column(String(50))
     visa_expiry_date: Mapped[date | None] = mapped_column(Date)
     version: Mapped[int] = mapped_column(Integer, default=1)

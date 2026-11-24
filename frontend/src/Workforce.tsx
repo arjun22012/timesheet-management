@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { Navigate, NavLink, Route, Routes } from "react-router";
 import { z } from "zod";
@@ -10,6 +10,7 @@ import {
   confirmDocumentExpiry,
   createProject,
   createWorker,
+  getWorkerPrivate,
   listClients,
   listImplementations,
   listProjects,
@@ -38,6 +39,7 @@ const workerSchema = z.object({
   postal_code: z.string().min(2),
   country: z.string().regex(/^[A-Za-z]{2}$/),
   passport_number: z.string().min(4),
+  passport_expiry_date: z.string(),
   visa_status: z.string().min(2),
   visa_expiry_date: z.string(),
 });
@@ -109,78 +111,126 @@ function DocumentUpload({
   documentTypes,
   onUpload,
   supportsExpiryReview = false,
+  onExpiryConfirmed,
 }: {
   owners: { id: string; label: string }[];
   ownerLabel: string;
   documentTypes: string[];
   onUpload: (ownerId: string, documentType: string, file: File) => Promise<DocumentUploadResult>;
   supportsExpiryReview?: boolean;
+  onExpiryConfirmed?: (ownerId: string, documentType: string, expiryDate: string) => void;
 }) {
   const [ownerId, setOwnerId] = useState("");
   const [documentType, setDocumentType] = useState(documentTypes[0]);
   const [file, setFile] = useState<File | null>(null);
   const [expiryDate, setExpiryDate] = useState("");
-  const [reviewReason, setReviewReason] = useState("");
+  const [reviewReason, setReviewReason] = useState("Verified against source document");
   const mutation = useMutation({
     mutationFn: () => {
-      if (!file || !ownerId) throw new Error("Select an owner and file");
+      if (!file || !ownerId) throw new Error("Select an employee and file");
       return onUpload(ownerId, documentType, file);
+    },
+    onSuccess: (result) => {
+      const proposed = result.extraction?.proposed_expiry_date;
+      if (proposed) {
+        setExpiryDate(proposed.slice(0, 10));
+      }
     },
   });
   const confirmation = useMutation({
     mutationFn: () => {
       if (!mutation.data || !expiryDate || reviewReason.trim().length < 3) {
-        throw new Error("Enter the verified expiry and review reason");
+        throw new Error("Enter the verified expiry date and a short review note");
       }
       return confirmDocumentExpiry(mutation.data.document.id, expiryDate, reviewReason);
+    },
+    onSuccess: () => {
+      if (ownerId && expiryDate) {
+        onExpiryConfirmed?.(ownerId, documentType, expiryDate);
+      }
     },
   });
   return (
     <section className="card upload-card">
-      <h2>Secure document upload</h2>
-      <p>Actual content is validated after upload. Only PDF, JPEG, and PNG up to 20 MB are accepted.</p>
+      <h2>Identity document upload</h2>
+      <p>
+        Upload passport and visa images (JPEG/PNG) or PDF up to 20 MB. An extraction agent reads the
+        expiry date automatically; confirm before it is saved to the employee record.
+      </p>
       <div className="form-grid compact">
         <Field label={ownerLabel}>
           <select value={ownerId} onChange={(event) => setOwnerId(event.target.value)}>
             <option value="">Select</option>
-            {owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.label}</option>)}
+            {owners.map((owner) => (
+              <option key={owner.id} value={owner.id}>
+                {owner.label}
+              </option>
+            ))}
           </select>
         </Field>
         <Field label="Document type">
           <select value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
-            {documentTypes.map((type) => <option key={type}>{type}</option>)}
+            {documentTypes.map((type) => (
+              <option key={type} value={type}>
+                {type === "PASSPORT" ? "Passport" : type === "VISA" ? "Visa" : type}
+              </option>
+            ))}
           </select>
         </Field>
-        <Field label="File">
-          <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+        <Field label={documentType === "PASSPORT" ? "Passport image" : documentType === "VISA" ? "Visa image" : "File"}>
+          <input
+            type="file"
+            accept=".pdf,.jpg,.jpeg,.png,image/*"
+            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+          />
         </Field>
-        <button type="button" disabled={mutation.isPending} onClick={() => mutation.mutate()}>Validate and upload</button>
+        <button type="button" disabled={mutation.isPending} onClick={() => mutation.mutate()}>
+          {mutation.isPending ? "Extracting…" : "Upload and extract expiry"}
+        </button>
       </div>
-      {mutation.error && <p className="error" role="alert">{mutation.error.message}</p>}
+      {mutation.error && (
+        <p className="error" role="alert">
+          {mutation.error.message}
+        </p>
+      )}
       {mutation.data && (
         <div className="manual-review" role="status">
           <p className="success-note">
-            Upload validated: {mutation.data.document.detected_mime}, SHA-256{" "}
-            <code>{mutation.data.document.checksum_sha256}</code>.
+            Upload validated ({mutation.data.document.detected_mime}).
+            {mutation.data.extraction?.provider
+              ? ` Extraction provider: ${mutation.data.extraction.provider}.`
+              : ""}
           </p>
           {supportsExpiryReview && mutation.data.extraction && (
             <>
               <p>
-                Extraction status: <strong>{mutation.data.extraction.status}</strong>; confidence{" "}
-                <strong>{mutation.data.extraction.confidence}</strong>. Compare the source before confirming.
+                Suggested expiry:{" "}
+                <strong>{mutation.data.extraction.proposed_expiry_date ?? "Not detected — enter manually"}</strong>
+                {" · "}
+                Confidence: <strong>{mutation.data.extraction.confidence}</strong>
               </p>
               <div className="form-grid compact">
-                <Field label="Verified expiry date">
-                  <input type="date" value={expiryDate} onChange={(event) => setExpiryDate(event.target.value)} />
+                <Field label="Confirm expiry date">
+                  <input
+                    type="date"
+                    value={expiryDate}
+                    onChange={(event) => setExpiryDate(event.target.value)}
+                  />
                 </Field>
-                <Field label="Review reason">
+                <Field label="Review note">
                   <input value={reviewReason} onChange={(event) => setReviewReason(event.target.value)} />
                 </Field>
-                <button type="button" disabled={confirmation.isPending} onClick={() => confirmation.mutate()}>
-                  Confirm reviewed expiry
+                <button
+                  type="button"
+                  disabled={confirmation.isPending}
+                  onClick={() => confirmation.mutate()}
+                >
+                  Confirm and apply to employee
                 </button>
               </div>
-              {confirmation.isSuccess && <p className="success-note">Expiry confirmed and audit recorded.</p>}
+              {confirmation.isSuccess && (
+                <p className="success-note">Expiry confirmed and applied to the employee record.</p>
+              )}
               {confirmation.error && <p className="error">{confirmation.error.message}</p>}
             </>
           )}
@@ -204,6 +254,7 @@ function EmployeeOnboarding() {
       address_line2: "",
       region: "",
       country: "GB",
+      passport_expiry_date: "",
       visa_expiry_date: "",
     },
   });
@@ -211,8 +262,12 @@ function EmployeeOnboarding() {
     mutationFn: (value: WorkerForm) =>
       createWorker({
         ...value,
-        technology_skills: value.technology_skills_text.split(",").map((item) => item.trim()).filter(Boolean),
+        technology_skills: value.technology_skills_text
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean),
         technology_skills_text: undefined,
+        passport_expiry_date: value.passport_expiry_date || null,
         visa_expiry_date: value.visa_expiry_date || null,
       }),
     onSuccess: () => {
@@ -224,53 +279,184 @@ function EmployeeOnboarding() {
     resolver: zodResolver(assignmentSchema),
     defaultValues: { worker_id: "", project_id: "", role_title: "", start_date: "", end_date: "" },
   });
+  const selectedWorkerId = useWatch({ control: assignment.control, name: "worker_id" });
+  const privateDetails = useQuery({
+    queryKey: ["worker-private", selectedWorkerId],
+    queryFn: () => getWorkerPrivate(selectedWorkerId),
+    enabled: Boolean(selectedWorkerId),
+  });
+  useEffect(() => {
+    if (!privateDetails.data) return;
+    if (privateDetails.data.visa_expiry_date) {
+      assignment.setValue("end_date", privateDetails.data.visa_expiry_date.slice(0, 10));
+    }
+  }, [privateDetails.data, assignment]);
   const assignmentMutation = useMutation({
-    mutationFn: (value: AssignmentForm) => assignWorker({ ...value, end_date: value.end_date || null }),
+    mutationFn: (value: AssignmentForm) =>
+      assignWorker({ ...value, end_date: value.end_date || null }),
     onSuccess: () => assignment.reset(),
   });
   return (
     <section>
-      <div className="page-heading"><p className="eyebrow">Workforce</p><h1>Employee onboarding</h1><p>Public profile and dedicated sensitive identity data are stored and authorized separately.</p></div>
-      <form className="card form-grid" onSubmit={form.handleSubmit((value) => createMutation.mutate(value))}>
+      <div className="page-heading">
+        <p className="eyebrow">Workforce</p>
+        <h1>Employee onboarding</h1>
+        <p>
+          Capture employee profile and identity documents. Passport and visa images are scanned for
+          expiry dates, then applied to the employee allocation record.
+        </p>
+      </div>
+      <form
+        className="card form-grid"
+        onSubmit={form.handleSubmit((value) => createMutation.mutate(value))}
+      >
         <h2>Employee identity</h2>
-        <Field label="Employee number"><input {...form.register("employee_number")} /></Field>
-        <Field label="Status"><select {...form.register("status")}><option>DRAFT</option><option>ACTIVE</option><option>INACTIVE</option></select></Field>
-        <Field label="Legal first name"><input {...form.register("legal_first_name")} /></Field>
-        <Field label="Legal last name"><input {...form.register("legal_last_name")} /></Field>
-        <Field label="Preferred name"><input {...form.register("preferred_name")} /></Field>
-        <Field label="Work email"><input {...form.register("work_email")} type="email" /></Field>
-        <Field label="Phone" error={form.formState.errors.phone?.message}><input {...form.register("phone")} placeholder="+442071234567" /></Field>
-        <Field label="Technology skills (comma-separated)"><input {...form.register("technology_skills_text")} /></Field>
-        <Field label="University"><input {...form.register("university")} /></Field>
+        <Field label="Employee number">
+          <input {...form.register("employee_number")} />
+        </Field>
+        <Field label="Status">
+          <select {...form.register("status")}>
+            <option>DRAFT</option>
+            <option>ACTIVE</option>
+            <option>INACTIVE</option>
+          </select>
+        </Field>
+        <Field label="Legal first name">
+          <input {...form.register("legal_first_name")} />
+        </Field>
+        <Field label="Legal last name">
+          <input {...form.register("legal_last_name")} />
+        </Field>
+        <Field label="Preferred name">
+          <input {...form.register("preferred_name")} />
+        </Field>
+        <Field label="Work email">
+          <input {...form.register("work_email")} type="email" />
+        </Field>
+        <Field label="Phone" error={form.formState.errors.phone?.message}>
+          <input {...form.register("phone")} placeholder="+442071234567" />
+        </Field>
+        <Field label="Technology skills (comma-separated)">
+          <input {...form.register("technology_skills_text")} />
+        </Field>
+        <Field label="University">
+          <input {...form.register("university")} />
+        </Field>
         <h2>Sensitive private details</h2>
-        <Field label="Address line 1"><input {...form.register("address_line1")} /></Field>
-        <Field label="Address line 2"><input {...form.register("address_line2")} /></Field>
-        <Field label="City"><input {...form.register("city")} /></Field>
-        <Field label="State / region"><input {...form.register("region")} /></Field>
-        <Field label="Postal code"><input {...form.register("postal_code")} /></Field>
-        <Field label="Country code"><input {...form.register("country")} maxLength={2} /></Field>
-        <Field label="Passport number"><input {...form.register("passport_number")} autoComplete="off" /></Field>
-        <Field label="Visa status"><input {...form.register("visa_status")} /></Field>
-        <Field label="Verified visa expiry (optional)"><input {...form.register("visa_expiry_date")} type="date" /></Field>
-        {createMutation.error && <p className="error" role="alert">{createMutation.error.message}</p>}
+        <Field label="Address line 1">
+          <input {...form.register("address_line1")} />
+        </Field>
+        <Field label="Address line 2">
+          <input {...form.register("address_line2")} />
+        </Field>
+        <Field label="City">
+          <input {...form.register("city")} />
+        </Field>
+        <Field label="State / region">
+          <input {...form.register("region")} />
+        </Field>
+        <Field label="Postal code">
+          <input {...form.register("postal_code")} />
+        </Field>
+        <Field label="Country code">
+          <input {...form.register("country")} maxLength={2} />
+        </Field>
+        <Field label="Passport number">
+          <input {...form.register("passport_number")} autoComplete="off" />
+        </Field>
+        <Field label="Passport expiry">
+          <input {...form.register("passport_expiry_date")} type="date" />
+        </Field>
+        <Field label="Visa status">
+          <input {...form.register("visa_status")} />
+        </Field>
+        <Field label="Visa expiry">
+          <input {...form.register("visa_expiry_date")} type="date" />
+        </Field>
+        {createMutation.error && (
+          <p className="error" role="alert">
+            {createMutation.error.message}
+          </p>
+        )}
         <button disabled={createMutation.isPending}>Create employee</button>
       </form>
-      <form className="card form-grid assignment-card" onSubmit={assignment.handleSubmit((value) => assignmentMutation.mutate(value))}>
-        <h2>Map employee to project chain</h2>
-        <Field label="Employee"><select {...assignment.register("worker_id")}><option value="">Select employee</option>{workers.data?.map((worker) => <option key={worker.id} value={worker.id}>{worker.employee_number} · {worker.legal_first_name} {worker.legal_last_name}</option>)}</select></Field>
-        <Field label="Project (maps client, implementation and vendor)"><select {...assignment.register("project_id")}><option value="">Select project</option>{projects.data?.map((project) => <option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}</select></Field>
-        <Field label="Role title"><input {...assignment.register("role_title")} /></Field>
-        <Field label="Start date"><input {...assignment.register("start_date")} type="date" /></Field>
-        <Field label="End date"><input {...assignment.register("end_date")} type="date" /></Field>
-        <button>Assign employee</button>
-      </form>
+
       <DocumentUpload
-        owners={workers.data?.map((worker) => ({ id: worker.id, label: `${worker.employee_number} · ${worker.legal_first_name} ${worker.legal_last_name}` })) ?? []}
+        owners={
+          workers.data?.map((worker) => ({
+            id: worker.id,
+            label: `${worker.employee_number} · ${worker.legal_first_name} ${worker.legal_last_name}`,
+          })) ?? []
+        }
         ownerLabel="Employee"
-        documentTypes={["VISA", "PASSPORT"]}
+        documentTypes={["PASSPORT", "VISA"]}
         onUpload={uploadWorkerDocument}
         supportsExpiryReview
+        onExpiryConfirmed={(ownerId, documentType, expiryDate) => {
+          if (documentType === "VISA") {
+            form.setValue("visa_expiry_date", expiryDate);
+          } else if (documentType === "PASSPORT") {
+            form.setValue("passport_expiry_date", expiryDate);
+          }
+          queryClient.invalidateQueries({ queryKey: ["worker-private", ownerId] });
+        }}
       />
+
+      <form
+        className="card form-grid assignment-card"
+        onSubmit={assignment.handleSubmit((value) => assignmentMutation.mutate(value))}
+      >
+        <h2>Employee allocation</h2>
+        <p className="muted">
+          Assign the employee to a project. Visa expiry from the identity record is suggested as the
+          allocation end date when available.
+        </p>
+        <Field label="Employee">
+          <select {...assignment.register("worker_id")}>
+            <option value="">Select employee</option>
+            {workers.data?.map((worker) => (
+              <option key={worker.id} value={worker.id}>
+                {worker.employee_number} · {worker.legal_first_name} {worker.legal_last_name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {selectedWorkerId && (
+          <div className="success-note" role="status">
+            {privateDetails.isLoading && <p>Loading identity expiry…</p>}
+            {privateDetails.data && (
+              <p>
+                Passport expiry: <strong>{privateDetails.data.passport_expiry_date ?? "Not set"}</strong>
+                {" · "}
+                Visa expiry: <strong>{privateDetails.data.visa_expiry_date ?? "Not set"}</strong>
+              </p>
+            )}
+            {privateDetails.error && (
+              <p className="error">{(privateDetails.error as Error).message}</p>
+            )}
+          </div>
+        )}
+        <Field label="Project (maps client, implementation and vendor)">
+          <select {...assignment.register("project_id")}>
+            <option value="">Select project</option>
+            {projects.data?.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.code} · {project.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Role title">
+          <input {...assignment.register("role_title")} />
+        </Field>
+        <Field label="Start date">
+          <input {...assignment.register("start_date")} type="date" />
+        </Field>
+        <Field label="End date (auto-filled from visa expiry when available)">
+          <input {...assignment.register("end_date")} type="date" />
+        </Field>
+        <button>Assign employee</button>
+      </form>
     </section>
   );
 }

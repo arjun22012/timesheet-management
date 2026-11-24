@@ -291,12 +291,26 @@ export interface DocumentUploadResult {
     id: string;
     status: string;
     confidence: string;
+    proposed_expiry_date: string | null;
     requires_manual_review: boolean;
+    provider?: string;
   } | null;
+}
+
+export interface WorkerPrivateDetails {
+  worker_id: string;
+  passport_number: string;
+  passport_expiry_date: string | null;
+  visa_status: string;
+  visa_expiry_date: string | null;
+  version: number;
 }
 
 export const listWorkers = (): Promise<Worker[]> => tenantRequest("/workers");
 export const listProjects = (): Promise<Project[]> => tenantRequest("/projects");
+
+export const getWorkerPrivate = (workerId: string): Promise<WorkerPrivateDetails> =>
+  tenantRequest(`/workers/${workerId}/private`);
 
 export function createWorker(payload: unknown): Promise<Worker> {
   return tenantRequest("/workers", {

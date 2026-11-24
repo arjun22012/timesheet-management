@@ -115,9 +115,10 @@ def create_worker(
         "region",
         "postal_code",
         "country",
-        "passport_number",
-        "visa_status",
-        "visa_expiry_date",
+            "passport_number",
+            "passport_expiry_date",
+            "visa_status",
+            "visa_expiry_date",
     }
     private_data = {name: data.pop(name) for name in private_names}
     worker = Worker(
@@ -376,17 +377,27 @@ def create_document(
         )
     extraction = None
     if document_type in {"VISA", "PASSPORT"}:
+        from app.identity_extraction import extract_identity_expiry
+
+        proposed, confidence, provider = extract_identity_expiry(
+            document_type=document_type,
+            mime=stored.detected_mime,
+            path=stored.path,
+            settings=settings,
+        )
         extraction = DocumentExtraction(
             tenant_id=tenant_id,
             document_id=document.id,
-            provider="local-safe-fallback",
-            provider_version="1",
-            proposed_expiry_date=None,
-            confidence=Decimal("0"),
+            provider=provider,
+            provider_version="2",
+            proposed_expiry_date=proposed,
+            confidence=confidence,
             status="MANUAL_REVIEW",
             requires_manual_review=True,
         )
         db.add(extraction)
+        if proposed is not None:
+            document.expiration_date = proposed
     db.add(
         AuditEvent(
             tenant_id=tenant_id,
@@ -522,7 +533,7 @@ def confirm_expiry(
     extraction.reviewer_id = actor.user.id
     extraction.reviewed_at = datetime.now(UTC)
     document.status = "VERIFIED"
-    if document.document_type == "VISA":
+    if document.document_type in {"VISA", "PASSPORT"}:
         owner = db.scalar(
             select(WorkerDocument).where(
                 WorkerDocument.document_id == document.id,
@@ -537,9 +548,13 @@ def confirm_expiry(
                 )
             )
             if private:
-                private.visa_expiry_date = payload.expiry_date
+                if document.document_type == "VISA":
+                    private.visa_expiry_date = payload.expiry_date
+                else:
+                    private.passport_expiry_date = payload.expiry_date
                 private.updated_by = actor.user.id
                 private.updated_at = datetime.now(UTC)
+                document.expiration_date = payload.expiry_date
     db.add(
         AuditEvent(
             tenant_id=context.tenant.id,
