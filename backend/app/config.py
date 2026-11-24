@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     session_secret: str = "local-development-session-secret-change-me"
     session_ttl_hours: int = 12
     seed_demo_data: bool = False
-    mail_backend: Literal["file", "smtp"] = "file"
+    mail_backend: Literal["file", "smtp", "resend"] = "file"
     mail_outbox_path: Path = Path("var/mail")
     document_storage_backend: Literal["local", "s3"] = "local"
     document_storage_path: Path = Path("var/uploads")
@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     smtp_from: str | None = None
     # true = STARTTLS (port 587), false = SMTP_SSL (port 465).
     smtp_starttls: bool = True
+    # HTTPS transactional mail (recommended on Railway / cloud hosts where SMTP is blocked).
+    resend_api_key: str | None = None
     invitation_ttl_hours: int = 48
     password_reset_ttl_hours: int = 2
     app_name: str = "GFT Connect"
@@ -104,6 +106,11 @@ class Settings(BaseSettings):
                 raise ValueError("SMTP host is required for the smtp mail backend")
             if not (self.smtp_from or self.smtp_username):
                 raise ValueError("Set WORKFORCE_SMTP_FROM or WORKFORCE_SMTP_USERNAME for outbound mail")
+        if self.mail_backend == "resend":
+            if not (self.resend_api_key or "").strip():
+                raise ValueError("WORKFORCE_RESEND_API_KEY is required for the resend mail backend")
+            if not (self.smtp_from or self.smtp_username):
+                raise ValueError("Set WORKFORCE_SMTP_FROM (or USERNAME) as the Resend From address")
         return self
 
     @property

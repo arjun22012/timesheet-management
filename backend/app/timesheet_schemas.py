@@ -105,7 +105,10 @@ class PortalInviteRequest(TimesheetBase):
 class PortalInviteResult(BaseModel):
     status: str
     email: EmailStr
-    invitation_preview: str | None
+    invitation_preview: str | None = None
+    invite_url: str | None = None
+    email_sent: bool = True
+    email_error: str | None = None
 
 
 class PeriodRequest(BaseModel):

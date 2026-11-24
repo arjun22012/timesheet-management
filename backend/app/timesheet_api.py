@@ -522,8 +522,8 @@ def invite_employee(
         setup.id,
     )
     db.commit()
-    url = f"{settings.frontend_url}/invitations/{raw_token}"
-    preview = Mailer(settings).send(
+    url = f"{settings.frontend_url.rstrip('/')}/invitations/{raw_token}"
+    delivery = Mailer(settings).deliver(
         Mail(
             recipient=user.email,
             subject=f"Your {context.tenant.display_name} timesheet portal",
@@ -531,9 +531,17 @@ def invite_employee(
         )
     )
     set_tenant_context(db, str(context.tenant.id))
-    invite_event.processed_at = datetime.now(UTC)
-    db.commit()
-    return PortalInviteResult(status="INVITED", email=user.email, invitation_preview=preview)
+    if delivery.sent:
+        invite_event.processed_at = datetime.now(UTC)
+        db.commit()
+    return PortalInviteResult(
+        status="INVITED",
+        email=user.email,
+        invitation_preview=delivery.preview_path,
+        invite_url=url,
+        email_sent=delivery.sent,
+        email_error=delivery.error,
+    )
 
 
 @router.post(

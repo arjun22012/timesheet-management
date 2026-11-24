@@ -1062,6 +1062,9 @@ export type StaffInviteResult = {
   role: string;
   status: string;
   invitation_preview: string | null;
+  invite_url?: string | null;
+  email_sent?: boolean;
+  email_error?: string | null;
 };
 
 export function listStaff(email: string): Promise<StaffMember[]> {

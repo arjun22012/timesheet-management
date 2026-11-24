@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.database import set_tenant_context
-from app.mail import Mail, Mailer
+from app.mail import Mail, MailDelivery, Mailer
 from app.models import (
     ApplicationStatus,
     AuditEvent,
@@ -236,7 +236,7 @@ def activate_tenant(
     actor: User,
     settings: Settings,
     idempotency_key: str,
-) -> tuple[Tenant, str | None]:
+) -> tuple[Tenant, MailDelivery, str | None]:
     claim_idempotency_key(
         db,
         actor=actor,
@@ -246,7 +246,7 @@ def activate_tenant(
         tenant_id=tenant.id,
     )
     if tenant.status == TenantStatus.ACTIVE:
-        return tenant, None
+        return tenant, MailDelivery(sent=True), None
     if tenant.status != TenantStatus.APPROVED:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Tenant cannot be activated"
@@ -298,8 +298,8 @@ def activate_tenant(
     )
     db.commit()
 
-    invite_url = f"{settings.frontend_url}/invitations/{raw_token}"
-    preview = Mailer(settings).send(
+    invite_url = f"{settings.frontend_url.rstrip('/')}/invitations/{raw_token}"
+    delivery = Mailer(settings).deliver(
         Mail(
             recipient=user.email,
             subject=f"Activate your {tenant.display_name} workspace",
@@ -313,11 +313,11 @@ def activate_tenant(
     event = db.scalar(
         select(OutboxEvent).where(OutboxEvent.deduplication_key == f"tenant-activation:{tenant.id}")
     )
-    if event:
+    if event and delivery.sent:
         event.processed_at = datetime.now(UTC)
         db.commit()
     db.refresh(tenant)
-    return tenant, preview
+    return tenant, delivery, invite_url
 
 
 def accept_invitation(

@@ -26,6 +26,7 @@ export function Staff() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [role, setRole] = useState<string>("OPERATIONS_MANAGER");
   const [notice, setNotice] = useState<string | null>(null);
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
 
   const staff = useQuery({
     queryKey: ["staff", email, session?.tenantSlug],
@@ -43,11 +44,16 @@ export function Staff() {
     onSuccess: (result) => {
       setDisplayName("");
       setInviteEmail("");
-      setNotice(
-        result.invitation_preview
-          ? `Invite created for ${result.email}. Local mail preview: ${result.invitation_preview}`
-          : `Invite email sent to ${result.email}.`,
-      );
+      setInviteLink(result.invite_url ?? null);
+      if (result.email_sent === false) {
+        setNotice(
+          `Invite created for ${result.email}, but email delivery failed. Copy the invite link below and share it securely.`,
+        );
+      } else if (result.invitation_preview) {
+        setNotice(`Invite created for ${result.email}. Local mail preview: ${result.invitation_preview}`);
+      } else {
+        setNotice(`Invite email sent to ${result.email}.`);
+      }
       queryClient.invalidateQueries({ queryKey: ["staff", email, session?.tenantSlug] });
     },
   });
@@ -55,11 +61,16 @@ export function Staff() {
   const resend = useMutation({
     mutationFn: (membershipId: string) => resendStaffInvite(email, membershipId),
     onSuccess: (result) => {
-      setNotice(
-        result.invitation_preview
-          ? `Invite resent for ${result.email}. Local mail preview: ${result.invitation_preview}`
-          : `Invite email resent to ${result.email}.`,
-      );
+      setInviteLink(result.invite_url ?? null);
+      if (result.email_sent === false) {
+        setNotice(
+          `Invite refreshed for ${result.email}, but email delivery failed. Copy the invite link below and share it securely.`,
+        );
+      } else if (result.invitation_preview) {
+        setNotice(`Invite resent for ${result.email}. Local mail preview: ${result.invitation_preview}`);
+      } else {
+        setNotice(`Invite email resent to ${result.email}.`);
+      }
       queryClient.invalidateQueries({ queryKey: ["staff", email, session?.tenantSlug] });
     },
   });
@@ -67,6 +78,7 @@ export function Staff() {
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     setNotice(null);
+    setInviteLink(null);
     invite.mutate();
   }
 
@@ -119,6 +131,25 @@ export function Staff() {
         </label>
         {invite.error && <p className="error" role="alert">{(invite.error as Error).message}</p>}
         {notice && <p className="success-note" role="status">{notice}</p>}
+        {inviteLink && (
+          <label className="field">
+            <span className="field-label">Invite link (share with the teammate)</span>
+            <input value={inviteLink} readOnly aria-label="Invite link" onFocus={(e) => e.target.select()} />
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(inviteLink);
+                  setNotice("Invite link copied to clipboard.");
+                } catch {
+                  setNotice("Select the invite link and copy it manually.");
+                }
+              }}
+            >
+              Copy invite link
+            </button>
+          </label>
+        )}
         <button type="submit" disabled={invite.isPending || displayName.trim().length < 2}>
           {invite.isPending ? "Sending invite…" : "Send invite"}
         </button>

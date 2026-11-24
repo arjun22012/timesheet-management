@@ -46,6 +46,34 @@ def health() -> HealthResponse:
     return HealthResponse(status="ok")
 
 
+@router.post("/platform/mail-test", tags=["platform administration"])
+def mail_test(
+    actor: Actor = Depends(require_platform_admin),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, object]:
+    """Send a probe email to the signed-in platform admin (SMTP/Resend diagnostics)."""
+    from app.mail import Mail, Mailer
+
+    delivery = Mailer(settings).deliver(
+        Mail(
+            recipient=actor.user.email,
+            subject=f"{settings.app_name} mail probe",
+            text=(
+                f"Mail probe from {settings.app_name}.\n"
+                f"Backend={settings.mail_backend}\n"
+                f"If you received this, outbound invitations can send.\n"
+            ),
+        )
+    )
+    return {
+        "email_sent": delivery.sent,
+        "email_error": delivery.error,
+        "mail_backend": settings.mail_backend,
+        "recipient": actor.user.email,
+        "frontend_url": settings.frontend_url,
+    }
+
+
 @router.post(
     "/company-applications",
     response_model=CompanyApplicationRead,
@@ -161,7 +189,7 @@ def activate(
     )
     if application is None:
         raise HTTPException(status_code=409, detail="Tenant has no approved application")
-    activated, preview = activate_tenant(
+    activated, delivery, invite_url = activate_tenant(
         db,
         tenant,
         application,
@@ -169,7 +197,13 @@ def activate(
         settings,
         idempotency_key,
     )
-    return ActivationResult(tenant=TenantRead.model_validate(activated), invitation_preview=preview)
+    return ActivationResult(
+        tenant=TenantRead.model_validate(activated),
+        invitation_preview=delivery.preview_path,
+        invite_url=invite_url,
+        email_sent=delivery.sent,
+        email_error=delivery.error,
+    )
 
 
 class InvitationAcceptRequest(BaseModel):

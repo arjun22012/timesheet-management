@@ -131,6 +131,9 @@ class TenantContext(BaseModel):
 class ActivationResult(BaseModel):
     tenant: TenantRead
     invitation_preview: str | None = None
+    invite_url: str | None = None
+    email_sent: bool = True
+    email_error: str | None = None
 
 
 class HealthResponse(BaseModel):

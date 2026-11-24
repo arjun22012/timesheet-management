@@ -82,6 +82,9 @@ class StaffInviteResult(BaseModel):
     role: str
     status: str
     invitation_preview: str | None = None
+    invite_url: str | None = None
+    email_sent: bool = True
+    email_error: str | None = None
 
 
 def _require_staff_manager(role: str) -> None:
@@ -206,7 +209,7 @@ def invite_staff(
     db.commit()
 
     invite_url = f"{settings.frontend_url.rstrip('/')}/invitations/{raw_token}"
-    preview = Mailer(settings).send(
+    delivery = Mailer(settings).deliver(
         Mail(
             recipient=user.email,
             subject=f"Join {context.tenant.display_name} on {settings.app_name}",
@@ -223,7 +226,7 @@ def invite_staff(
     event = db.scalar(
         select(OutboxEvent).where(OutboxEvent.deduplication_key == f"staff-invite:{invitation.id}")
     )
-    if event:
+    if event and delivery.sent:
         event.processed_at = datetime.now(UTC)
         db.commit()
 
@@ -233,7 +236,10 @@ def invite_staff(
         email=user.email,
         role=membership.role,
         status=membership.status.value,
-        invitation_preview=preview,
+        invitation_preview=delivery.preview_path,
+        invite_url=invite_url,
+        email_sent=delivery.sent,
+        email_error=delivery.error,
     )
 
 
@@ -301,7 +307,7 @@ def resend_staff_invite(
     db.commit()
 
     invite_url = f"{settings.frontend_url.rstrip('/')}/invitations/{raw_token}"
-    preview = Mailer(settings).send(
+    delivery = Mailer(settings).deliver(
         Mail(
             recipient=user.email,
             subject=f"Reminder: join {context.tenant.display_name} on {settings.app_name}",
@@ -320,7 +326,7 @@ def resend_staff_invite(
             OutboxEvent.deduplication_key == f"staff-invite-resend:{invitation.id}"
         )
     )
-    if event:
+    if event and delivery.sent:
         event.processed_at = datetime.now(UTC)
         db.commit()
 
@@ -329,5 +335,8 @@ def resend_staff_invite(
         email=user.email,
         role=membership.role,
         status=membership.status.value,
-        invitation_preview=preview,
+        invitation_preview=delivery.preview_path,
+        invite_url=invite_url,
+        email_sent=delivery.sent,
+        email_error=delivery.error,
     )
