@@ -125,9 +125,20 @@ def ensure_super_admin(db: Session, settings: Settings) -> User:
         db.commit()
         db.refresh(user)
         return user
-    if not user.password_hash:
+    # Keep the bootstrap super-admin password in sync with WORKFORCE_SUPER_ADMIN_PASSWORD.
+    changed = False
+    if not user.password_hash or not verify_password(
+        settings.super_admin_password, user.password_hash
+    ):
         user.password_hash = hash_password(settings.super_admin_password)
-        user.display_name = user.display_name or settings.super_admin_name
+        changed = True
+    if not user.display_name:
+        user.display_name = settings.super_admin_name
+        changed = True
+    if not user.email_verified:
+        user.email_verified = True
+        changed = True
+    if changed:
         db.commit()
         db.refresh(user)
     return user
