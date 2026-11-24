@@ -125,8 +125,8 @@ function LoginForm() {
         <p className="eyebrow">GFT Connect</p>
         <h1>Sign in</h1>
         <p>
-          Use your enrolled work email. The platform super admin reviews company applications and
-          activates workspaces; invited users enroll through secure invitation links.
+          Sign in with your enrolled corporate email and password. New users receive a secure
+          enrollment link from their company administrator.
         </p>
       </div>
       <form className="card form-grid login-form" onSubmit={onSubmit} noValidate>
@@ -433,7 +433,7 @@ export function navItemsForSession(session: AuthSession | null): Array<{ to: str
     case "company_admin":
       return [
         { to: "/home", label: "Home" },
-        { to: "/staff", label: "Staff" },
+        { to: "/staff", label: "Users" },
         { to: "/operations", label: "Operations" },
         { to: "/workforce", label: "Workforce" },
         { to: "/documents", label: "Documents" },

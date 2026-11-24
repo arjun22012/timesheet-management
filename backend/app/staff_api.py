@@ -89,7 +89,10 @@ class StaffInviteResult(BaseModel):
 
 def _require_staff_manager(role: str) -> None:
     if role not in STAFF_MANAGER_ROLES:
-        raise HTTPException(status_code=403, detail="Company admin access required")
+        raise HTTPException(
+            status_code=403,
+            detail="User management requires a company administrator role",
+        )
 
 
 @router.get("", response_model=list[StaffMemberRead])
@@ -137,8 +140,8 @@ def invite_staff(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                "That is your own signed-in email — you are already a member. "
-                "Invite a different work email address."
+                "You cannot invite your own signed-in email address. "
+                "Enter a different corporate email for the new user."
             ),
         )
 
