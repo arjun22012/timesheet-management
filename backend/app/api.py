@@ -46,17 +46,27 @@ def health() -> HealthResponse:
     return HealthResponse(status="ok")
 
 
+class MailTestRequest(BaseModel):
+    recipient: str | None = Field(default=None, max_length=320)
+
+
 @router.post("/platform/mail-test", tags=["platform administration"])
 def mail_test(
+    payload: MailTestRequest | None = None,
     actor: Actor = Depends(require_platform_admin),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, object]:
-    """Send a probe email to the signed-in platform admin (SMTP/Resend diagnostics)."""
+    """Send a probe email (SMTP/Resend diagnostics). Defaults to the signed-in admin."""
     from app.mail import Mail, Mailer
 
+    recipient = (
+        (payload.recipient if payload and payload.recipient else None)
+        or settings.smtp_username
+        or actor.user.email
+    )
     delivery = Mailer(settings).deliver(
         Mail(
-            recipient=actor.user.email,
+            recipient=recipient.strip(),
             subject=f"{settings.app_name} mail probe",
             text=(
                 f"Mail probe from {settings.app_name}.\n"
@@ -69,7 +79,7 @@ def mail_test(
         "email_sent": delivery.sent,
         "email_error": delivery.error,
         "mail_backend": settings.mail_backend,
-        "recipient": actor.user.email,
+        "recipient": recipient,
         "frontend_url": settings.frontend_url,
     }
 

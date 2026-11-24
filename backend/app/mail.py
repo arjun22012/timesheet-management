@@ -165,6 +165,9 @@ class Mailer:
             headers={
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
+                "Accept": "application/json",
+                # Some edge WAFs reject the default Python-urllib user agent (CF 1010).
+                "User-Agent": f"{self.settings.app_name}/1.0 (+https://gft-connect.pages.dev)",
             },
             method="POST",
         )
