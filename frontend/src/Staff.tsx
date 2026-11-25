@@ -65,8 +65,13 @@ export function Staff() {
       setInviteEmail("");
       setInviteLink(result.invite_url ?? null);
       if (result.email_sent === false) {
+        const domainHint = /verify a domain|own email address|onboarding@resend\.dev/i.test(
+          result.email_error ?? "",
+        )
+          ? " Outbound email is still in Resend sandbox mode — verify a sending domain at resend.com/domains, then set WORKFORCE_SMTP_FROM to an address on that domain."
+          : "";
         setNotice(
-          `Invitation created for ${result.email}, but email delivery could not be completed. Share the secure enrollment link below with the recipient.`,
+          `Invitation created for ${result.email}, but email was not delivered.${domainHint} Share the secure enrollment link below with the recipient.`,
         );
       } else {
         setNotice(`Invitation sent to ${result.email}.`);
@@ -80,8 +85,13 @@ export function Staff() {
     onSuccess: (result) => {
       setInviteLink(result.invite_url ?? null);
       if (result.email_sent === false) {
+        const domainHint = /verify a domain|own email address|onboarding@resend\.dev/i.test(
+          result.email_error ?? "",
+        )
+          ? " Outbound email is still in Resend sandbox mode — verify a sending domain at resend.com/domains, then set WORKFORCE_SMTP_FROM to an address on that domain."
+          : "";
         setNotice(
-          `Invitation renewed for ${result.email}, but email delivery could not be completed. Share the secure enrollment link below with the recipient.`,
+          `Invitation renewed for ${result.email}, but email was not delivered.${domainHint} Share the secure enrollment link below with the recipient.`,
         );
       } else {
         setNotice(`Invitation resent to ${result.email}.`);
