@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     session_secret: str = "local-development-session-secret-change-me"
     session_ttl_hours: int = 12
     seed_demo_data: bool = False
-    mail_backend: Literal["file", "smtp", "resend"] = "file"
+    mail_backend: Literal["file", "smtp", "resend", "brevo", "webhook"] = "file"
     mail_outbox_path: Path = Path("var/mail")
     document_storage_backend: Literal["local", "s3"] = "local"
     document_storage_path: Path = Path("var/uploads")
@@ -45,6 +45,11 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     # HTTPS transactional mail (recommended on Railway / cloud hosts where SMTP is blocked).
     resend_api_key: str | None = None
+    # Brevo (Sendinblue): free sender verification by email code — no custom domain required.
+    brevo_api_key: str | None = None
+    # Generic HTTPS mail relay (e.g. Google Apps Script Web App that sends via Gmail).
+    mail_webhook_url: str | None = None
+    mail_webhook_secret: str | None = None
     invitation_ttl_hours: int = 48
     password_reset_ttl_hours: int = 2
     app_name: str = "GFT Connect"
@@ -111,6 +116,14 @@ class Settings(BaseSettings):
                 raise ValueError("WORKFORCE_RESEND_API_KEY is required for the resend mail backend")
             if not (self.smtp_from or self.smtp_username):
                 raise ValueError("Set WORKFORCE_SMTP_FROM (or USERNAME) as the Resend From address")
+        if self.mail_backend == "brevo":
+            if not (self.brevo_api_key or "").strip():
+                raise ValueError("WORKFORCE_BREVO_API_KEY is required for the brevo mail backend")
+            if not (self.smtp_from or self.smtp_username):
+                raise ValueError("Set WORKFORCE_SMTP_FROM to your verified Brevo sender email")
+        if self.mail_backend == "webhook":
+            if not (self.mail_webhook_url or "").strip():
+                raise ValueError("WORKFORCE_MAIL_WEBHOOK_URL is required for the webhook mail backend")
         return self
 
     @property

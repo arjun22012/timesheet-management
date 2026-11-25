@@ -42,6 +42,7 @@ export function Staff() {
   const [role, setRole] = useState<string>("OPERATIONS_MANAGER");
   const [notice, setNotice] = useState<string | null>(null);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [lastInviteEmail, setLastInviteEmail] = useState<string | null>(null);
 
   const staff = useQuery({
     queryKey: ["staff", email, session?.tenantSlug],
@@ -63,15 +64,11 @@ export function Staff() {
     onSuccess: (result) => {
       setDisplayName("");
       setInviteEmail("");
+      setLastInviteEmail(result.email);
       setInviteLink(result.invite_url ?? null);
       if (result.email_sent === false) {
-        const domainHint = /verify a domain|own email address|onboarding@resend\.dev/i.test(
-          result.email_error ?? "",
-        )
-          ? " Outbound email is still in Resend sandbox mode — verify a sending domain at resend.com/domains, then set WORKFORCE_SMTP_FROM to an address on that domain."
-          : "";
         setNotice(
-          `Invitation created for ${result.email}, but email was not delivered.${domainHint} Share the secure enrollment link below with the recipient.`,
+          `Invitation created for ${result.email}, but email was not delivered. Share the enrollment link below (copy, email, or WhatsApp).`,
         );
       } else {
         setNotice(`Invitation sent to ${result.email}.`);
@@ -83,15 +80,11 @@ export function Staff() {
   const resend = useMutation({
     mutationFn: (membershipId: string) => resendStaffInvite(email, membershipId),
     onSuccess: (result) => {
+      setLastInviteEmail(result.email);
       setInviteLink(result.invite_url ?? null);
       if (result.email_sent === false) {
-        const domainHint = /verify a domain|own email address|onboarding@resend\.dev/i.test(
-          result.email_error ?? "",
-        )
-          ? " Outbound email is still in Resend sandbox mode — verify a sending domain at resend.com/domains, then set WORKFORCE_SMTP_FROM to an address on that domain."
-          : "";
         setNotice(
-          `Invitation renewed for ${result.email}, but email was not delivered.${domainHint} Share the secure enrollment link below with the recipient.`,
+          `Invitation renewed for ${result.email}, but email was not delivered. Share the enrollment link below (copy, email, or WhatsApp).`,
         );
       } else {
         setNotice(`Invitation resent to ${result.email}.`);
@@ -99,6 +92,22 @@ export function Staff() {
       queryClient.invalidateQueries({ queryKey: ["staff", email, session?.tenantSlug] });
     },
   });
+
+  function shareMailto(link: string, recipient?: string) {
+    const subject = encodeURIComponent("GFT Connect enrollment");
+    const body = encodeURIComponent(
+      `You have been invited to GFT Connect.\n\nOpen this secure enrollment link to set your password and join:\n${link}\n`,
+    );
+    const to = recipient ? encodeURIComponent(recipient) : "";
+    window.open(`mailto:${to}?subject=${subject}&body=${body}`, "_blank", "noopener,noreferrer");
+  }
+
+  function shareWhatsApp(link: string) {
+    const text = encodeURIComponent(
+      `You have been invited to GFT Connect. Open this secure enrollment link to join:\n${link}`,
+    );
+    window.open(`https://wa.me/?text=${text}`, "_blank", "noopener,noreferrer");
+  }
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -167,7 +176,7 @@ export function Staff() {
             {invite.error && <p className="error" role="alert">{(invite.error as Error).message}</p>}
             {notice && <p className="success-note" role="status">{notice}</p>}
             {inviteLink && (
-              <label className="field">
+              <div className="field">
                 <span className="field-label">Enrollment link</span>
                 <input
                   value={inviteLink}
@@ -175,20 +184,31 @@ export function Staff() {
                   aria-label="Enrollment link"
                   onFocus={(e) => e.target.select()}
                 />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(inviteLink);
-                      setNotice("Enrollment link copied.");
-                    } catch {
-                      setNotice("Select the enrollment link and copy it manually.");
-                    }
-                  }}
-                >
-                  Copy link
-                </button>
-              </label>
+                <div className="row-actions" style={{ marginTop: "0.5rem" }}>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(inviteLink);
+                        setNotice("Enrollment link copied.");
+                      } catch {
+                        setNotice("Select the enrollment link and copy it manually.");
+                      }
+                    }}
+                  >
+                    Copy link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => shareMailto(inviteLink, lastInviteEmail || undefined)}
+                  >
+                    Email link
+                  </button>
+                  <button type="button" onClick={() => shareWhatsApp(inviteLink)}>
+                    WhatsApp
+                  </button>
+                </div>
+              </div>
             )}
             <button type="submit" disabled={invite.isPending || displayName.trim().length < 2}>
               {invite.isPending ? "Sending invitation…" : "Send invitation"}

@@ -47,13 +47,16 @@ WORKFORCE_SESSION_SECRET=<random-32+-chars>
 WORKFORCE_FRONTEND_URL=https://app.yourdomain.com
 WORKFORCE_ENVIRONMENT=production
 WORKFORCE_DEV_AUTH_ENABLED=false
-WORKFORCE_MAIL_BACKEND=smtp
-WORKFORCE_SMTP_HOST=smtp.gmail.com
-WORKFORCE_SMTP_PORT=587
-WORKFORCE_SMTP_STARTTLS=true
-WORKFORCE_SMTP_USERNAME=you@gmail.com
-WORKFORCE_SMTP_PASSWORD=<app-password>
+# Prefer HTTPS mail on Railway (SMTP to Gmail times out).
+# Option A — Brevo free (verify sender email; no custom domain; ~300/day):
+WORKFORCE_MAIL_BACKEND=brevo
+WORKFORCE_BREVO_API_KEY=<xkeysib-…>
 WORKFORCE_SMTP_FROM=you@gmail.com
+# Option B — Gmail Apps Script webhook (backend/scripts/gmail_mail_webhook.gs):
+# WORKFORCE_MAIL_BACKEND=webhook
+# WORKFORCE_MAIL_WEBHOOK_URL=https://script.google.com/macros/s/…/exec
+# WORKFORCE_MAIL_WEBHOOK_SECRET=<secret>
+# Resend sandbox cannot email arbitrary recipients without a verified domain.
 WORKFORCE_DOCUMENT_STORAGE_BACKEND=s3
 ```
 

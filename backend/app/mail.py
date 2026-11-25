@@ -68,8 +68,13 @@ class Mailer:
             return MailDelivery(sent=True, preview_path=self._write_preview(mail))
 
         try:
-            if self.settings.mail_backend == "resend":
+            backend = self.settings.mail_backend
+            if backend == "resend":
                 self._send_resend(mail)
+            elif backend == "brevo":
+                self._send_brevo(mail)
+            elif backend == "webhook":
+                self._send_webhook(mail)
             else:
                 self._send_smtp(mail)
             return MailDelivery(sent=True)
@@ -179,6 +184,84 @@ class Mailer:
         except urllib.error.HTTPError as exc:
             body = exc.read().decode("utf-8", errors="replace")
             raise RuntimeError(f"Resend HTTP {exc.code}: {body}") from exc
+
+    def _send_brevo(self, mail: Mail) -> None:
+        """Brevo HTTPS API — verified sender email only; no custom domain required."""
+        api_key = (self.settings.brevo_api_key or "").strip()
+        if not api_key:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Outbound mail is not configured (missing WORKFORCE_BREVO_API_KEY)",
+            )
+        sender = (self.settings.smtp_from or self.settings.smtp_username or "").strip()
+        if not sender:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Outbound mail is not configured (missing From address)",
+            )
+        payload = {
+            "sender": {"name": self.settings.app_name, "email": sender},
+            "to": [{"email": mail.recipient}],
+            "subject": mail.subject,
+            "textContent": mail.text,
+        }
+        request = urllib.request.Request(
+            "https://api.brevo.com/v3/smtp/email",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "api-key": api_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": f"{self.settings.app_name}/1.0 (+https://gft-connect.pages.dev)",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                if response.status >= 300:
+                    body = response.read().decode("utf-8", errors="replace")
+                    raise RuntimeError(f"Brevo HTTP {response.status}: {body}")
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Brevo HTTP {exc.code}: {body}") from exc
+
+    def _send_webhook(self, mail: Mail) -> None:
+        """POST JSON to a relay (e.g. Google Apps Script Web App using GmailApp)."""
+        url = (self.settings.mail_webhook_url or "").strip()
+        if not url:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Outbound mail is not configured (missing WORKFORCE_MAIL_WEBHOOK_URL)",
+            )
+        sender = (self.settings.smtp_from or self.settings.smtp_username or "").strip()
+        payload: dict[str, object] = {
+            "to": mail.recipient,
+            "subject": mail.subject,
+            "text": mail.text,
+            "from": sender or None,
+            "app": self.settings.app_name,
+        }
+        secret = (self.settings.mail_webhook_secret or "").strip()
+        if secret:
+            payload["secret"] = secret
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": f"{self.settings.app_name}/1.0 (+https://gft-connect.pages.dev)",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=45) as response:
+                if response.status >= 300:
+                    body = response.read().decode("utf-8", errors="replace")
+                    raise RuntimeError(f"Mail webhook HTTP {response.status}: {body}")
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Mail webhook HTTP {exc.code}: {body}") from exc
 
     def _write_preview(self, mail: Mail) -> str:
         outbox = Path(self.settings.mail_outbox_path)
