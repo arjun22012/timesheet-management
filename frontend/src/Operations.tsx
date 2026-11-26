@@ -189,20 +189,23 @@ function ClientOnboarding() {
         <Field label="Website" error={form.formState.errors.website?.message}><input {...form.register("website")} type="url" /></Field>
         <Field label="Tax identifier"><input {...form.register("tax_identifier")} /></Field>
         <h2>Registered address</h2>
-        <Field label="Address line 1"><input {...form.register("address_line1")} /></Field>
+        <Field label="Address line 1" error={form.formState.errors.address_line1?.message}><input {...form.register("address_line1")} /></Field>
         <Field label="Address line 2"><input {...form.register("address_line2")} /></Field>
-        <Field label="City"><input {...form.register("city")} /></Field>
+        <Field label="City" error={form.formState.errors.city?.message}><input {...form.register("city")} /></Field>
         <Field label="State / region"><input {...form.register("region")} /></Field>
-        <Field label="Postal code"><input {...form.register("postal_code")} /></Field>
-        <Field label="Country code"><input {...form.register("country")} maxLength={2} /></Field>
+        <Field label="Postal code" error={form.formState.errors.postal_code?.message}><input {...form.register("postal_code")} /></Field>
+        <Field label="Country code" error={form.formState.errors.country?.message}><input {...form.register("country")} maxLength={2} /></Field>
         <h2>Contacts</h2>
-        <Field label="Primary contact name"><input {...form.register("primary_contact_name")} /></Field>
+        <Field label="Primary contact name" error={form.formState.errors.primary_contact_name?.message}><input {...form.register("primary_contact_name")} /></Field>
         <Field label="Primary contact title"><input {...form.register("primary_contact_title")} /></Field>
-        <Field label="Primary contact email"><input {...form.register("primary_contact_email")} type="email" /></Field>
-        <Field label="Primary contact phone"><input {...form.register("primary_contact_phone")} placeholder="+442071234567" /></Field>
+        <Field label="Primary contact email" error={form.formState.errors.primary_contact_email?.message}><input {...form.register("primary_contact_email")} type="email" /></Field>
+        <Field label="Primary contact phone" error={form.formState.errors.primary_contact_phone?.message}><input {...form.register("primary_contact_phone")} placeholder="+442071234567" /></Field>
         <Field label="Billing contact name"><input {...form.register("billing_contact_name")} /></Field>
-        <Field label="Billing contact email"><input {...form.register("billing_contact_email")} type="email" /></Field>
+        <Field label="Billing contact email" error={form.formState.errors.billing_contact_email?.message}><input {...form.register("billing_contact_email")} type="email" /></Field>
         <Field label="Notes"><textarea {...form.register("notes")} /></Field>
+        {form.formState.isSubmitted && Object.keys(form.formState.errors).length > 0 && (
+          <p className="error form-span" role="alert">Fix the highlighted fields before creating the client.</p>
+        )}
         {mutation.error && <p className="error" role="alert">{mutation.error.message}</p>}
         {mutation.isSuccess && <SuccessMessage text="Client onboarded." />}
         <button disabled={mutation.isPending}>Create client</button>
@@ -255,10 +258,10 @@ function ImplementationOnboarding() {
           <p className="muted">Delivery ownership linked to a client.</p>
         </div>
         <Field label="Client" error={form.formState.errors.client_id?.message}><select {...form.register("client_id")}><option value="">Select client</option>{clients.data?.map((item) => <option key={item.id} value={item.id}>{item.display_name}</option>)}</select></Field>
-        <Field label="Implementation code"><input {...form.register("code")} /></Field>
-        <Field label="Name"><input {...form.register("name")} /></Field>
+        <Field label="Implementation code" error={form.formState.errors.code?.message}><input {...form.register("code")} /></Field>
+        <Field label="Name" error={form.formState.errors.name?.message}><input {...form.register("name")} /></Field>
         <Field label="Status"><select {...form.register("status")}><option>PLANNED</option><option>IN_PROGRESS</option><option>LIVE</option><option>ON_HOLD</option><option>CLOSED</option></select></Field>
-        <Field label="Description"><textarea {...form.register("description")} /></Field>
+        <Field label="Description" error={form.formState.errors.description?.message}><textarea {...form.register("description")} /></Field>
         <Field label="Planned start"><input {...form.register("planned_start_date")} type="date" /></Field>
         <Field label="Target go-live" error={form.formState.errors.target_go_live_date?.message}><input {...form.register("target_go_live_date")} type="date" /></Field>
         <h2>Technology</h2>
@@ -341,13 +344,13 @@ function VendorOnboarding() {
           <h2>1. Vendor assignment</h2>
           <p className="muted">Link vendor services to client and implementation.</p>
         </div>
-        <Field label="Client"><select {...form.register("client_id")}><option value="">Select client</option>{clients.data?.map((item) => <option key={item.id} value={item.id}>{item.display_name}</option>)}</select></Field>
-        <Field label="Implementation"><select {...form.register("implementation_id")} disabled={!selectedClient}><option value="">Select implementation</option>{implementations.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-        <Field label="Vendor code"><input {...form.register("code")} /></Field>
+        <Field label="Client" error={form.formState.errors.client_id?.message}><select {...form.register("client_id")}><option value="">Select client</option>{clients.data?.map((item) => <option key={item.id} value={item.id}>{item.display_name}</option>)}</select></Field>
+        <Field label="Implementation" error={form.formState.errors.implementation_id?.message}><select {...form.register("implementation_id")} disabled={!selectedClient}><option value="">Select implementation</option>{implementations.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+        <Field label="Vendor code" error={form.formState.errors.code?.message}><input {...form.register("code")} /></Field>
         <Field label="Status"><select {...form.register("status")}><option>ACTIVE</option><option>INACTIVE</option></select></Field>
-        <Field label="Legal name"><input {...form.register("legal_name")} /></Field>
+        <Field label="Legal name" error={form.formState.errors.legal_name?.message}><input {...form.register("legal_name")} /></Field>
         <Field label="Trading name"><input {...form.register("trading_name")} /></Field>
-        <Field label="Vendor type"><input {...form.register("vendor_type")} /></Field>
+        <Field label="Vendor type" error={form.formState.errors.vendor_type?.message}><input {...form.register("vendor_type")} /></Field>
         <Field label="Website"><input {...form.register("website")} type="url" /></Field>
         <h2>Registered address</h2>
         <Field label="Address line 1"><input {...form.register("address_line1")} /></Field>

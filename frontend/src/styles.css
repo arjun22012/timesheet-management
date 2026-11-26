@@ -441,6 +441,15 @@ footer span:first-child {
   justify-content: space-between;
 }
 
+.empty-state { gap: 1rem; }
+.setup-steps {
+  color: var(--ink-muted);
+  margin: 0;
+  padding-left: 1.25rem;
+}
+.setup-steps li { margin: 0.35rem 0; }
+.form-span { grid-column: 1 / -1; }
+
 @media (max-width: 720px) {
   .form-grid,
   .form-grid.compact {
@@ -448,6 +457,21 @@ footer span:first-child {
   }
   .workspace-grid { grid-template-columns: 1fr; }
   .list-row { align-items: stretch; flex-direction: column; }
+  .page-stack { gap: 1rem; }
+  .form-section,
+  .onboarding-stack { gap: 0.85rem; }
+  .form-section-heading h2 { font-size: 1.05rem; }
+  .button-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .button-row > button,
+  .button-row > a { width: 100%; }
+  .metric-grid { grid-template-columns: 1fr 1fr; }
+  .section-nav {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
 }
 
 .session-badge {

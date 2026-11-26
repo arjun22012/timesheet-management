@@ -123,6 +123,70 @@ export function Accounts() {
         {session?.email && <p className="session-inline">Signed in as {email}</p>}
       </div>
 
+      {isFinance && (entities.data?.length ?? 0) === 0 && (
+        <div className="card form-section empty-state">
+          <div className="form-section-heading">
+            <h2>Billing setup required</h2>
+            <p className="muted">
+              This workspace has no legal entity yet. Create one to unlock invoice drafts, numbering,
+              and payment posting. You can refine bank details after the first entity exists.
+            </p>
+          </div>
+          <ol className="setup-steps">
+            <li>Add a legal entity with invoice numbering.</li>
+            <li>Configure billing terms on a project.</li>
+            <li>Set assignment rates, then calculate drafts from approved timesheets.</li>
+          </ol>
+          <div className="button-row">
+            <button
+              type="button"
+              onClick={() =>
+                createLegalEntity(
+                  {
+                    code: `ENTITY${Date.now()}`,
+                    registered_name: "New Legal Entity Ltd",
+                    registration_number: `REG-${Date.now()}`,
+                    jurisdiction: "GB",
+                    tax_identifier: "GB-PENDING",
+                    address_line1: "1 Finance Square",
+                    city: "London",
+                    postal_code: "EC1A 1AA",
+                    country: "GB",
+                    base_currency: "GBP",
+                  },
+                  email,
+                ).then((entity) => {
+                  createInvoiceSettings(
+                    {
+                      legal_entity_id: entity.id,
+                      invoice_prefix: "INV",
+                      credit_prefix: "CN",
+                      default_payment_terms_days: 30,
+                      bank_instructions: "Configure production bank details securely.",
+                    },
+                    email,
+                  );
+                  queryClient.invalidateQueries({ queryKey: ["legal-entities"] });
+                })
+              }
+            >
+              Create legal entity + numbering
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                const panel = document.getElementById("billing-setup");
+                if (panel instanceof HTMLDetailsElement) panel.open = true;
+                panel?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+            >
+              Jump to billing setup
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="workspace-grid">
         <div className="card form-section">
           <div className="form-section-heading">
@@ -316,7 +380,7 @@ export function Accounts() {
       )}
 
       {isFinance && (
-        <details className="card form-section">
+        <details className="card form-section" id="billing-setup" open={(entities.data?.length ?? 0) === 0}>
           <summary>
             <strong>5. Billing setup</strong>
             <span className="muted"> — legal entities, terms, and rates</span>

@@ -52,7 +52,7 @@ from app.billing_schemas import (
 )
 from app.config import Settings, get_settings
 from app.database import get_db, set_tenant_context
-from app.document_storage import resolve_document_path, validate_and_store
+from app.document_storage import discard_stored, resolve_document_path, validate_and_store
 from app.mail import Mail, Mailer
 from app.models import AuditEvent, Client, OutboxEvent
 from app.security import Actor, get_actor, resolve_tenant
@@ -977,7 +977,7 @@ def issue_invoice(
         db.refresh(invoice)
     except Exception:
         db.rollback()
-        stored.path.unlink(missing_ok=True)
+        discard_stored(stored, settings)
         raise
     return detail(db, invoice)
 

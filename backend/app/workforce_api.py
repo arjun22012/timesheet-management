@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.database import get_db
-from app.document_storage import resolve_document_path, validate_and_store
+from app.document_storage import discard_stored, resolve_document_path, validate_and_store
 from app.models import AuditEvent, Vendor
 from app.security import Actor, get_actor, resolve_tenant
 from app.services import claim_idempotency_key
@@ -418,7 +418,7 @@ def create_document(
             db.refresh(extraction)
     except Exception:
         db.rollback()
-        stored.path.unlink(missing_ok=True)
+        discard_stored(stored, settings)
         raise
     return document, extraction, stored.path
 

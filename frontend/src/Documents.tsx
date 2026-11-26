@@ -99,6 +99,54 @@ export function Documents() {
         <p>Tenant-scoped, versioned records with holds, retention, disposal, and reviewable extraction.</p>
       </div>
 
+      {(!categories.data || categories.data.length === 0) && (
+        <div className="card form-section empty-state">
+          <div className="form-section-heading">
+            <h2>Set up document categories</h2>
+            <p className="muted">
+              Categories are required before uploads. Defaults are created automatically on first visit;
+              use the buttons below if the list is still empty.
+            </p>
+          </div>
+          <div className="button-row">
+            <button
+              type="button"
+              onClick={() =>
+                Promise.all([
+                  createDocumentCategory({
+                    name: "Master Service Agreements",
+                    allowed_document_types: ["MSA"],
+                    expiry_required: false,
+                    sensitivity: "CONFIDENTIAL",
+                  }),
+                  createDocumentCategory({
+                    name: "Purchase Orders",
+                    allowed_document_types: ["PO"],
+                    expiry_required: true,
+                    sensitivity: "CONFIDENTIAL",
+                  }),
+                  createDocumentCategory({
+                    name: "Contracts",
+                    allowed_document_types: ["OTHER_CONTRACT"],
+                    expiry_required: true,
+                    sensitivity: "CONFIDENTIAL",
+                  }),
+                ]).then(() => queryClient.invalidateQueries({ queryKey: ["document-categories"] }))
+              }
+            >
+              Create default categories
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => queryClient.invalidateQueries({ queryKey: ["document-categories"] })}
+            >
+              Refresh categories
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="workspace-grid">
         <form className="card form-section form-grid" onSubmit={submitUpload}>
           <div className="form-section-heading">
@@ -209,25 +257,45 @@ export function Documents() {
         </div>
       )}
 
-      <details className="card">
-        <summary>Repository configuration</summary>
-        <button onClick={() => createDocumentCategory({
-          name: `Custom contracts ${Date.now()}`,
-          allowed_document_types: ["OTHER_CONTRACT"],
-          expiry_required: false,
-          sensitivity: "CONFIDENTIAL",
-        }).then(() => queryClient.invalidateQueries({ queryKey: ["document-categories"] }))}>
-          Add custom contract category
-        </button>
-        <button className="secondary" onClick={() => createRetentionPolicy({
-          name: `Seven-year archive ${Date.now()}`,
-          retention_days: 2557,
-          disposal_action: "ARCHIVE",
-          review_required: true,
-        }).then(() => queryClient.invalidateQueries({ queryKey: ["retention-policies"] }))}>
-          Add seven-year retention policy
-        </button>
-        <p>{disposals.data?.length ?? 0} disposal request(s) recorded.</p>
+      <details className="card form-section">
+        <summary>
+          <strong>4. Repository configuration</strong>
+          <span className="muted"> — categories, retention, disposal</span>
+        </summary>
+        <p className="muted">
+          {categories.data?.length ?? 0} categor{(categories.data?.length ?? 0) === 1 ? "y" : "ies"} ·{" "}
+          {policies.data?.length ?? 0} retention polic{(policies.data?.length ?? 0) === 1 ? "y" : "ies"} ·{" "}
+          {disposals.data?.length ?? 0} disposal request(s).
+        </p>
+        <div className="button-row">
+          <button
+            type="button"
+            onClick={() =>
+              createDocumentCategory({
+                name: `Custom contracts ${Date.now()}`,
+                allowed_document_types: ["OTHER_CONTRACT"],
+                expiry_required: false,
+                sensitivity: "CONFIDENTIAL",
+              }).then(() => queryClient.invalidateQueries({ queryKey: ["document-categories"] }))
+            }
+          >
+            Add custom contract category
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() =>
+              createRetentionPolicy({
+                name: `Seven-year archive ${Date.now()}`,
+                retention_days: 2557,
+                disposal_action: "ARCHIVE",
+                review_required: true,
+              }).then(() => queryClient.invalidateQueries({ queryKey: ["retention-policies"] }))
+            }
+          >
+            Add seven-year retention policy
+          </button>
+        </div>
       </details>
     </section>
   );

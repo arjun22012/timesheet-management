@@ -9,6 +9,7 @@ import {
   getTimesheet,
   getTimesheetDashboard,
   inviteTimesheetWorker,
+  listStaff,
   listTimesheetAssignments,
   listTimesheetNotifications,
   listTimesheetPolicies,
@@ -20,12 +21,27 @@ import {
   runTimesheetReminders,
   saveTimesheetEntries,
   submitTimesheet,
+  type StaffMember,
   type TimesheetDetail,
   type TimesheetEntry,
   uploadTimesheetDocument,
   withdrawTimesheet,
 } from "./api";
 import { useAuth } from "./auth";
+
+const CLIENT_REVIEWER_ROLES = new Set(["CLIENT_REVIEWER"]);
+const EMPLOYER_REVIEWER_ROLES = new Set([
+  "COMPANY_ADMIN",
+  "OPERATIONS_MANAGER",
+  "TIMESHEET_APPROVER",
+  "COMPLIANCE_MANAGER",
+]);
+
+function reviewerOptions(members: StaffMember[] | undefined, roles: Set<string>) {
+  return (members ?? []).filter(
+    (member) => member.status === "ACTIVE" && roles.has(member.role.toUpperCase()),
+  );
+}
 
 function datesBetween(start: string, end: string): string[] {
   const values: string[] = [];
@@ -277,6 +293,19 @@ export function Timesheets() {
     queryFn: () => listTimesheetAssignments(userEmail),
     enabled: enabled && isAdmin,
   });
+  const staff = useQuery({
+    queryKey: ["staff", userEmail, session?.tenantSlug],
+    queryFn: () => listStaff(userEmail),
+    enabled: enabled && isAdmin,
+  });
+  const clientReviewers = useMemo(
+    () => reviewerOptions(staff.data, CLIENT_REVIEWER_ROLES),
+    [staff.data],
+  );
+  const employerReviewers = useMemo(
+    () => reviewerOptions(staff.data, EMPLOYER_REVIEWER_ROLES),
+    [staff.data],
+  );
   const versions = useQuery({
     queryKey: ["timesheet-versions", selectedId, userEmail],
     queryFn: () => listTimesheetVersions(selectedId!, userEmail),
@@ -616,6 +645,7 @@ export function Timesheets() {
               <h2>6. Connect assignment</h2>
               <p className="muted">
                 Match the employee portal user by work email after assigning them to a project.
+                Reviewers must already be active staff members.
               </p>
             </div>
             <label className="field">
@@ -649,14 +679,39 @@ export function Timesheets() {
               <input name="effective_end" type="date" />
             </label>
             <label className="field">
-              <span>Client reviewer email</span>
-              <input name="client_reviewer_email" type="email" required />
+              <span>Client reviewer</span>
+              <select name="client_reviewer_email" required defaultValue="">
+                <option value="" disabled>
+                  {clientReviewers.length ? "Select client reviewer" : "No active client reviewers — invite via Staff first"}
+                </option>
+                {clientReviewers.map((member) => (
+                  <option key={member.membership_id} value={member.email}>
+                    {member.display_name} · {member.email}
+                  </option>
+                ))}
+              </select>
             </label>
             <label className="field">
-              <span>Employer reviewer email</span>
-              <input name="employer_reviewer_email" type="email" required />
+              <span>Employer reviewer</span>
+              <select name="employer_reviewer_email" required defaultValue={userEmail}>
+                <option value="" disabled>
+                  {employerReviewers.length ? "Select employer reviewer" : "No active employer reviewers"}
+                </option>
+                {employerReviewers.map((member) => (
+                  <option key={member.membership_id} value={member.email}>
+                    {member.display_name} · {member.email}
+                  </option>
+                ))}
+              </select>
             </label>
-            <button type="submit">Create setup</button>
+            {staff.isError && (
+              <p className="error form-span" role="alert">
+                Could not load staff reviewers. Open Staff and ensure reviewers are invited and active.
+              </p>
+            )}
+            <button type="submit" disabled={!clientReviewers.length || !employerReviewers.length}>
+              Create setup
+            </button>
           </form>
 
           <div className="card form-section stack-gap">

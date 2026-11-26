@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.database import get_db, set_tenant_context
-from app.document_storage import resolve_document_path, validate_and_store
+from app.document_storage import discard_stored, resolve_document_path, validate_and_store
 from app.mail import Mail, Mailer
 from app.models import (
     AuditEvent,
@@ -1157,7 +1157,7 @@ def upload_supporting_document(
         db.commit()
     except Exception:
         db.rollback()
-        stored.path.unlink(missing_ok=True)
+        discard_stored(stored, settings)
         raise
     return {
         "id": document.id,

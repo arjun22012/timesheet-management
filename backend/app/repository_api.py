@@ -10,7 +10,12 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.database import get_db, set_tenant_context
-from app.document_storage import resolve_document_path, validate_and_store
+from app.document_storage import (
+    delete_object_key,
+    discard_stored,
+    resolve_document_path,
+    validate_and_store,
+)
 from app.models import AuditEvent, Client, Implementation, Vendor
 from app.repository_schemas import (
     CategoryCreate,
@@ -77,6 +82,40 @@ def audit(
     )
 
 
+DEFAULT_DOCUMENT_CATEGORIES: tuple[tuple[str, list[str], bool], ...] = (
+    ("Master Service Agreements", ["MSA"], False),
+    ("Purchase Orders", ["PO"], True),
+    ("Contracts", ["OTHER_CONTRACT"], True),
+)
+
+
+def ensure_default_document_categories(
+    db: Session,
+    *,
+    tenant_id,
+    actor_id,
+) -> None:
+    """Seed standard categories when a tenant repository is empty."""
+    existing = db.scalar(
+        select(DocumentCategory.id).where(DocumentCategory.tenant_id == tenant_id).limit(1)
+    )
+    if existing is not None:
+        return
+    for name, allowed_types, expiry_required in DEFAULT_DOCUMENT_CATEGORIES:
+        db.add(
+            DocumentCategory(
+                tenant_id=tenant_id,
+                name=name,
+                description=f"Default {name.lower()} repository category.",
+                allowed_document_types=allowed_types,
+                expiry_required=expiry_required,
+                sensitivity="CONFIDENTIAL",
+                created_by=actor_id,
+            )
+        )
+    db.commit()
+
+
 @router.get("/document-categories", response_model=list[CategoryRead])
 def list_categories(
     tenant_slug: str,
@@ -85,6 +124,9 @@ def list_categories(
 ) -> list[DocumentCategory]:
     context = resolve_tenant(tenant_slug, actor, db)
     require_role(context.membership.role, REPOSITORY_ROLES, "Document repository read required")
+    ensure_default_document_categories(
+        db, tenant_id=context.tenant.id, actor_id=actor.user.id
+    )
     return list(
         db.scalars(
             select(DocumentCategory)
@@ -364,7 +406,7 @@ def upload_repository_document(
         db.refresh(document)
     except Exception:
         db.rollback()
-        stored.path.unlink(missing_ok=True)
+        discard_stored(stored, settings)
         raise
     return document
 
@@ -495,7 +537,7 @@ def replace_document(
         db.refresh(version)
     except Exception:
         db.rollback()
-        stored.path.unlink(missing_ok=True)
+        discard_stored(stored, settings)
         raise
     return version
 
@@ -681,7 +723,7 @@ def complete_disposal(
             )
         ).all()
         for version in versions:
-            resolve_document_path(version.object_key, settings).unlink(missing_ok=True)
+            delete_object_key(version.object_key, settings)
     document.status = "ARCHIVED"
     document.updated_at = datetime.now(UTC)
     job.status = "COMPLETED"

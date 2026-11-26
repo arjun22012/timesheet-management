@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     mail_outbox_path: Path = Path("var/mail")
     document_storage_backend: Literal["local", "s3"] = "local"
     document_storage_path: Path = Path("var/uploads")
+    document_s3_bucket: str | None = None
+    document_s3_endpoint: str | None = None
+    document_s3_region: str | None = None
     document_max_bytes: int = 20 * 1024 * 1024
     extraction_callback_secret: str = "local-development-only"
     smtp_host: str | None = None
@@ -101,6 +104,10 @@ class Settings(BaseSettings):
                 raise ValueError("file mail backend is development-only")
             if self.document_storage_backend == "local":
                 raise ValueError("local document storage is development-only")
+            if self.document_storage_backend == "s3" and not (
+                self.document_s3_bucket or os.getenv("AWS_S3_BUCKET")
+            ):
+                raise ValueError("WORKFORCE_DOCUMENT_S3_BUCKET is required for S3 document storage")
             if (
                 self.extraction_callback_secret == "local-development-only"
                 or len(self.extraction_callback_secret) < 32
