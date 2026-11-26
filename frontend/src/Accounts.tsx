@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import {
   allocatePayment,
@@ -42,31 +42,17 @@ const money = (minor: number, currency = "GBP") =>
 export function Accounts() {
   const queryClient = useQueryClient();
   const { session } = useAuth();
-  const defaultIdentity = useMemo<keyof typeof identities>(() => {
-    if (session?.persona === "company_admin") return "administrator";
-    if (session?.persona === "accounts") return "finance";
-    return "finance";
-  }, [session]);
-  const [identity, setIdentity] = useState<keyof typeof identities>(defaultIdentity);
-  const email = session?.email ?? identities[identity];
-  const lockedToSession = Boolean(session && session.persona !== "company_admin");
-  const effectiveIdentity = lockedToSession
-    ? session?.persona === "accounts"
-      ? "finance"
-      : identity
-    : identity;
+  const email = session?.email ?? identities.finance;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedSources, setSelectedSources] = useState<string[]>([]);
   const [comment, setComment] = useState("");
   const entities = useQuery({
     queryKey: ["legal-entities", email],
     queryFn: () => listLegalEntities(email),
-    enabled: effectiveIdentity !== "client",
   });
   const eligible = useQuery({
     queryKey: ["eligible-invoice-sources", email],
     queryFn: () => listEligibleInvoiceSources(email),
-    enabled: effectiveIdentity !== "client",
   });
   const invoices = useQuery({
     queryKey: ["invoices", email],
@@ -80,32 +66,26 @@ export function Accounts() {
   const payments = useQuery({
     queryKey: ["payments", email],
     queryFn: () => listPayments(email),
-    enabled: effectiveIdentity !== "client",
   });
   const history = useQuery({
     queryKey: ["payment-history", email],
     queryFn: () => getPaymentHistory(email),
-    enabled: effectiveIdentity !== "client",
   });
   const outstanding = useQuery({
     queryKey: ["outstanding", email],
     queryFn: () => getOutstandingBalances(email),
-    enabled: effectiveIdentity !== "client",
   });
   const aging = useQuery({
     queryKey: ["invoice-aging", email],
     queryFn: () => fetchInvoiceAging(email),
-    enabled: effectiveIdentity !== "client",
   });
   const projects = useQuery({
     queryKey: ["projects"],
     queryFn: listProjects,
-    enabled: effectiveIdentity !== "client",
   });
   const assignments = useQuery({
     queryKey: ["billing-assignments", email],
     queryFn: () => listTimesheetAssignments(email),
-    enabled: effectiveIdentity !== "client",
   });
   const refresh = (invoice?: InvoiceDetail) => {
     if (invoice) queryClient.setQueryData(["invoice", invoice.id, email], invoice);
@@ -132,36 +112,23 @@ export function Accounts() {
     mutationFn: () => sendInvoice(selected.data!.id, email),
     onSuccess: refresh,
   });
-  const isFinance = effectiveIdentity !== "client";
+  const isFinance = true;
 
   return (
-    <section>
+    <section className="page-stack">
       <div className="page-heading">
         <p className="eyebrow">Accounts receivable</p>
         <h1>Invoices and payments</h1>
         <p>Approved-time billing, immutable issue snapshots, credits, allocations, and reversals.</p>
-        {lockedToSession ? (
-          <p className="session-inline">Signed in as {email}</p>
-        ) : (
-          <>
-            <label className="field">Development accounts identity
-              <select value={identity} onChange={(event) => {
-                setIdentity(event.target.value as keyof typeof identities);
-                setSelectedId(null);
-              }}>
-                <option value="finance">Finance manager</option>
-                <option value="administrator">Company administrator</option>
-                <option value="client">Client reviewer</option>
-              </select>
-            </label>
-            <code>{email}</code>
-          </>
-        )}
+        {session?.email && <p className="session-inline">Signed in as {email}</p>}
       </div>
 
       <div className="workspace-grid">
-        <div className="card">
-          <h2>Invoice register</h2>
+        <div className="card form-section">
+          <div className="form-section-heading">
+            <h2>1. Invoice register</h2>
+            <p className="muted">Draft through issued invoices for this workspace.</p>
+          </div>
           {invoices.data?.map((invoice) => (
             <article className="application" key={invoice.id}>
               <div>
@@ -176,8 +143,11 @@ export function Accounts() {
         </div>
 
         {isFinance && (
-          <div className="card">
-            <h2>Approved job sheets</h2>
+          <div className="card form-section">
+            <div className="form-section-heading">
+              <h2>Approved job sheets</h2>
+              <p className="muted">Select approved time to calculate a draft invoice.</p>
+            </div>
             {eligible.data?.map((source) => (
               <label className="checkbox" key={source.version_id}>
                 <input
@@ -210,9 +180,13 @@ export function Accounts() {
       </div>
 
       {selected.data && (
-        <div className="card">
+        <div className="card form-section">
+          <div className="form-section-heading">
+            <h2>2. Selected invoice</h2>
+            <p className="muted">Review, issue, credit, or download the active record.</p>
+          </div>
           <span className="badge">{selected.data.status}</span>
-          <h2>{selected.data.invoice_number ?? "Draft invoice"}</h2>
+          <h3>{selected.data.invoice_number ?? "Draft invoice"}</h3>
           <p>
             Net {money(selected.data.subtotal_minor, selected.data.currency)} · tax{" "}
             {money(selected.data.tax_minor, selected.data.currency)} · total{" "}
@@ -273,7 +247,7 @@ export function Accounts() {
 
       {isFinance && (
         <div className="workspace-grid">
-          <form className="card form-grid" onSubmit={(event) => {
+          <form className="card form-section form-grid" onSubmit={(event) => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);
             createPayment({
@@ -285,15 +259,21 @@ export function Accounts() {
               external_reference: data.get("reference"),
             }, email).then(() => refresh());
           }}>
-            <h2>Record payment</h2>
+            <div className="form-section-heading">
+              <h2>3. Record payment</h2>
+              <p className="muted">Post a bank transfer against a client balance.</p>
+            </div>
             <label className="field">Client ID<input name="client_id" required /></label>
             <label className="field">Received date<input name="received_date" type="date" required /></label>
             <label className="field">Amount (minor units)<input name="amount_minor" type="number" min={1} required /></label>
             <label className="field">Bank reference<input name="reference" required /></label>
             <button>Post payment</button>
           </form>
-          <div className="card">
-            <h2>Payment ledger</h2>
+          <div className="card form-section">
+            <div className="form-section-heading">
+              <h2>4. Payment ledger</h2>
+              <p className="muted">Allocations and reversals for posted payments.</p>
+            </div>
             {payments.data?.map((payment) => (
               <article className="application" key={payment.id}>
                 <div>
@@ -336,9 +316,12 @@ export function Accounts() {
       )}
 
       {isFinance && (
-        <details className="card">
-          <summary>Billing setup</summary>
-          <p>{entities.data?.length ?? 0} legal entity record(s), {projects.data?.length ?? 0} project(s), {assignments.data?.length ?? 0} assignment(s).</p>
+        <details className="card form-section">
+          <summary>
+            <strong>5. Billing setup</strong>
+            <span className="muted"> — legal entities, terms, and rates</span>
+          </summary>
+          <p className="muted">{entities.data?.length ?? 0} legal entity record(s), {projects.data?.length ?? 0} project(s), {assignments.data?.length ?? 0} assignment(s).</p>
           <button onClick={() => createLegalEntity({
             code: `ENTITY${Date.now()}`,
             registered_name: "New Legal Entity Ltd",

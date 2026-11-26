@@ -33,14 +33,19 @@ export function Audit() {
   }, [events.data]);
 
   return (
-    <section>
+    <section className="page-stack">
       <div className="page-heading">
         <p className="eyebrow">Governance</p>
         <h1>Audit log</h1>
         <p>Tenant-scoped activity history with CSV export for compliance review.</p>
       </div>
 
-      <div className="card form-grid" style={{ marginBottom: "1.25rem" }}>
+      <div className="card form-section">
+        <div className="form-section-heading">
+          <h2>1. Filters</h2>
+          <p className="muted">Narrow the event stream before export.</p>
+        </div>
+      <div className="form-grid">
         <label className="field">
           <span className="field-label">Action</span>
           <select
@@ -93,14 +98,19 @@ export function Audit() {
         </button>
         {exportError && <p className="error" role="alert">{exportError}</p>}
       </div>
+      </div>
 
-      <div className="card">
-        {events.isLoading && <p>Loading audit events…</p>}
+      <div className="card form-section">
+        <div className="form-section-heading">
+          <h2>2. Event log</h2>
+          <p className="muted">Immutable activity for this company workspace.</p>
+        </div>
+        {events.isLoading && <p className="muted">Loading audit events…</p>}
         {events.error && <p className="error" role="alert">{events.error.message}</p>}
-        {events.data?.length === 0 && <p>No audit events match the current filters.</p>}
+        {events.data?.length === 0 && <p className="muted">No audit events match the current filters.</p>}
         {events.data && events.data.length > 0 && (
-          <div className="audit-table-wrap">
-            <table className="audit-table">
+          <div className="table-wrap audit-table-wrap">
+            <table className="audit-table data-table">
               <thead>
                 <tr>
                   <th>When</th>

@@ -92,7 +92,7 @@ export function Documents() {
   ];
 
   return (
-    <section>
+    <section className="page-stack">
       <div className="page-heading">
         <p className="eyebrow">Document governance</p>
         <h1>Contracts repository</h1>
@@ -100,8 +100,11 @@ export function Documents() {
       </div>
 
       <div className="workspace-grid">
-        <form className="card form-grid" onSubmit={submitUpload}>
-          <h2>Upload a document</h2>
+        <form className="card form-section form-grid" onSubmit={submitUpload}>
+          <div className="form-section-heading">
+            <h2>1. Upload a document</h2>
+            <p className="muted">Versioned intake with owner and category.</p>
+          </div>
           <label className="field">Title<input name="title" minLength={2} required /></label>
           <label className="field">Category
             <select name="category_id" required defaultValue="">
@@ -146,12 +149,15 @@ export function Documents() {
           <button disabled={upload.isPending}>{upload.isPending ? "Validating…" : "Upload securely"}</button>
         </form>
 
-        <div className="card">
-          <h2>Repository</h2>
+        <div className="card form-section">
+          <div className="form-section-heading">
+            <h2>2. Repository</h2>
+            <p className="muted">Search and open governed records.</p>
+          </div>
           <label className="field">Search title or description
             <input value={query} onChange={(event) => setQuery(event.target.value)} />
           </label>
-          {documents.isLoading && <p>Loading…</p>}
+          {documents.isLoading && <p className="muted">Loading…</p>}
           {documents.error && <p className="error">{documents.error.message}</p>}
           {documents.data?.map((document) => (
             <article className="application" key={document.id}>
@@ -170,8 +176,11 @@ export function Documents() {
       </div>
 
       {selected && (
-        <div className="card">
-          <h2>Document governance</h2>
+        <div className="card form-section">
+          <div className="form-section-heading">
+            <h2>3. Document governance</h2>
+            <p className="muted">Versions, holds, retention, and disposal for the selected record.</p>
+          </div>
           <p><code>{selected}</code></p>
           <p>Versions: {versions.data?.map((item) => `v${item.version_number} (${item.original_filename})`).join(", ") || "loading"}</p>
           <p>Extraction: {extractions.data?.map((item) => `${item.status}, attempt ${item.attempts}`).join(", ") || "loading"}</p>

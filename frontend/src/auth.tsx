@@ -438,7 +438,7 @@ export function navItemsForSession(session: AuthSession | null): Array<{ to: str
   switch (session.persona) {
     case "platform_admin":
       return [
-        { to: "/platform", label: "Platform" },
+        { to: "/platform", label: "Credentials" },
         { to: "/", label: "Apply" },
       ];
     case "company_admin":

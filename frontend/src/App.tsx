@@ -43,6 +43,7 @@ import { Staff } from "./Staff";
 import { Timesheets } from "./Timesheets";
 import { Notifications } from "./Notifications";
 import { Audit } from "./Audit";
+import { PlatformCredentials } from "./PlatformCredentials";
 
 const countryCode = z.string().regex(/^[A-Za-z]{2}$/, "Use a two-letter country code");
 
@@ -349,25 +350,59 @@ function ApplicationCard({ application }: { application: CompanyApplication }) {
 }
 
 function PlatformAdmin() {
+  const [tab, setTab] = useState<"applications" | "credentials">("credentials");
   const applications = useQuery({
     queryKey: ["platform", "applications"],
     queryFn: listApplications,
   });
   return (
-    <section>
+    <section className="page-stack">
       <div className="page-heading">
         <p className="eyebrow">Platform administration</p>
-        <h1>Company review queue</h1>
-        <p>Approval reserves an isolated tenant. Activation provisions its first administrator.</p>
+        <h1>Platform control</h1>
+        <p>
+          Review company applications and manage login credentials across every tenant from one
+          place.
+        </p>
       </div>
-      <div className="card">
-        {applications.isLoading && <p>Loading applications…</p>}
-        {applications.error && <p className="error" role="alert">{applications.error.message}</p>}
-        {applications.data?.length === 0 && <p>No applications have been submitted.</p>}
-        {applications.data?.map((application) => (
-          <ApplicationCard key={application.id} application={application} />
-        ))}
-      </div>
+      <nav className="section-nav" aria-label="Platform sections">
+        <button
+          type="button"
+          className={tab === "credentials" ? "active" : ""}
+          onClick={() => setTab("credentials")}
+        >
+          Credentials
+        </button>
+        <button
+          type="button"
+          className={tab === "applications" ? "active" : ""}
+          onClick={() => setTab("applications")}
+        >
+          Company applications
+        </button>
+      </nav>
+      {tab === "credentials" ? (
+        <PlatformCredentials />
+      ) : (
+        <div className="card form-section">
+          <div className="form-section-heading">
+            <h2>Company review queue</h2>
+            <p className="muted">
+              Approval reserves an isolated tenant. Activation provisions its first administrator.
+            </p>
+          </div>
+          {applications.isLoading && <p className="muted">Loading applications…</p>}
+          {applications.error && (
+            <p className="error" role="alert">
+              {applications.error.message}
+            </p>
+          )}
+          {applications.data?.length === 0 && <p className="muted">No applications have been submitted.</p>}
+          {applications.data?.map((application) => (
+            <ApplicationCard key={application.id} application={application} />
+          ))}
+        </div>
+      )}
     </section>
   );
 }

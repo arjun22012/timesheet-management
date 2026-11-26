@@ -1129,6 +1129,92 @@ export function resendStaffInvite(
   });
 }
 
+export function updateStaffMember(
+  email: string,
+  membershipId: string,
+  payload: {
+    display_name?: string;
+    role?: string;
+    status?: string;
+    password?: string;
+  },
+): Promise<StaffMember> {
+  return request(`/t/${activeTenantSlug()}/staff/${membershipId}`, {
+    method: "PATCH",
+    headers: { "X-User-Email": email },
+    body: JSON.stringify(payload),
+  });
+}
+
+export type PlatformTenant = {
+  id: string;
+  slug: string;
+  display_name: string;
+  status: string;
+};
+
+export type PlatformCredential = {
+  membership_id: string;
+  tenant_id: string;
+  tenant_slug: string;
+  tenant_name: string;
+  user_id: string;
+  email: string;
+  display_name: string;
+  role: string;
+  status: string;
+  has_password: boolean;
+  invited_at: string;
+  accepted_at: string | null;
+};
+
+export type PlatformCredentialWriteResult = {
+  membership_id: string;
+  email: string;
+  role: string;
+  status: string;
+  invite_url?: string | null;
+  email_sent?: boolean | null;
+  email_error?: string | null;
+};
+
+export function listPlatformTenants(): Promise<PlatformTenant[]> {
+  return request("/platform/tenants");
+}
+
+export function listPlatformCredentials(): Promise<PlatformCredential[]> {
+  return request("/platform/credentials");
+}
+
+export function createPlatformCredential(payload: {
+  tenant_slug: string;
+  email: string;
+  display_name: string;
+  role: string;
+  password?: string;
+  send_invite?: boolean;
+}): Promise<PlatformCredentialWriteResult> {
+  return request("/platform/credentials", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updatePlatformCredential(
+  membershipId: string,
+  payload: {
+    display_name?: string;
+    role?: string;
+    status?: string;
+    password?: string;
+  },
+): Promise<PlatformCredentialWriteResult> {
+  return request(`/platform/credentials/${membershipId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function listMemberships(email: string): Promise<MembershipTenant[]> {
   return request("/auth/memberships", {
     headers: { "X-User-Email": email },

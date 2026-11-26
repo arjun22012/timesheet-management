@@ -29,7 +29,7 @@ export function Home() {
   const data = dashboard.data;
 
   return (
-    <section className="dashboard-page">
+    <section className="dashboard-page page-stack">
       <div className="page-heading">
         <p className="eyebrow">Workspace</p>
         <h1>{data?.tenant_name ?? "Operations home"}</h1>
@@ -44,6 +44,11 @@ export function Home() {
 
       {data && (
         <>
+          <div className="card form-section">
+            <div className="form-section-heading">
+              <h2>1. Operating metrics</h2>
+              <p className="muted">Current workload signals for your role.</p>
+            </div>
           <div className="metric-grid">
             <article className="metric-tile">
               <p className="metric-label">Unread alerts</p>
@@ -85,12 +90,13 @@ export function Home() {
               </>
             )}
           </div>
+          </div>
 
           {isFinance && (
-            <div className="card aging-panel">
+            <div className="card form-section aging-panel">
               <div className="panel-header">
-                <div>
-                  <h2>Accounts receivable aging</h2>
+                <div className="form-section-heading">
+                  <h2>2. Accounts receivable aging</h2>
                   <p className="muted">
                     Outstanding invoices by due-date bucket
                     {aging.data
@@ -129,8 +135,11 @@ export function Home() {
             </div>
           )}
 
-          <div className="card">
-            <h2>Quick navigation</h2>
+          <div className="card form-section">
+            <div className="form-section-heading">
+              <h2>{isFinance ? "3. Quick navigation" : "2. Quick navigation"}</h2>
+              <p className="muted">Jump to the next operational workspace.</p>
+            </div>
             <div className="quick-link-row">
               {data.quick_links.map((link) => (
                 <Link key={link.to} className="quick-link" to={link.to}>

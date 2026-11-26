@@ -61,7 +61,7 @@ export function Notifications() {
   };
 
   return (
-    <section>
+    <section className="page-stack">
       <div className="page-heading">
         <p className="eyebrow">Notifications</p>
         <h1>Inbox and preferences</h1>
@@ -72,9 +72,12 @@ export function Notifications() {
       </div>
 
       <div className="workspace-grid">
-        <div className="card">
-          <div className="button-row" style={{ justifyContent: "space-between", marginBottom: "1rem" }}>
-            <h2 style={{ margin: 0 }}>Inbox</h2>
+        <div className="card form-section">
+          <div className="button-row" style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}>
+            <div className="form-section-heading">
+              <h2>1. Inbox</h2>
+              <p className="muted">Unread alerts for this workspace.</p>
+            </div>
             <button
               type="button"
               className="secondary"
@@ -84,9 +87,9 @@ export function Notifications() {
               Mark all read
             </button>
           </div>
-          {notifications.isLoading && <p>Loading notifications…</p>}
+          {notifications.isLoading && <p className="muted">Loading notifications…</p>}
           {notifications.error && <p className="error" role="alert">{notifications.error.message}</p>}
-          {notifications.data?.length === 0 && <p>No notifications yet.</p>}
+          {notifications.data?.length === 0 && <p className="muted">No notifications yet.</p>}
           <ul className="notification-list">
             {notifications.data?.map((item) => (
               <NotificationRow
@@ -99,10 +102,12 @@ export function Notifications() {
           </ul>
         </div>
 
-        <div className="card">
-          <h2>Delivery preferences</h2>
-          <p>Quiet hours and SMS are deferred. Mandatory security alerts remain enabled.</p>
-          {preferences.isLoading && <p>Loading preferences…</p>}
+        <div className="card form-section">
+          <div className="form-section-heading">
+            <h2>2. Delivery preferences</h2>
+            <p className="muted">Quiet hours and SMS are deferred. Mandatory security alerts stay on.</p>
+          </div>
+          {preferences.isLoading && <p className="muted">Loading preferences…</p>}
           {preferences.error && <p className="error" role="alert">{preferences.error.message}</p>}
           <ul className="preference-list">
             {preferences.data?.map((row) => (

@@ -329,7 +329,7 @@ export function Timesheets() {
 
   if (!session) {
     return (
-      <section>
+      <section className="page-stack">
         <div className="page-heading">
           <p className="eyebrow">Time operations</p>
           <h1>Timesheet workspace</h1>
@@ -340,7 +340,7 @@ export function Timesheets() {
   }
 
   return (
-    <section>
+    <section className="page-stack">
       <div className="page-heading">
         <p className="eyebrow">Time operations</p>
         <h1>{isEmployee ? "My timesheets" : "Timesheet workspace"}</h1>
@@ -355,8 +355,11 @@ export function Timesheets() {
       </div>
 
       <div className="workspace-grid">
-        <div className="card">
-          <h2>Summary</h2>
+        <div className="card form-section">
+          <div className="form-section-heading">
+            <h2>1. Summary</h2>
+            <p className="muted">Setups, pending work, and review load.</p>
+          </div>
           <div className="metric-grid compact-metrics">
             <article className="metric-tile">
               <p className="metric-label">Active setups</p>
@@ -382,8 +385,15 @@ export function Timesheets() {
           )}
         </div>
 
-        <div className="card">
-          <h2>{isEmployee ? "Open a period" : "Project setups"}</h2>
+        <div className="card form-section">
+          <div className="form-section-heading">
+            <h2>2. {isEmployee ? "Open a period" : "Project setups"}</h2>
+            <p className="muted">
+              {isEmployee
+                ? "Choose a pay period date and open your timesheet."
+                : "Policies and employee–project timing setups."}
+            </p>
+          </div>
           {mySetups.length === 0 && (
             <p className="muted">
               {isEmployee
@@ -433,8 +443,11 @@ export function Timesheets() {
         </div>
       </div>
 
-      <div className="card" style={{ marginTop: "1.5rem" }}>
-        <h2>Timesheets</h2>
+      <div className="card form-section">
+        <div className="form-section-heading">
+          <h2>3. Timesheets</h2>
+          <p className="muted">Open a sheet to enter hours or review status.</p>
+        </div>
         {sheets.isLoading && <p className="muted">Loading timesheets…</p>}
         {sheets.data?.length === 0 && (
           <p className="muted">No timesheets yet. Open a period from an active setup above.</p>
@@ -457,12 +470,10 @@ export function Timesheets() {
       </div>
 
       {selected.data && (
-        <div className="card" style={{ marginTop: "1.5rem" }}>
+        <div className="card form-section">
           <div className="panel-header">
-            <div>
-              <h2>
-                {selected.data.period_start} – {selected.data.period_end}
-              </h2>
+            <div className="form-section-heading">
+              <h2>4. {selected.data.period_start} – {selected.data.period_end}</h2>
               <p className="muted">Status {selected.data.status}</p>
             </div>
           </div>
@@ -533,9 +544,9 @@ export function Timesheets() {
       )}
 
       {isAdmin && (
-        <div className="workspace-grid" style={{ marginTop: "1.5rem" }}>
+        <div className="workspace-grid">
           <form
-            className="card form-grid"
+            className="card form-section form-grid"
             onSubmit={(event) => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
@@ -564,7 +575,10 @@ export function Timesheets() {
               ).then(() => queryClient.invalidateQueries({ queryKey: ["timesheet-policies"] }));
             }}
           >
-            <h2>Timing policy</h2>
+            <div className="form-section-heading">
+              <h2>5. Timing policy</h2>
+              <p className="muted">Cadence and hour limits for new setups.</p>
+            </div>
             <label className="field">
               <span>Name</span>
               <input name="name" required />
@@ -581,7 +595,7 @@ export function Timesheets() {
           </form>
 
           <form
-            className="card form-grid"
+            className="card form-section form-grid"
             onSubmit={(event) => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
@@ -598,11 +612,12 @@ export function Timesheets() {
               ).then(() => queryClient.invalidateQueries({ queryKey: ["timesheet-setups"] }));
             }}
           >
-            <h2>Connect assignment</h2>
-            <p className="muted form-span">
-              The employee portal user is matched by the worker&apos;s work email. Create the employee
-              record first, then assign them to a project.
-            </p>
+            <div className="form-section-heading">
+              <h2>6. Connect assignment</h2>
+              <p className="muted">
+                Match the employee portal user by work email after assigning them to a project.
+              </p>
+            </div>
             <label className="field">
               <span>Employee / project assignment</span>
               <select name="assignment_id" required>
@@ -644,8 +659,11 @@ export function Timesheets() {
             <button type="submit">Create setup</button>
           </form>
 
-          <div className="card stack-gap">
-            <h2>Invitations and reminders</h2>
+          <div className="card form-section stack-gap">
+            <div className="form-section-heading">
+              <h2>7. Invitations and reminders</h2>
+              <p className="muted">Invite workers and send period reminders.</p>
+            </div>
             {setups.data?.map((setup) => (
               <button
                 type="button"

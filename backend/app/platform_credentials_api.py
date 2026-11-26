@@ -1,0 +1,356 @@
+"""Platform super-admin credential directory across all tenants."""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, EmailStr, Field, field_validator
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import Settings, get_settings
+from app.database import get_db, set_tenant_context
+from app.mail import Mail, Mailer
+from app.models import (
+    AuditEvent,
+    Invitation,
+    Membership,
+    MembershipStatus,
+    OutboxEvent,
+    Tenant,
+    TenantStatus,
+    User,
+)
+from app.passwords import hash_password
+from app.security import Actor, require_platform_admin
+from app.staff_api import INVITABLE_ROLES
+
+router = APIRouter(prefix="/api/v1/platform", tags=["platform credentials"])
+
+
+class PlatformTenantRead(BaseModel):
+    id: uuid.UUID
+    slug: str
+    display_name: str
+    status: str
+
+
+class PlatformCredentialRead(BaseModel):
+    membership_id: uuid.UUID
+    tenant_id: uuid.UUID
+    tenant_slug: str
+    tenant_name: str
+    user_id: uuid.UUID
+    email: str
+    display_name: str
+    role: str
+    status: str
+    has_password: bool
+    invited_at: datetime
+    accepted_at: datetime | None
+
+
+class PlatformCredentialCreate(BaseModel):
+    tenant_slug: str = Field(min_length=2, max_length=80)
+    email: EmailStr
+    display_name: str = Field(min_length=2, max_length=160)
+    role: str = Field(min_length=2, max_length=40)
+    password: str | None = Field(default=None, min_length=8, max_length=200)
+    send_invite: bool = True
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: object) -> str:
+        return str(value).strip().lower()
+
+    @field_validator("display_name", mode="before")
+    @classmethod
+    def normalize_name(cls, value: object) -> str:
+        return " ".join(str(value).split())
+
+    @field_validator("tenant_slug", mode="before")
+    @classmethod
+    def normalize_slug(cls, value: object) -> str:
+        return str(value).strip().lower()
+
+    @field_validator("role", mode="after")
+    @classmethod
+    def normalize_role(cls, value: str) -> str:
+        role = value.strip().upper()
+        if role not in INVITABLE_ROLES:
+            raise ValueError("role must be one of: " + ", ".join(sorted(INVITABLE_ROLES)))
+        return role
+
+
+class PlatformCredentialUpdate(BaseModel):
+    display_name: str | None = Field(default=None, min_length=2, max_length=160)
+    role: str | None = Field(default=None, min_length=2, max_length=40)
+    status: str | None = Field(default=None, min_length=2, max_length=20)
+    password: str | None = Field(default=None, min_length=8, max_length=200)
+
+    @field_validator("display_name", mode="before")
+    @classmethod
+    def normalize_name(cls, value: object) -> object:
+        if value is None:
+            return value
+        return " ".join(str(value).split())
+
+    @field_validator("role", mode="after")
+    @classmethod
+    def normalize_role(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        role = value.strip().upper()
+        if role not in INVITABLE_ROLES:
+            raise ValueError("role must be one of: " + ", ".join(sorted(INVITABLE_ROLES)))
+        return role
+
+    @field_validator("status", mode="after")
+    @classmethod
+    def normalize_status(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        status_value = value.strip().upper()
+        allowed = {item.value for item in MembershipStatus}
+        if status_value not in allowed:
+            raise ValueError("status must be one of: " + ", ".join(sorted(allowed)))
+        return status_value
+
+
+class PlatformCredentialWriteResult(BaseModel):
+    membership_id: uuid.UUID
+    email: str
+    role: str
+    status: str
+    invite_url: str | None = None
+    email_sent: bool | None = None
+    email_error: str | None = None
+
+
+def _credential_row(membership: Membership, user: User, tenant: Tenant) -> PlatformCredentialRead:
+    return PlatformCredentialRead(
+        membership_id=membership.id,
+        tenant_id=tenant.id,
+        tenant_slug=tenant.slug,
+        tenant_name=tenant.display_name,
+        user_id=user.id,
+        email=user.email,
+        display_name=user.display_name,
+        role=membership.role,
+        status=membership.status.value,
+        has_password=bool(user.password_hash),
+        invited_at=membership.invited_at,
+        accepted_at=membership.accepted_at,
+    )
+
+
+@router.get("/tenants", response_model=list[PlatformTenantRead])
+def list_platform_tenants(
+    _: Actor = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+) -> list[PlatformTenantRead]:
+    rows = db.scalars(select(Tenant).order_by(Tenant.display_name.asc())).all()
+    return [
+        PlatformTenantRead(
+            id=tenant.id,
+            slug=tenant.slug,
+            display_name=tenant.display_name,
+            status=tenant.status.value,
+        )
+        for tenant in rows
+    ]
+
+
+@router.get("/credentials", response_model=list[PlatformCredentialRead])
+def list_platform_credentials(
+    _: Actor = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+) -> list[PlatformCredentialRead]:
+    rows = db.execute(
+        select(Membership, User, Tenant)
+        .join(User, User.id == Membership.user_id)
+        .join(Tenant, Tenant.id == Membership.tenant_id)
+        .order_by(Tenant.slug.asc(), Membership.invited_at.desc())
+    ).all()
+    return [_credential_row(membership, user, tenant) for membership, user, tenant in rows]
+
+
+@router.post(
+    "/credentials",
+    response_model=PlatformCredentialWriteResult,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_platform_credential(
+    payload: PlatformCredentialCreate,
+    actor: Actor = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> PlatformCredentialWriteResult:
+    tenant = db.scalar(select(Tenant).where(Tenant.slug == payload.tenant_slug))
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    if tenant.status == TenantStatus.SUSPENDED:
+        raise HTTPException(status_code=409, detail="Tenant is suspended")
+
+    set_tenant_context(db, str(tenant.id))
+    user = db.scalar(select(User).where(User.email == payload.email))
+    if user is None:
+        user = User(email=payload.email, display_name=payload.display_name)
+        db.add(user)
+        db.flush()
+    else:
+        user.display_name = payload.display_name
+
+    if payload.password:
+        user.password_hash = hash_password(payload.password)
+        user.email_verified = True
+
+    membership = db.scalar(
+        select(Membership).where(
+            Membership.tenant_id == tenant.id,
+            Membership.user_id == user.id,
+        )
+    )
+    if membership is not None and membership.status == MembershipStatus.ACTIVE:
+        raise HTTPException(
+            status_code=409,
+            detail="This email already has an active membership in the company",
+        )
+    if membership is None:
+        membership = Membership(
+            tenant_id=tenant.id,
+            user_id=user.id,
+            role=payload.role,
+            status=MembershipStatus.ACTIVE if payload.password else MembershipStatus.INVITED,
+        )
+        if payload.password:
+            membership.accepted_at = datetime.now(UTC)
+        db.add(membership)
+        db.flush()
+    else:
+        membership.role = payload.role
+        if payload.password:
+            membership.status = MembershipStatus.ACTIVE
+            membership.accepted_at = datetime.now(UTC)
+
+    invite_url: str | None = None
+    email_sent: bool | None = None
+    email_error: str | None = None
+    if not payload.password and payload.send_invite:
+        raw_token = secrets.token_urlsafe(32)
+        invitation = Invitation(
+            tenant_id=tenant.id,
+            email=user.email,
+            token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+            expires_at=datetime.now(UTC) + timedelta(hours=settings.invitation_ttl_hours),
+        )
+        db.add(invitation)
+        db.flush()
+        db.add(
+            OutboxEvent(
+                tenant_id=tenant.id,
+                event_type="staff.invitation",
+                payload={
+                    "email": user.email,
+                    "tenant_slug": tenant.slug,
+                    "role": payload.role,
+                    "token": raw_token,
+                },
+                deduplication_key=f"platform-credential-invite:{invitation.id}",
+            )
+        )
+        invite_url = f"{settings.frontend_url.rstrip('/')}/invitations/{raw_token}"
+        delivery = Mailer(settings).deliver(
+            Mail(
+                recipient=user.email,
+                subject=f"Join {tenant.display_name} on {settings.app_name}",
+                text=(
+                    f"You were provisioned as {payload.role.replace('_', ' ').title()} "
+                    f"for {tenant.display_name}.\n\n"
+                    f"Set your password using this one-time link "
+                    f"(expires in {settings.invitation_ttl_hours} hours):\n\n"
+                    f"{invite_url}\n"
+                ),
+            )
+        )
+        email_sent = delivery.sent
+        email_error = delivery.error
+
+    db.add(
+        AuditEvent(
+            tenant_id=tenant.id,
+            actor_id=actor.user.id,
+            action="platform.credential.create",
+            resource_type="membership",
+            resource_id=str(membership.id),
+            reason=payload.role,
+        )
+    )
+    db.commit()
+    db.refresh(membership)
+    return PlatformCredentialWriteResult(
+        membership_id=membership.id,
+        email=user.email,
+        role=membership.role,
+        status=membership.status.value,
+        invite_url=invite_url,
+        email_sent=email_sent,
+        email_error=email_error,
+    )
+
+
+@router.patch("/credentials/{membership_id}", response_model=PlatformCredentialWriteResult)
+def update_platform_credential(
+    membership_id: uuid.UUID,
+    payload: PlatformCredentialUpdate,
+    actor: Actor = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+) -> PlatformCredentialWriteResult:
+    row = db.execute(
+        select(Membership, User, Tenant)
+        .join(User, User.id == Membership.user_id)
+        .join(Tenant, Tenant.id == Membership.tenant_id)
+        .where(Membership.id == membership_id)
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Credential not found")
+    membership, user, tenant = row
+    set_tenant_context(db, str(tenant.id))
+
+    if payload.display_name is not None:
+        user.display_name = payload.display_name
+    if payload.role is not None:
+        membership.role = payload.role
+    if payload.status is not None:
+        membership.status = MembershipStatus(payload.status)
+        if membership.status == MembershipStatus.ACTIVE and membership.accepted_at is None:
+            membership.accepted_at = datetime.now(UTC)
+    if payload.password is not None:
+        user.password_hash = hash_password(payload.password)
+        user.email_verified = True
+        if membership.status == MembershipStatus.INVITED:
+            membership.status = MembershipStatus.ACTIVE
+            membership.accepted_at = datetime.now(UTC)
+
+    db.add(
+        AuditEvent(
+            tenant_id=tenant.id,
+            actor_id=actor.user.id,
+            action="platform.credential.update",
+            resource_type="membership",
+            resource_id=str(membership.id),
+            reason=membership.role,
+        )
+    )
+    db.commit()
+    db.refresh(membership)
+    return PlatformCredentialWriteResult(
+        membership_id=membership.id,
+        email=user.email,
+        role=membership.role,
+        status=membership.status.value,
+    )

@@ -319,7 +319,7 @@ function EmployeeOnboarding() {
     onSuccess: () => assignment.reset(),
   });
   return (
-    <section className="onboarding-flow">
+    <section className="onboarding-flow page-stack">
       <div className="page-heading">
         <p className="eyebrow">Workforce</p>
         <h1>Employee onboarding</h1>
@@ -566,7 +566,7 @@ function ProjectOnboarding() {
     },
   });
   return (
-    <section className="onboarding-flow">
+    <section className="onboarding-flow page-stack">
       <div className="page-heading">
         <p className="eyebrow">Workforce</p>
         <h1>Project onboarding</h1>

@@ -176,8 +176,11 @@ function ClientOnboarding() {
 
   return (
     <OnboardingPage title="Client onboarding" subtitle="Create a company-scoped client and its commercial contacts.">
-      <form className="card form-grid" onSubmit={form.handleSubmit((value) => mutation.mutate(value))}>
-        <h2>Company profile</h2>
+      <form className="card form-section form-grid" onSubmit={form.handleSubmit((value) => mutation.mutate(value))}>
+        <div className="form-section-heading">
+          <h2>1. Company profile</h2>
+          <p className="muted">Legal identity and commercial contacts.</p>
+        </div>
         <Field label="Client code" error={form.formState.errors.code?.message}><input {...form.register("code")} /></Field>
         <Field label="Status"><select {...form.register("status")}><option>ACTIVE</option><option>INACTIVE</option></select></Field>
         <Field label="Legal name" error={form.formState.errors.legal_name?.message}><input {...form.register("legal_name")} /></Field>
@@ -246,8 +249,11 @@ function ImplementationOnboarding() {
 
   return (
     <OnboardingPage title="Implementation onboarding" subtitle="Associate delivery, technology, and support ownership with a client.">
-      <form className="card form-grid" onSubmit={form.handleSubmit((value) => mutation.mutate(value))}>
-        <h2>Implementation</h2>
+      <form className="card form-section form-grid" onSubmit={form.handleSubmit((value) => mutation.mutate(value))}>
+        <div className="form-section-heading">
+          <h2>1. Implementation</h2>
+          <p className="muted">Delivery ownership linked to a client.</p>
+        </div>
         <Field label="Client" error={form.formState.errors.client_id?.message}><select {...form.register("client_id")}><option value="">Select client</option>{clients.data?.map((item) => <option key={item.id} value={item.id}>{item.display_name}</option>)}</select></Field>
         <Field label="Implementation code"><input {...form.register("code")} /></Field>
         <Field label="Name"><input {...form.register("name")} /></Field>
@@ -330,8 +336,11 @@ function VendorOnboarding() {
 
   return (
     <OnboardingPage title="Vendor onboarding" subtitle="Link vendor services to the selected client and implementation.">
-      <form className="card form-grid" onSubmit={form.handleSubmit((value) => mutation.mutate(value))}>
-        <h2>Vendor assignment</h2>
+      <form className="card form-section form-grid" onSubmit={form.handleSubmit((value) => mutation.mutate(value))}>
+        <div className="form-section-heading">
+          <h2>1. Vendor assignment</h2>
+          <p className="muted">Link vendor services to client and implementation.</p>
+        </div>
         <Field label="Client"><select {...form.register("client_id")}><option value="">Select client</option>{clients.data?.map((item) => <option key={item.id} value={item.id}>{item.display_name}</option>)}</select></Field>
         <Field label="Implementation"><select {...form.register("implementation_id")} disabled={!selectedClient}><option value="">Select implementation</option>{implementations.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
         <Field label="Vendor code"><input {...form.register("code")} /></Field>
@@ -383,16 +392,38 @@ function VendorOnboarding() {
 }
 
 function OnboardingPage({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
-  return <section><div className="page-heading"><p className="eyebrow">Operational onboarding</p><h1>{title}</h1><p>{subtitle}</p></div>{children}</section>;
+  return (
+    <div className="page-stack">
+      <div className="page-heading">
+        <p className="eyebrow">Operational onboarding</p>
+        <h1>{title}</h1>
+        <p>{subtitle}</p>
+      </div>
+      {children}
+    </div>
+  );
 }
 
 function RecordSummary({ title, rows }: { title: string; rows?: string[] }) {
-  return <aside className="card record-summary"><h2>{title}</h2>{!rows?.length ? <p>No records yet.</p> : <ul>{rows.map((row) => <li key={row}>{row}</li>)}</ul>}</aside>;
+  return (
+    <aside className="card form-section record-summary">
+      <div className="form-section-heading">
+        <h2>{title}</h2>
+        <p className="muted">Existing records in this workspace.</p>
+      </div>
+      {!rows?.length ? <p className="muted">No records yet.</p> : <ul>{rows.map((row) => <li key={row}>{row}</li>)}</ul>}
+    </aside>
+  );
 }
 
 export function Operations() {
   return (
-    <>
+    <section className="page-stack">
+      <div className="page-heading">
+        <p className="eyebrow">Operations</p>
+        <h1>Clients, implementations, and vendors</h1>
+        <p>Ordered onboarding cards for commercial and delivery masters.</p>
+      </div>
       <nav className="section-nav" aria-label="Operational onboarding">
         <NavLink to="/operations/clients">Clients</NavLink>
         <NavLink to="/operations/implementations">Implementations</NavLink>
@@ -404,6 +435,6 @@ export function Operations() {
         <Route path="vendors" element={<VendorOnboarding />} />
         <Route index element={<Navigate to="clients" replace />} />
       </Routes>
-    </>
+    </section>
   );
 }

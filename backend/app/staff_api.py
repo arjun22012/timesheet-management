@@ -23,6 +23,7 @@ from app.models import (
     OutboxEvent,
     User,
 )
+from app.passwords import hash_password
 from app.security import Actor, get_actor, resolve_tenant
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}/staff", tags=["staff credentials"])
@@ -85,6 +86,41 @@ class StaffInviteResult(BaseModel):
     invite_url: str | None = None
     email_sent: bool = True
     email_error: str | None = None
+
+
+class StaffUpdateRequest(BaseModel):
+    display_name: str | None = Field(default=None, min_length=2, max_length=160)
+    role: str | None = Field(default=None, min_length=2, max_length=40)
+    status: str | None = Field(default=None, min_length=2, max_length=20)
+    password: str | None = Field(default=None, min_length=8, max_length=200)
+
+    @field_validator("display_name", mode="before")
+    @classmethod
+    def normalize_name(cls, value: object) -> object:
+        if value is None:
+            return value
+        return " ".join(str(value).split())
+
+    @field_validator("role", mode="after")
+    @classmethod
+    def normalize_role(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        role = value.strip().upper()
+        if role not in INVITABLE_ROLES:
+            raise ValueError("role must be one of: " + ", ".join(sorted(INVITABLE_ROLES)))
+        return role
+
+    @field_validator("status", mode="after")
+    @classmethod
+    def normalize_status(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        status_value = value.strip().upper()
+        allowed = {item.value for item in MembershipStatus}
+        if status_value not in allowed:
+            raise ValueError("status must be one of: " + ", ".join(sorted(allowed)))
+        return status_value
 
 
 def _require_staff_manager(role: str) -> None:
@@ -246,6 +282,69 @@ def invite_staff(
         invite_url=invite_url,
         email_sent=delivery.sent,
         email_error=delivery.error,
+    )
+
+
+@router.patch("/{membership_id}", response_model=StaffMemberRead)
+def update_staff_member(
+    tenant_slug: str,
+    membership_id: uuid.UUID,
+    payload: StaffUpdateRequest,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> StaffMemberRead:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_staff_manager(context.membership.role)
+    set_tenant_context(db, str(context.tenant.id))
+
+    membership = db.scalar(
+        select(Membership).where(
+            Membership.id == membership_id,
+            Membership.tenant_id == context.tenant.id,
+        )
+    )
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Membership not found")
+    user = db.get(User, membership.user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if payload.display_name is not None:
+        user.display_name = payload.display_name
+    if payload.role is not None:
+        membership.role = payload.role
+    if payload.status is not None:
+        membership.status = MembershipStatus(payload.status)
+        if membership.status == MembershipStatus.ACTIVE and membership.accepted_at is None:
+            membership.accepted_at = datetime.now(UTC)
+    if payload.password is not None:
+        user.password_hash = hash_password(payload.password)
+        user.email_verified = True
+        if membership.status == MembershipStatus.INVITED:
+            membership.status = MembershipStatus.ACTIVE
+            membership.accepted_at = datetime.now(UTC)
+
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="staff.update",
+            resource_type="membership",
+            resource_id=str(membership.id),
+            reason=membership.role,
+        )
+    )
+    db.commit()
+    db.refresh(membership)
+    db.refresh(user)
+    return StaffMemberRead(
+        membership_id=membership.id,
+        email=user.email,
+        display_name=user.display_name,
+        role=membership.role,
+        status=membership.status.value,
+        invited_at=membership.invited_at,
+        accepted_at=membership.accepted_at,
     )
 
 
