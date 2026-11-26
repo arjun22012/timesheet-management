@@ -35,6 +35,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => subscribeAuth(() => setSession(getAuthSession())), []);
 
+  // Drop expired tokens without waiting for the next API 401.
+  useEffect(() => {
+    const sync = () => setSession(getAuthSession());
+    const id = window.setInterval(sync, 60_000);
+    window.addEventListener("focus", sync);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", sync);
+    };
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       session,

@@ -1,4 +1,5 @@
 import {
+  clearAuthSession,
   getAccessToken,
   getSessionEmail,
   getSessionTenantSlug,
@@ -68,6 +69,17 @@ function problemMessage(detail: unknown, status: number): string {
   return `Request failed (${status})`;
 }
 
+const SESSION_FAILURE =
+  /invalid or expired session|authorization bearer session required|unknown user/i;
+
+/** Drop a stale browser session so RequireAuth can send the user back to sign-in. */
+export function invalidateSessionIfUnauthorized(status: number, detail: unknown): void {
+  if (status !== 401) return;
+  const message = problemMessage(detail, status);
+  if (!SESSION_FAILURE.test(message)) return;
+  clearAuthSession();
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_ROOT}${path}`, {
     ...init,
@@ -79,6 +91,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    invalidateSessionIfUnauthorized(response.status, problem?.detail);
     throw new Error(problemMessage(problem?.detail, response.status));
   }
   return response.json() as Promise<T>;
@@ -341,12 +354,13 @@ async function uploadDocument(path: string, documentType: string, file: File): P
   data.set("file", file);
   const response = await fetch(`${API_ROOT}/t/${activeTenantSlug()}${path}`, {
     method: "POST",
-    headers: { "X-User-Email": activeUserEmail() },
+    headers: authHeaders(activeUserEmail()),
     body: data,
   });
   if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(problem?.detail ?? `Upload failed (${response.status})`);
+    const problem = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    invalidateSessionIfUnauthorized(response.status, problem?.detail);
+    throw new Error(problemMessage(problem?.detail, response.status));
   }
   return response.json() as Promise<DocumentUploadResult>;
 }

@@ -28,6 +28,20 @@ function storage(): Storage | null {
   }
 }
 
+function tokenExpired(accessToken: string): boolean {
+  try {
+    const body = accessToken.split(".", 1)[0];
+    if (!body) return true;
+    const padded = body + "=".repeat((4 - (body.length % 4)) % 4);
+    const json = JSON.parse(atob(padded.replace(/-/g, "+").replace(/_/g, "/"))) as {
+      exp?: unknown;
+    };
+    return typeof json.exp !== "number" || json.exp * 1000 <= Date.now();
+  } catch {
+    return true;
+  }
+}
+
 function readStoredSession(): AuthSession | null {
   try {
     const store = storage();
@@ -35,6 +49,10 @@ function readStoredSession(): AuthSession | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as AuthSession;
     if (!parsed.accessToken || !parsed.email) return null;
+    if (tokenExpired(parsed.accessToken)) {
+      store?.removeItem(STORAGE_KEY);
+      return null;
+    }
     return parsed;
   } catch {
     return null;
@@ -46,6 +64,10 @@ function emit() {
 }
 
 export function getAuthSession(): AuthSession | null {
+  if (currentSession && tokenExpired(currentSession.accessToken)) {
+    clearAuthSession();
+    return null;
+  }
   return currentSession;
 }
 
