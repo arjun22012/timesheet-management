@@ -105,6 +105,26 @@ function Field({
   );
 }
 
+function FormSection({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="card form-section">
+      <div className="form-section-heading">
+        <h2>{title}</h2>
+        {description && <p className="muted">{description}</p>}
+      </div>
+      <div className="form-grid">{children}</div>
+    </section>
+  );
+}
+
 function DocumentUpload({
   owners,
   ownerLabel,
@@ -151,13 +171,15 @@ function DocumentUpload({
     },
   });
   return (
-    <section className="card upload-card">
-      <h2>Identity document upload</h2>
-      <p>
-        Upload passport and visa images (JPEG/PNG) or PDF up to 20 MB. An extraction agent reads the
-        expiry date automatically; confirm before it is saved to the employee record.
-      </p>
-      <div className="form-grid compact">
+    <section className="card form-section upload-card">
+      <div className="form-section-heading">
+        <h2>Identity document upload</h2>
+        <p className="muted">
+          Upload passport and visa images (JPEG/PNG) or PDF up to 20 MB. Extraction proposes an
+          expiry date; confirm before it is written to the employee record.
+        </p>
+      </div>
+      <div className="form-grid">
         <Field label={ownerLabel}>
           <select value={ownerId} onChange={(event) => setOwnerId(event.target.value)}>
             <option value="">Select</option>
@@ -297,88 +319,109 @@ function EmployeeOnboarding() {
     onSuccess: () => assignment.reset(),
   });
   return (
-    <section>
+    <section className="onboarding-flow">
       <div className="page-heading">
         <p className="eyebrow">Workforce</p>
         <h1>Employee onboarding</h1>
         <p>
-          Capture employee profile and identity documents. Passport and visa images are scanned for
-          expiry dates, then applied to the employee allocation record.
+          Complete each section in order: profile, private identity, passport/visa upload, then
+          project allocation. Expiry dates extracted from documents can populate the allocation end
+          date.
         </p>
       </div>
+
       <form
-        className="card form-grid"
+        className="onboarding-stack"
         onSubmit={form.handleSubmit((value) => createMutation.mutate(value))}
       >
-        <h2>Employee identity</h2>
-        <Field label="Employee number">
-          <input {...form.register("employee_number")} />
-        </Field>
-        <Field label="Status">
-          <select {...form.register("status")}>
-            <option>DRAFT</option>
-            <option>ACTIVE</option>
-            <option>INACTIVE</option>
-          </select>
-        </Field>
-        <Field label="Legal first name">
-          <input {...form.register("legal_first_name")} />
-        </Field>
-        <Field label="Legal last name">
-          <input {...form.register("legal_last_name")} />
-        </Field>
-        <Field label="Preferred name">
-          <input {...form.register("preferred_name")} />
-        </Field>
-        <Field label="Work email">
-          <input {...form.register("work_email")} type="email" />
-        </Field>
-        <Field label="Phone" error={form.formState.errors.phone?.message}>
-          <input {...form.register("phone")} placeholder="+442071234567" />
-        </Field>
-        <Field label="Technology skills (comma-separated)">
-          <input {...form.register("technology_skills_text")} />
-        </Field>
-        <Field label="University">
-          <input {...form.register("university")} />
-        </Field>
-        <h2>Sensitive private details</h2>
-        <Field label="Address line 1">
-          <input {...form.register("address_line1")} />
-        </Field>
-        <Field label="Address line 2">
-          <input {...form.register("address_line2")} />
-        </Field>
-        <Field label="City">
-          <input {...form.register("city")} />
-        </Field>
-        <Field label="State / region">
-          <input {...form.register("region")} />
-        </Field>
-        <Field label="Postal code">
-          <input {...form.register("postal_code")} />
-        </Field>
-        <Field label="Country code">
-          <input {...form.register("country")} maxLength={2} />
-        </Field>
-        <Field label="Passport number">
-          <input {...form.register("passport_number")} autoComplete="off" />
-        </Field>
-        <Field label="Passport expiry">
-          <input {...form.register("passport_expiry_date")} type="date" />
-        </Field>
-        <Field label="Visa status">
-          <input {...form.register("visa_status")} />
-        </Field>
-        <Field label="Visa expiry">
-          <input {...form.register("visa_expiry_date")} type="date" />
-        </Field>
-        {createMutation.error && (
-          <p className="error" role="alert">
-            {createMutation.error.message}
-          </p>
-        )}
-        <button disabled={createMutation.isPending}>Create employee</button>
+        <FormSection
+          title="1. Employee profile"
+          description="Corporate identity used across workforce and timesheet setups."
+        >
+          <Field label="Employee number">
+            <input {...form.register("employee_number")} />
+          </Field>
+          <Field label="Status">
+            <select {...form.register("status")}>
+              <option value="DRAFT">Draft</option>
+              <option value="ACTIVE">Active</option>
+              <option value="INACTIVE">Inactive</option>
+            </select>
+          </Field>
+          <Field label="Legal first name">
+            <input {...form.register("legal_first_name")} />
+          </Field>
+          <Field label="Legal last name">
+            <input {...form.register("legal_last_name")} />
+          </Field>
+          <Field label="Preferred name">
+            <input {...form.register("preferred_name")} />
+          </Field>
+          <Field label="Work email">
+            <input {...form.register("work_email")} type="email" />
+          </Field>
+          <Field label="Phone (E.164)" error={form.formState.errors.phone?.message}>
+            <input {...form.register("phone")} placeholder="+442071234567" />
+          </Field>
+          <Field label="Technology skills (comma-separated)">
+            <input {...form.register("technology_skills_text")} />
+          </Field>
+          <Field label="University">
+            <input {...form.register("university")} />
+          </Field>
+        </FormSection>
+
+        <FormSection
+          title="2. Address and travel documents"
+          description="Private details stay tenant-scoped. You can refine passport and visa expiry after upload."
+        >
+          <Field label="Address line 1">
+            <input {...form.register("address_line1")} />
+          </Field>
+          <Field label="Address line 2">
+            <input {...form.register("address_line2")} />
+          </Field>
+          <Field label="City">
+            <input {...form.register("city")} />
+          </Field>
+          <Field label="State / region">
+            <input {...form.register("region")} />
+          </Field>
+          <Field label="Postal code">
+            <input {...form.register("postal_code")} />
+          </Field>
+          <Field label="Country (ISO-2)">
+            <input {...form.register("country")} maxLength={2} />
+          </Field>
+          <Field label="Passport number">
+            <input {...form.register("passport_number")} autoComplete="off" />
+          </Field>
+          <Field label="Passport expiry">
+            <input {...form.register("passport_expiry_date")} type="date" />
+          </Field>
+          <Field label="Visa status">
+            <input {...form.register("visa_status")} />
+          </Field>
+          <Field label="Visa expiry">
+            <input {...form.register("visa_expiry_date")} type="date" />
+          </Field>
+        </FormSection>
+
+        <div className="card form-actions">
+          {createMutation.error && (
+            <p className="error" role="alert">
+              {createMutation.error.message}
+            </p>
+          )}
+          {createMutation.isSuccess && (
+            <p className="success-note" role="status">
+              Employee created. Continue with document upload and allocation below.
+            </p>
+          )}
+          <button type="submit" disabled={createMutation.isPending}>
+            {createMutation.isPending ? "Saving employee…" : "Save employee profile"}
+          </button>
+        </div>
       </form>
 
       <DocumentUpload
@@ -403,59 +446,78 @@ function EmployeeOnboarding() {
       />
 
       <form
-        className="card form-grid assignment-card"
+        className="card form-section assignment-card"
         onSubmit={assignment.handleSubmit((value) => assignmentMutation.mutate(value))}
       >
-        <h2>Employee allocation</h2>
-        <p className="muted">
-          Assign the employee to a project. Visa expiry from the identity record is suggested as the
-          allocation end date when available.
-        </p>
-        <Field label="Employee">
-          <select {...assignment.register("worker_id")}>
-            <option value="">Select employee</option>
-            {workers.data?.map((worker) => (
-              <option key={worker.id} value={worker.id}>
-                {worker.employee_number} · {worker.legal_first_name} {worker.legal_last_name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {selectedWorkerId && (
-          <div className="success-note" role="status">
-            {privateDetails.isLoading && <p>Loading identity expiry…</p>}
-            {privateDetails.data && (
-              <p>
-                Passport expiry: <strong>{privateDetails.data.passport_expiry_date ?? "Not set"}</strong>
-                {" · "}
-                Visa expiry: <strong>{privateDetails.data.visa_expiry_date ?? "Not set"}</strong>
-              </p>
-            )}
-            {privateDetails.error && (
-              <p className="error">{(privateDetails.error as Error).message}</p>
-            )}
-          </div>
-        )}
-        <Field label="Project (maps client, implementation and vendor)">
-          <select {...assignment.register("project_id")}>
-            <option value="">Select project</option>
-            {projects.data?.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.code} · {project.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Role title">
-          <input {...assignment.register("role_title")} />
-        </Field>
-        <Field label="Start date">
-          <input {...assignment.register("start_date")} type="date" />
-        </Field>
-        <Field label="End date (auto-filled from visa expiry when available)">
-          <input {...assignment.register("end_date")} type="date" />
-        </Field>
-        <button>Assign employee</button>
+        <div className="form-section-heading">
+          <h2>3. Project allocation</h2>
+          <p className="muted">
+            Link the employee to a project. Visa expiry from the identity record is suggested as the
+            allocation end date when available.
+          </p>
+        </div>
+        <div className="form-grid">
+          <Field label="Employee">
+            <select {...assignment.register("worker_id")}>
+              <option value="">Select employee</option>
+              {workers.data?.map((worker) => (
+                <option key={worker.id} value={worker.id}>
+                  {worker.employee_number} · {worker.legal_first_name} {worker.legal_last_name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {selectedWorkerId && (
+            <div className="form-span identity-summary" role="status">
+              {privateDetails.isLoading && <p className="muted">Loading identity expiry…</p>}
+              {privateDetails.data && (
+                <p>
+                  Passport expiry:{" "}
+                  <strong>{privateDetails.data.passport_expiry_date ?? "Not set"}</strong>
+                  {" · "}
+                  Visa expiry: <strong>{privateDetails.data.visa_expiry_date ?? "Not set"}</strong>
+                </p>
+              )}
+              {privateDetails.error && (
+                <p className="error">{(privateDetails.error as Error).message}</p>
+              )}
+            </div>
+          )}
+          <Field label="Project">
+            <select {...assignment.register("project_id")}>
+              <option value="">Select project</option>
+              {projects.data?.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.code} · {project.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Role title">
+            <input {...assignment.register("role_title")} />
+          </Field>
+          <Field label="Start date">
+            <input {...assignment.register("start_date")} type="date" />
+          </Field>
+          <Field label="End date (from visa expiry when available)">
+            <input {...assignment.register("end_date")} type="date" />
+          </Field>
+        </div>
+        <div className="form-actions">
+          {assignmentMutation.error && (
+            <p className="error" role="alert">
+              {assignmentMutation.error.message}
+            </p>
+          )}
+          {assignmentMutation.isSuccess && (
+            <p className="success-note" role="status">
+              Employee allocated to the project.
+            </p>
+          )}
+          <button type="submit" disabled={assignmentMutation.isPending}>
+            {assignmentMutation.isPending ? "Assigning…" : "Assign employee"}
+          </button>
+        </div>
       </form>
     </section>
   );
@@ -504,33 +566,127 @@ function ProjectOnboarding() {
     },
   });
   return (
-    <section>
-      <div className="page-heading"><p className="eyebrow">Workforce</p><h1>Project onboarding</h1><p>Projects retain a tenant-safe client, implementation, and vendor chain.</p></div>
-      <form className="card form-grid" onSubmit={form.handleSubmit((value) => mutation.mutate(value))}>
-        <h2>Commercial mapping</h2>
-        <Field label="Client"><select {...form.register("client_id")}><option value="">Select client</option>{clients.data?.map((client) => <option key={client.id} value={client.id}>{client.display_name}</option>)}</select></Field>
-        <Field label="Implementation"><select {...form.register("implementation_id")}><option value="">Select implementation</option>{implementations.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-        <Field label="Vendor"><select {...form.register("vendor_id")}><option value="">Select vendor</option>{eligibleVendors?.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.legal_name}</option>)}</select></Field>
-        <h2>Project details</h2>
-        <Field label="Project code"><input {...form.register("code")} /></Field>
-        <Field label="Name"><input {...form.register("name")} /></Field>
-        <Field label="Status"><select {...form.register("status")}><option>PLANNED</option><option>ACTIVE</option><option>ON_HOLD</option><option>COMPLETED</option></select></Field>
-        <Field label="Description"><textarea {...form.register("description")} /></Field>
-        <Field label="Technology stack (comma-separated)"><input {...form.register("technology_stack_text")} /></Field>
-        <Field label="Start date"><input {...form.register("start_date")} type="date" /></Field>
-        <Field label="End date" error={form.formState.errors.end_date?.message}><input {...form.register("end_date")} type="date" /></Field>
-        <h2>Location and manager</h2>
-        <Field label="Location type"><select {...form.register("location_type")}><option>REMOTE</option><option>HYBRID</option><option>ONSITE</option></select></Field>
-        <Field label="Location city" error={form.formState.errors.location_city?.message}><input {...form.register("location_city")} /></Field>
-        <Field label="Location country"><input {...form.register("location_country")} maxLength={2} /></Field>
-        <Field label="Project manager name"><input {...form.register("manager_name")} /></Field>
-        <Field label="Project manager email"><input {...form.register("manager_email")} type="email" /></Field>
-        <Field label="Project manager phone"><input {...form.register("manager_phone")} /></Field>
-        {mutation.error && <p className="error" role="alert">{mutation.error.message}</p>}
-        <button disabled={mutation.isPending}>Create project</button>
+    <section className="onboarding-flow">
+      <div className="page-heading">
+        <p className="eyebrow">Workforce</p>
+        <h1>Project onboarding</h1>
+        <p>
+          Map client, implementation, and vendor relationships, then capture delivery details and
+          contract documents.
+        </p>
+      </div>
+      <form
+        className="onboarding-stack"
+        onSubmit={form.handleSubmit((value) => mutation.mutate(value))}
+      >
+        <FormSection
+          title="1. Commercial mapping"
+          description="Select the client chain that this project inherits."
+        >
+          <Field label="Client">
+            <select {...form.register("client_id")}>
+              <option value="">Select client</option>
+              {clients.data?.map((client) => (
+                <option key={client.id} value={client.id}>
+                  {client.display_name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Implementation">
+            <select {...form.register("implementation_id")}>
+              <option value="">Select implementation</option>
+              {implementations.data?.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Vendor">
+            <select {...form.register("vendor_id")}>
+              <option value="">Select vendor</option>
+              {eligibleVendors?.map((vendor) => (
+                <option key={vendor.id} value={vendor.id}>
+                  {vendor.legal_name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </FormSection>
+
+        <FormSection title="2. Project details">
+          <Field label="Project code">
+            <input {...form.register("code")} />
+          </Field>
+          <Field label="Name">
+            <input {...form.register("name")} />
+          </Field>
+          <Field label="Status">
+            <select {...form.register("status")}>
+              <option value="PLANNED">Planned</option>
+              <option value="ACTIVE">Active</option>
+              <option value="ON_HOLD">On hold</option>
+              <option value="COMPLETED">Completed</option>
+            </select>
+          </Field>
+          <Field label="Description">
+            <textarea {...form.register("description")} rows={3} />
+          </Field>
+          <Field label="Technology stack (comma-separated)">
+            <input {...form.register("technology_stack_text")} />
+          </Field>
+          <Field label="Start date">
+            <input {...form.register("start_date")} type="date" />
+          </Field>
+          <Field label="End date" error={form.formState.errors.end_date?.message}>
+            <input {...form.register("end_date")} type="date" />
+          </Field>
+        </FormSection>
+
+        <FormSection title="3. Location and manager">
+          <Field label="Location type">
+            <select {...form.register("location_type")}>
+              <option value="REMOTE">Remote</option>
+              <option value="HYBRID">Hybrid</option>
+              <option value="ONSITE">Onsite</option>
+            </select>
+          </Field>
+          <Field label="Location city" error={form.formState.errors.location_city?.message}>
+            <input {...form.register("location_city")} />
+          </Field>
+          <Field label="Location country (ISO-2)">
+            <input {...form.register("location_country")} maxLength={2} />
+          </Field>
+          <Field label="Project manager name">
+            <input {...form.register("manager_name")} />
+          </Field>
+          <Field label="Project manager email">
+            <input {...form.register("manager_email")} type="email" />
+          </Field>
+          <Field label="Project manager phone">
+            <input {...form.register("manager_phone")} />
+          </Field>
+        </FormSection>
+
+        <div className="card form-actions">
+          {mutation.error && (
+            <p className="error" role="alert">
+              {mutation.error.message}
+            </p>
+          )}
+          <button type="submit" disabled={mutation.isPending}>
+            {mutation.isPending ? "Saving project…" : "Save project"}
+          </button>
+        </div>
       </form>
       <DocumentUpload
-        owners={projects.data?.map((project) => ({ id: project.id, label: `${project.code} · ${project.name}` })) ?? []}
+        owners={
+          projects.data?.map((project) => ({
+            id: project.id,
+            label: `${project.code} · ${project.name}`,
+          })) ?? []
+        }
         ownerLabel="Project"
         documentTypes={["MSA", "PO", "OTHER_CONTRACT"]}
         onUpload={uploadProjectDocument}

@@ -684,7 +684,14 @@ export const inviteTimesheetWorker = (
   setupId: string,
   displayName: string,
   userEmail: string,
-): Promise<{ status: string; email: string; invitation_preview: string | null }> =>
+): Promise<{
+  status: string;
+  email: string;
+  invitation_preview: string | null;
+  invite_url?: string | null;
+  email_sent?: boolean;
+  email_error?: string | null;
+}> =>
   timesheetRequest(`/timesheet-setups/${setupId}/invite`, userEmail, {
     method: "POST",
     body: JSON.stringify({ display_name: displayName }),
