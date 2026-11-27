@@ -134,3 +134,90 @@ export function personaFromMembership(
       return isPlatformAdmin ? "platform_admin" : "company_admin";
   }
 }
+
+export function navItemsForSession(
+  session: AuthSession | null,
+): Array<{ to: string; label: string }> {
+  if (!session) {
+    return [
+      { to: "/", label: "Apply" },
+      { to: "/login", label: "Sign in" },
+    ];
+  }
+  if (session.persona === "platform_admin") {
+    return [
+      { to: "/platform", label: "Credentials" },
+      { to: "/", label: "Apply" },
+    ];
+  }
+
+  const role = (session.membershipRole ?? "").toUpperCase();
+  switch (role) {
+    case "COMPANY_ADMIN":
+      return [
+        { to: "/home", label: "Home" },
+        { to: "/staff", label: "Users" },
+        { to: "/operations", label: "Operations" },
+        { to: "/workforce", label: "Workforce" },
+        { to: "/documents", label: "Documents" },
+        { to: "/timesheets", label: "Timesheets" },
+        { to: "/accounts", label: "Accounts" },
+        { to: "/notifications", label: "Alerts" },
+        { to: "/audit", label: "Audit" },
+      ];
+    case "OPERATIONS_MANAGER":
+      return [
+        { to: "/home", label: "Home" },
+        { to: "/operations", label: "Operations" },
+        { to: "/workforce", label: "Workforce" },
+        { to: "/documents", label: "Documents" },
+        { to: "/timesheets", label: "Timesheets" },
+        { to: "/notifications", label: "Alerts" },
+      ];
+    case "COMPLIANCE_MANAGER":
+      return [
+        { to: "/home", label: "Home" },
+        { to: "/workforce", label: "Workforce" },
+        { to: "/documents", label: "Documents" },
+        { to: "/audit", label: "Audit" },
+        { to: "/notifications", label: "Alerts" },
+      ];
+    case "FINANCE_MANAGER":
+      return [
+        { to: "/home", label: "Home" },
+        { to: "/accounts", label: "Accounts" },
+        { to: "/notifications", label: "Alerts" },
+      ];
+    case "WORKER":
+    case "CLIENT_REVIEWER":
+    case "TIMESHEET_APPROVER":
+      return [
+        { to: "/home", label: "Home" },
+        { to: "/timesheets", label: "Timesheets" },
+        { to: "/notifications", label: "Alerts" },
+      ];
+    default:
+      switch (session.persona) {
+        case "employee":
+        case "timesheet_reviewer":
+          return [
+            { to: "/home", label: "Home" },
+            { to: "/timesheets", label: "Timesheets" },
+            { to: "/notifications", label: "Alerts" },
+          ];
+        case "accounts":
+          return [
+            { to: "/home", label: "Home" },
+            { to: "/accounts", label: "Accounts" },
+            { to: "/notifications", label: "Alerts" },
+          ];
+        case "company_admin":
+          return [
+            { to: "/home", label: "Home" },
+            { to: "/notifications", label: "Alerts" },
+          ];
+        default:
+          return [{ to: "/login", label: "Sign in" }];
+      }
+  }
+}

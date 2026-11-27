@@ -143,6 +143,50 @@ def test_resend_pending_invite_only(client: TestClient, tmp_path: Path) -> None:
     assert blocked.status_code == 409
 
 
+def test_operations_manager_can_list_staff_but_not_invite(
+    client: TestClient, tmp_path: Path
+) -> None:
+    slug, admin_token = _active_company(client, "Ops Directory Co", "ops.dir.admin@example.com")
+    admin_headers_auth = {"Authorization": f"Bearer {admin_token}"}
+    invite = client.post(
+        f"/api/v1/t/{slug}/staff/invitations",
+        headers=admin_headers_auth,
+        json={
+            "email": "ops.directory@example.com",
+            "display_name": "Ops Directory",
+            "role": "OPERATIONS_MANAGER",
+        },
+    )
+    assert invite.status_code == 201
+    mail = sorted((tmp_path / "mail").glob("*.eml"))[-1].read_text(encoding="utf-8")
+    invite_token = mail.split("/invitations/")[1].split()[0].strip()
+    client.post(
+        f"/api/v1/invitations/{invite_token}/accept",
+        json={"password": "OpsDirectory-Pass-2026!"},
+    )
+    ops_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "ops.directory@example.com", "password": "OpsDirectory-Pass-2026!"},
+    )
+    assert ops_login.status_code == 200
+    ops_headers = {"Authorization": f"Bearer {ops_login.json()['access_token']}"}
+
+    listed = client.get(f"/api/v1/t/{slug}/staff", headers=ops_headers)
+    assert listed.status_code == 200
+    assert any(row["email"] == "ops.directory@example.com" for row in listed.json())
+
+    denied = client.post(
+        f"/api/v1/t/{slug}/staff/invitations",
+        headers=ops_headers,
+        json={
+            "email": "blocked.invite@example.com",
+            "display_name": "Blocked",
+            "role": "WORKER",
+        },
+    )
+    assert denied.status_code == 403
+
+
 def test_non_admin_cannot_invite_staff(client: TestClient, tmp_path: Path) -> None:
     slug, admin_token = _active_company(client, "Gate Co", "gate.admin@example.com")
     admin_headers_auth = {"Authorization": f"Bearer {admin_token}"}

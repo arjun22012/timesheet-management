@@ -15,12 +15,15 @@ import {
   clearAuthSession,
   getAuthSession,
   PERSONA_HOME,
+  navItemsForSession,
   personaFromMembership,
   subscribeAuth,
   setAuthSession,
   type AppPersona,
   type AuthSession,
 } from "./authSession";
+
+export { navItemsForSession };
 
 type AuthContextValue = {
   session: AuthSession | null;
@@ -81,9 +84,11 @@ export function useAuth(): AuthContextValue {
 
 export function RequireAuth({
   personas,
+  roles,
   children,
 }: {
   personas?: AppPersona[];
+  roles?: string[];
   children: ReactNode;
 }) {
   const { session } = useAuth();
@@ -94,6 +99,13 @@ export function RequireAuth({
   }
   if (personas && !personas.includes(session.persona)) {
     return <Navigate to={PERSONA_HOME[session.persona]} replace />;
+  }
+  if (roles) {
+    const membershipRole = (session.membershipRole ?? "").toUpperCase();
+    const allowed = roles.map((role) => role.toUpperCase());
+    if (!allowed.includes(membershipRole)) {
+      return <Navigate to={PERSONA_HOME[session.persona]} replace />;
+    }
   }
   return children;
 }
@@ -428,45 +440,3 @@ export function SessionBadge() {
   );
 }
 
-export function navItemsForSession(session: AuthSession | null): Array<{ to: string; label: string }> {
-  if (!session) {
-    return [
-      { to: "/", label: "Apply" },
-      { to: "/login", label: "Sign in" },
-    ];
-  }
-  switch (session.persona) {
-    case "platform_admin":
-      return [
-        { to: "/platform", label: "Credentials" },
-        { to: "/", label: "Apply" },
-      ];
-    case "company_admin":
-      return [
-        { to: "/home", label: "Home" },
-        { to: "/staff", label: "Users" },
-        { to: "/operations", label: "Operations" },
-        { to: "/workforce", label: "Workforce" },
-        { to: "/documents", label: "Documents" },
-        { to: "/timesheets", label: "Timesheets" },
-        { to: "/accounts", label: "Accounts" },
-        { to: "/notifications", label: "Alerts" },
-        { to: "/audit", label: "Audit" },
-      ];
-    case "employee":
-    case "timesheet_reviewer":
-      return [
-        { to: "/home", label: "Home" },
-        { to: "/timesheets", label: "Timesheets" },
-        { to: "/notifications", label: "Alerts" },
-      ];
-    case "accounts":
-      return [
-        { to: "/home", label: "Home" },
-        { to: "/accounts", label: "Accounts" },
-        { to: "/notifications", label: "Alerts" },
-      ];
-    default:
-      return [{ to: "/login", label: "Sign in" }];
-  }
-}

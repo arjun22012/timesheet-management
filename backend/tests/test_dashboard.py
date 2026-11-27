@@ -91,6 +91,13 @@ def _bootstrap_tenant(engine: Engine) -> None:
         db.commit()
 
 
+def test_timesheet_column_alias_for_dashboard() -> None:
+    from app.timesheet_models import Timesheet
+
+    assert hasattr(Timesheet, "setup_id")
+    assert not hasattr(Timesheet, "timesheet_setup_id")
+
+
 def test_memberships_and_dashboard(client: TestClient, engine: Engine) -> None:
     _bootstrap_tenant(engine)
 

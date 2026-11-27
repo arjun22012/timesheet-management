@@ -70,13 +70,17 @@ export function Home() {
               <p className="metric-value">{data.active_timesheet_setups}</p>
               <span className="muted">Assignment-linked policies</span>
             </article>
-            {(session?.persona === "company_admin") && (
+            {session?.membershipRole === "COMPANY_ADMIN" && (
+              <article className="metric-tile">
+                <p className="metric-label">Staff credentials</p>
+                <p className="metric-value">Invite</p>
+                <Link to="/staff">Manage hierarchy logins</Link>
+              </article>
+            )}
+            {["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"].includes(
+              session?.membershipRole ?? "",
+            ) && (
               <>
-                <article className="metric-tile">
-                  <p className="metric-label">Staff credentials</p>
-                  <p className="metric-value">Invite</p>
-                  <Link to="/staff">Manage hierarchy logins</Link>
-                </article>
                 <article className="metric-tile">
                   <p className="metric-label">Docs expiring ≤30d</p>
                   <p className="metric-value">{data.documents_expiring_30}</p>

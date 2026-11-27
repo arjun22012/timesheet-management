@@ -507,7 +507,7 @@ function App() {
           <Route
             path="/staff"
             element={
-              <RequireAuth personas={["company_admin"]}>
+              <RequireAuth personas={["company_admin"]} roles={["COMPANY_ADMIN"]}>
                 <Staff />
               </RequireAuth>
             }
@@ -515,7 +515,10 @@ function App() {
           <Route
             path="/operations/*"
             element={
-              <RequireAuth personas={["company_admin"]}>
+              <RequireAuth
+                personas={["company_admin"]}
+                roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER"]}
+              >
                 <Operations />
               </RequireAuth>
             }
@@ -523,7 +526,10 @@ function App() {
           <Route
             path="/workforce/*"
             element={
-              <RequireAuth personas={["company_admin"]}>
+              <RequireAuth
+                personas={["company_admin"]}
+                roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"]}
+              >
                 <Workforce />
               </RequireAuth>
             }
@@ -531,7 +537,10 @@ function App() {
           <Route
             path="/documents"
             element={
-              <RequireAuth personas={["company_admin"]}>
+              <RequireAuth
+                personas={["company_admin"]}
+                roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"]}
+              >
                 <Documents />
               </RequireAuth>
             }
@@ -539,7 +548,16 @@ function App() {
           <Route
             path="/timesheets"
             element={
-              <RequireAuth personas={["company_admin", "employee", "timesheet_reviewer"]}>
+              <RequireAuth
+                personas={["company_admin", "employee", "timesheet_reviewer"]}
+                roles={[
+                  "COMPANY_ADMIN",
+                  "OPERATIONS_MANAGER",
+                  "WORKER",
+                  "CLIENT_REVIEWER",
+                  "TIMESHEET_APPROVER",
+                ]}
+              >
                 <Timesheets />
               </RequireAuth>
             }
@@ -547,7 +565,10 @@ function App() {
           <Route
             path="/accounts/*"
             element={
-              <RequireAuth personas={["company_admin", "accounts"]}>
+              <RequireAuth
+                personas={["company_admin", "accounts"]}
+                roles={["COMPANY_ADMIN", "FINANCE_MANAGER"]}
+              >
                 <Accounts />
               </RequireAuth>
             }
@@ -565,7 +586,10 @@ function App() {
           <Route
             path="/audit"
             element={
-              <RequireAuth personas={["company_admin"]}>
+              <RequireAuth
+                personas={["company_admin"]}
+                roles={["COMPANY_ADMIN", "COMPLIANCE_MANAGER"]}
+              >
                 <Audit />
               </RequireAuth>
             }

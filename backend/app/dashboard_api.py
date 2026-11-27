@@ -83,12 +83,28 @@ def _aging_buckets(db: Session, tenant_id: uuid.UUID) -> list[AgingBucket]:
 def _quick_links(role: str) -> list[dict[str, str]]:
     if role == "COMPANY_ADMIN":
         return [
+            {"to": "/staff", "label": "Users"},
             {"to": "/operations", "label": "Operations"},
             {"to": "/workforce", "label": "Workforce"},
             {"to": "/timesheets", "label": "Timesheets"},
             {"to": "/accounts", "label": "Accounts"},
             {"to": "/notifications", "label": "Notifications"},
             {"to": "/audit", "label": "Audit"},
+        ]
+    if role == "OPERATIONS_MANAGER":
+        return [
+            {"to": "/operations", "label": "Operations"},
+            {"to": "/workforce", "label": "Workforce"},
+            {"to": "/documents", "label": "Documents"},
+            {"to": "/timesheets", "label": "Timesheets"},
+            {"to": "/notifications", "label": "Notifications"},
+        ]
+    if role == "COMPLIANCE_MANAGER":
+        return [
+            {"to": "/workforce", "label": "Workforce"},
+            {"to": "/documents", "label": "Documents"},
+            {"to": "/audit", "label": "Audit"},
+            {"to": "/notifications", "label": "Notifications"},
         ]
     if role == "WORKER":
         return [
@@ -173,7 +189,7 @@ def workspace_dashboard(
         sheets = db.scalars(
             select(Timesheet).where(
                 Timesheet.tenant_id == context.tenant.id,
-                Timesheet.timesheet_setup_id.in_(setup_ids),
+                Timesheet.setup_id.in_(setup_ids),
             )
         ).all()
         pending = sum(1 for sheet in sheets if sheet.status in {"DRAFT", "REJECTED"})

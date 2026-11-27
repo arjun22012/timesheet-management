@@ -29,6 +29,8 @@ from app.security import Actor, get_actor, resolve_tenant
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}/staff", tags=["staff credentials"])
 
 STAFF_MANAGER_ROLES = {"COMPANY_ADMIN"}
+# Operations managers need a read-only directory to pick timesheet reviewers.
+STAFF_DIRECTORY_ROLES = {"COMPANY_ADMIN", "OPERATIONS_MANAGER"}
 INVITABLE_ROLES = {
     "COMPANY_ADMIN",
     "OPERATIONS_MANAGER",
@@ -131,6 +133,14 @@ def _require_staff_manager(role: str) -> None:
         )
 
 
+def _require_staff_directory(role: str) -> None:
+    if role not in STAFF_DIRECTORY_ROLES:
+        raise HTTPException(
+            status_code=403,
+            detail="Staff directory access requires a company administrator or operations manager role",
+        )
+
+
 @router.get("", response_model=list[StaffMemberRead])
 def list_staff(
     tenant_slug: str,
@@ -138,7 +148,7 @@ def list_staff(
     db: Session = Depends(get_db),
 ) -> list[StaffMemberRead]:
     context = resolve_tenant(tenant_slug, actor, db)
-    _require_staff_manager(context.membership.role)
+    _require_staff_directory(context.membership.role)
     set_tenant_context(db, str(context.tenant.id))
     rows = db.execute(
         select(Membership, User)

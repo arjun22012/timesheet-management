@@ -19,9 +19,11 @@ import {
   listWorkers,
   scanIdentityDocument,
   uploadProjectDocument,
+  uploadWorkerDocument,
   type DocumentUploadResult,
   type IdentityProposedFields,
 } from "./api";
+import { useAuth } from "./auth";
 
 const FORM_FILLABLE_KEYS = [
   "legal_first_name",
@@ -576,9 +578,16 @@ function DocumentUpload({
 }
 
 function EmployeeOnboarding() {
+  const { session } = useAuth();
+  const role = (session?.membershipRole ?? "").toUpperCase();
+  const canManageWorkers = role === "COMPANY_ADMIN" || role === "OPERATIONS_MANAGER";
   const queryClient = useQueryClient();
   const workers = useQuery({ queryKey: ["acme-demo", "workers"], queryFn: listWorkers });
-  const projects = useQuery({ queryKey: ["acme-demo", "projects"], queryFn: listProjects });
+  const projects = useQuery({
+    queryKey: ["acme-demo", "projects"],
+    queryFn: listProjects,
+    enabled: canManageWorkers,
+  });
   const [passportEntry, setPassportEntry] = useState<PhotoEntryMode>("locked");
   const [visaEntry, setVisaEntry] = useState<PhotoEntryMode>("locked");
   const form = useForm<WorkerForm>({
@@ -639,6 +648,55 @@ function EmployeeOnboarding() {
       assignWorker({ ...value, end_date: value.end_date || null }),
     onSuccess: () => assignment.reset(),
   });
+  if (!canManageWorkers) {
+    return (
+      <section className="onboarding-flow page-stack">
+        <div className="page-heading">
+          <p className="eyebrow">Workforce</p>
+          <h1>Employee compliance</h1>
+          <p>
+            Review employee identity documents, confirm passport and visa details, and keep the
+            compliance record current.
+          </p>
+        </div>
+        <div className="card form-section">
+          <div className="form-section-heading">
+            <h2>1. Employee directory</h2>
+            <p className="muted">Active and draft workforce records available for compliance review.</p>
+          </div>
+          {workers.isLoading && <p className="muted">Loading employees…</p>}
+          {workers.error && <p className="error">{(workers.error as Error).message}</p>}
+          {workers.data && workers.data.length === 0 && (
+            <p className="muted">No employees on file yet.</p>
+          )}
+          {workers.data && workers.data.length > 0 && (
+            <ul className="plain-list">
+              {workers.data.map((worker) => (
+                <li key={worker.id}>
+                  {worker.employee_number} · {worker.legal_first_name} {worker.legal_last_name} ·{" "}
+                  {worker.status}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <DocumentUpload
+          owners={(workers.data ?? []).map((worker) => ({
+            id: worker.id,
+            label: `${worker.employee_number} · ${worker.legal_first_name} ${worker.legal_last_name}`,
+          }))}
+          ownerLabel="Employee"
+          documentTypes={["PASSPORT", "VISA"]}
+          onUpload={(ownerId, documentType, file) =>
+            uploadWorkerDocument(ownerId, documentType, file)
+          }
+          supportsExpiryReview
+          allowDraftScan={false}
+        />
+      </section>
+    );
+  }
+
   return (
     <section className="onboarding-flow page-stack">
       <div className="page-heading">
@@ -1088,16 +1146,21 @@ function ProjectOnboarding() {
 }
 
 export function Workforce() {
+  const { session } = useAuth();
+  const role = (session?.membershipRole ?? "").toUpperCase();
+  const canManageProjects = role === "COMPANY_ADMIN" || role === "OPERATIONS_MANAGER";
+
   return (
     <>
       <nav className="section-nav" aria-label="Workforce onboarding">
         <NavLink to="/workforce/employees">Employees</NavLink>
-        <NavLink to="/workforce/projects">Projects</NavLink>
+        {canManageProjects && <NavLink to="/workforce/projects">Projects</NavLink>}
       </nav>
       <Routes>
         <Route path="employees" element={<EmployeeOnboarding />} />
-        <Route path="projects" element={<ProjectOnboarding />} />
+        {canManageProjects && <Route path="projects" element={<ProjectOnboarding />} />}
         <Route index element={<Navigate to="employees" replace />} />
+        {!canManageProjects && <Route path="projects" element={<Navigate to="employees" replace />} />}
       </Routes>
     </>
   );
