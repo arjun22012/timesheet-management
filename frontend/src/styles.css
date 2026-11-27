@@ -373,6 +373,50 @@ footer span:first-child {
   padding: 0;
 }
 .upload-card > p { color: var(--ink-muted); }
+.photo-scan-row {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 0.35rem;
+}
+.photo-scan-card {
+  background: #f3f8f6;
+  border: 1px dashed var(--line);
+  border-radius: 0.5rem;
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.9rem 1rem;
+}
+.photo-scan-heading strong {
+  display: block;
+  font-size: 0.98rem;
+}
+.photo-scan-heading p {
+  margin: 0.25rem 0 0;
+}
+.photo-scan-input {
+  align-items: center;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  cursor: pointer;
+  display: flex;
+  gap: 0.65rem;
+  justify-content: space-between;
+  padding: 0.65rem 0.75rem;
+}
+.photo-scan-input span {
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.photo-scan-input input[type="file"] {
+  max-width: 100%;
+}
+@media (max-width: 720px) {
+  .photo-scan-row {
+    grid-template-columns: 1fr;
+  }
+}
 .proposal-panel {
   background: #f3f8f6;
   border: 1px solid var(--line);

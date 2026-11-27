@@ -19,7 +19,6 @@ import {
   listWorkers,
   scanIdentityDocument,
   uploadProjectDocument,
-  uploadWorkerDocument,
   type DocumentUploadResult,
   type IdentityProposedFields,
 } from "./api";
@@ -142,10 +141,12 @@ function FormSection({
   title,
   description,
   children,
+  beforeGrid,
 }: {
   title: string;
   description?: string;
   children: React.ReactNode;
+  beforeGrid?: React.ReactNode;
 }) {
   return (
     <section className="card form-section">
@@ -153,8 +154,95 @@ function FormSection({
         <h2>{title}</h2>
         {description && <p className="muted">{description}</p>}
       </div>
+      {beforeGrid}
       <div className="form-grid">{children}</div>
     </section>
+  );
+}
+
+function TravelDocPhotoScan({
+  documentType,
+  onFilled,
+  getCurrentFieldValue,
+}: {
+  documentType: "PASSPORT" | "VISA";
+  onFilled: (fields: IdentityProposedFields) => void;
+  getCurrentFieldValue: (key: string) => string | undefined;
+}) {
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [filledLabels, setFilledLabels] = useState<string[]>([]);
+  const mutation = useMutation({
+    mutationFn: (file: File) => scanIdentityDocument(documentType, file),
+    onSuccess: (result) => {
+      const fields = result.extraction?.proposed_fields ?? {};
+      const applied: IdentityProposedFields = {};
+      const labels: string[] = [];
+      for (const [key, value] of Object.entries(fields)) {
+        if (!value) continue;
+        if (!isFormFillableKey(key)) continue;
+        const current = getCurrentFieldValue(key)?.trim() ?? "";
+        // Always fill empty fields; skip keys the user already typed.
+        if (current) continue;
+        applied[key] = value;
+        labels.push(FIELD_LABELS[key] ?? key);
+      }
+      // If passport/visa core fields were empty but extraction only returned review keys,
+      // still surface a clear status.
+      onFilled(applied);
+      setFilledLabels(labels);
+    },
+  });
+
+  const title = documentType === "PASSPORT" ? "Passport photo" : "Visa photo";
+  const hint =
+    documentType === "PASSPORT"
+      ? "Uploads extract name, passport number, nationality, and expiry into the form."
+      : "Uploads extract visa type/status and expiry into the form.";
+
+  return (
+    <div className="photo-scan-card">
+      <div className="photo-scan-heading">
+        <strong>{title}</strong>
+        <p className="muted">{hint}</p>
+      </div>
+      <label className="photo-scan-input">
+        <span>{mutation.isPending ? "Reading document…" : `Choose ${title.toLowerCase()}`}</span>
+        <input
+          type="file"
+          accept=".pdf,.jpg,.jpeg,.png,image/*"
+          capture="environment"
+          disabled={mutation.isPending}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            setFileName(file.name);
+            setFilledLabels([]);
+            mutation.mutate(file);
+          }}
+        />
+      </label>
+      {fileName && <p className="muted">Selected: {fileName}</p>}
+      {mutation.isPending && <p className="muted">Extracting fields from image…</p>}
+      {mutation.isSuccess && filledLabels.length > 0 && (
+        <p className="success-note" role="status">
+          Filled from photo: {filledLabels.join(", ")}. Review the fields below before saving.
+        </p>
+      )}
+      {mutation.isSuccess && filledLabels.length === 0 && (
+        <p className="muted" role="status">
+          Scan finished
+          {mutation.data.extraction?.proposed_expiry_date
+            ? ` (detected expiry ${mutation.data.extraction.proposed_expiry_date.slice(0, 10)})`
+            : ""}
+          . No empty form fields to fill — edit values below if needed.
+        </p>
+      )}
+      {mutation.error && (
+        <p className="error" role="alert">
+          {mutation.error.message}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -512,47 +600,10 @@ function EmployeeOnboarding() {
         <p className="eyebrow">Workforce</p>
         <h1>Employee onboarding</h1>
         <p>
-          Scan a passport or visa photo while filling details — extraction proposes name, numbers,
-          nationality, and expiry for confirm/edit before save. Then allocate to a project.
+          Upload passport and visa photos in section 2 — details are fetched from the image into the
+          form automatically. Review, then save and allocate to a project.
         </p>
       </div>
-
-      <DocumentUpload
-        owners={
-          workers.data?.map((worker) => ({
-            id: worker.id,
-            label: `${worker.employee_number} · ${worker.legal_first_name} ${worker.legal_last_name}`,
-          })) ?? []
-        }
-        ownerLabel="Employee"
-        documentTypes={["PASSPORT", "VISA"]}
-        onUpload={uploadWorkerDocument}
-        supportsExpiryReview
-        allowDraftScan
-        getCurrentFieldValue={(key) => {
-          if (!isFormFillableKey(key)) return undefined;
-          return form.getValues(key);
-        }}
-        onFieldsProposed={(fields) => {
-          for (const [key, value] of Object.entries(fields)) {
-            if (!isFormFillableKey(key) || !value) continue;
-            form.setValue(key, value, { shouldDirty: true, shouldValidate: true });
-          }
-        }}
-        onExpiryConfirmed={(ownerId, documentType, expiryDate, appliedFields) => {
-          for (const [key, value] of Object.entries(appliedFields)) {
-            if (!isFormFillableKey(key) || !value) continue;
-            form.setValue(key, value, { shouldDirty: true });
-          }
-          if (documentType === "VISA" && expiryDate) {
-            form.setValue("visa_expiry_date", expiryDate);
-          } else if (documentType === "PASSPORT" && expiryDate) {
-            form.setValue("passport_expiry_date", expiryDate);
-          }
-          queryClient.invalidateQueries({ queryKey: ["worker-private", ownerId] });
-          queryClient.invalidateQueries({ queryKey: ["acme-demo", "workers"] });
-        }}
-      />
 
       <form
         className="onboarding-stack"
@@ -560,7 +611,7 @@ function EmployeeOnboarding() {
       >
         <FormSection
           title="1. Employee profile"
-          description="Corporate identity used across workforce and timesheet setups. Use the photo scan above to auto-fill names when available."
+          description="Corporate identity used across workforce and timesheet setups. Passport photos can also fill legal names."
         >
           <Field label="Employee number">
             <input {...form.register("employee_number")} />
@@ -597,7 +648,35 @@ function EmployeeOnboarding() {
 
         <FormSection
           title="2. Address and travel documents"
-          description="Private details stay tenant-scoped. Photo extraction can propose passport/visa fields — confirm before they overwrite your edits."
+          description="Address is typed once. Passport and visa numbers, expiry, nationality/country, and names are fetched from photos — edit only if a value looks wrong."
+          beforeGrid={
+            <div className="photo-scan-row" role="group" aria-label="Travel document photos">
+              <TravelDocPhotoScan
+                documentType="PASSPORT"
+                getCurrentFieldValue={(key) =>
+                  isFormFillableKey(key) ? form.getValues(key) : undefined
+                }
+                onFilled={(fields) => {
+                  for (const [key, value] of Object.entries(fields)) {
+                    if (!isFormFillableKey(key) || !value) continue;
+                    form.setValue(key, value, { shouldDirty: true, shouldValidate: true });
+                  }
+                }}
+              />
+              <TravelDocPhotoScan
+                documentType="VISA"
+                getCurrentFieldValue={(key) =>
+                  isFormFillableKey(key) ? form.getValues(key) : undefined
+                }
+                onFilled={(fields) => {
+                  for (const [key, value] of Object.entries(fields)) {
+                    if (!isFormFillableKey(key) || !value) continue;
+                    form.setValue(key, value, { shouldDirty: true, shouldValidate: true });
+                  }
+                }}
+              />
+            </div>
+          }
         >
           <Field label="Address line 1">
             <input {...form.register("address_line1")} />
@@ -617,16 +696,16 @@ function EmployeeOnboarding() {
           <Field label="Country (ISO-2)">
             <input {...form.register("country")} maxLength={2} />
           </Field>
-          <Field label="Passport number">
+          <Field label="Passport number (from photo)">
             <input {...form.register("passport_number")} autoComplete="off" />
           </Field>
-          <Field label="Passport expiry">
+          <Field label="Passport expiry (from photo)">
             <input {...form.register("passport_expiry_date")} type="date" />
           </Field>
-          <Field label="Visa status">
+          <Field label="Visa status (from photo)">
             <input {...form.register("visa_status")} />
           </Field>
-          <Field label="Visa expiry">
+          <Field label="Visa expiry (from photo)">
             <input {...form.register("visa_expiry_date")} type="date" />
           </Field>
         </FormSection>
