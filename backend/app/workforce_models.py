@@ -210,7 +210,7 @@ class Document(Base):
             name="ck_documents_type",
         ),
         CheckConstraint(
-            "status IN ('PENDING_REVIEW', 'VERIFIED', 'REJECTED', 'EXPIRED', 'ARCHIVED')",
+            "status IN ('PENDING_REVIEW', 'AWAITING_OWNER', 'VERIFIED', 'REJECTED', 'EXPIRED', 'ARCHIVED')",
             name="ck_documents_status",
         ),
         CheckConstraint("byte_size > 0 AND byte_size <= 20971520", name="ck_documents_size"),

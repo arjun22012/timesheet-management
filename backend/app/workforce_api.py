@@ -327,10 +327,12 @@ def create_document(
         document_id,
         settings,
     )
+    awaiting_owner = owner_type is None or owner_id is None
     document = Document(
         id=document_id,
         tenant_id=tenant_id,
         document_type=document_type,
+        status="AWAITING_OWNER" if awaiting_owner else "PENDING_REVIEW",
         object_key=stored.object_key,
         original_filename=(upload.filename or "document")[:255],
         safe_filename=stored.safe_filename,
@@ -338,7 +340,7 @@ def create_document(
         byte_size=stored.byte_size,
         checksum_sha256=stored.checksum_sha256,
         uploaded_by=actor_id,
-        metadata_json={},
+        metadata_json={"awaiting_owner": True} if awaiting_owner else {},
         updated_at=datetime.now(UTC),
     )
     version = DocumentVersion(
@@ -707,6 +709,12 @@ def attach_identity_document(
                 worker_id=worker.id,
             )
         )
+    if document.status == "AWAITING_OWNER":
+        document.status = "PENDING_REVIEW"
+        meta = dict(document.metadata_json or {})
+        meta.pop("awaiting_owner", None)
+        document.metadata_json = meta
+        document.updated_at = datetime.now(UTC)
     db.add(
         AuditEvent(
             tenant_id=context.tenant.id,

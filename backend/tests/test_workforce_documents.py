@@ -214,8 +214,9 @@ def test_worker_private_authorization_project_mapping_and_secure_upload(
         files={"file": ("passport-scan.pdf", labeled, "application/pdf")},
         headers={"X-User-Email": "admin@workforce.co.uk"},
     )
-    assert scanned.status_code == 201
+    assert scanned.status_code == 201, scanned.text
     scan = scanned.json()
+    assert scan["document"]["status"] == "AWAITING_OWNER"
     fields = scan["extraction"]["proposed_fields"]
     assert fields["legal_first_name"] == "Casey"
     assert fields["legal_last_name"] == "Traveller"
@@ -229,6 +230,7 @@ def test_worker_private_authorization_project_mapping_and_secure_upload(
         headers={"X-User-Email": "admin@workforce.co.uk"},
     )
     assert attached.status_code == 200
+    assert attached.json()["status"] == "PENDING_REVIEW"
     confirm_scan = client.post(
         f"/api/v1/t/workforce/documents/{scan['document']['id']}/extraction/confirm",
         json={
