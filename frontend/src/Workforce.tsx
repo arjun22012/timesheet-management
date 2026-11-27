@@ -160,17 +160,29 @@ function FormSection({
   );
 }
 
+const PASSPORT_PHOTO_KEYS = ["passport_number", "passport_expiry_date"] as const;
+const VISA_PHOTO_KEYS = ["visa_status", "visa_expiry_date"] as const;
+
+type PhotoEntryMode = "locked" | "filled" | "manual";
+
 function TravelDocPhotoScan({
   documentType,
+  entryMode,
   onFilled,
+  onFetchFailed,
+  onUnlockManual,
   getCurrentFieldValue,
 }: {
   documentType: "PASSPORT" | "VISA";
-  onFilled: (fields: IdentityProposedFields) => void;
+  entryMode: PhotoEntryMode;
+  onFilled: (fields: IdentityProposedFields, coreFilled: boolean) => void;
+  onFetchFailed: (reason: string) => void;
+  onUnlockManual: () => void;
   getCurrentFieldValue: (key: string) => string | undefined;
 }) {
   const [fileName, setFileName] = useState<string | null>(null);
   const [filledLabels, setFilledLabels] = useState<string[]>([]);
+  const coreKeys = documentType === "PASSPORT" ? PASSPORT_PHOTO_KEYS : VISA_PHOTO_KEYS;
   const mutation = useMutation({
     mutationFn: (file: File) => scanIdentityDocument(documentType, file),
     onSuccess: (result) => {
@@ -181,23 +193,41 @@ function TravelDocPhotoScan({
         if (!value) continue;
         if (!isFormFillableKey(key)) continue;
         const current = getCurrentFieldValue(key)?.trim() ?? "";
-        // Always fill empty fields; skip keys the user already typed.
         if (current) continue;
         applied[key] = value;
         labels.push(FIELD_LABELS[key] ?? key);
       }
-      // If passport/visa core fields were empty but extraction only returned review keys,
-      // still surface a clear status.
-      onFilled(applied);
+      const coreFilled = coreKeys.some((key) => Boolean(applied[key] || fields[key]));
+      // Prefer applying extracted core values even when we tracked them via fields.
+      for (const key of coreKeys) {
+        const value = fields[key];
+        if (!value) continue;
+        const current = getCurrentFieldValue(key)?.trim() ?? "";
+        if (current) continue;
+        applied[key] = value;
+        if (!labels.includes(FIELD_LABELS[key] ?? key)) {
+          labels.push(FIELD_LABELS[key] ?? key);
+        }
+      }
       setFilledLabels(labels);
+      if (!coreFilled) {
+        onFetchFailed("Could not read passport/visa details from this image.");
+        onFilled(applied, false);
+        return;
+      }
+      onFilled(applied, true);
+    },
+    onError: (error) => {
+      setFilledLabels([]);
+      onFetchFailed(error.message || "Photo extraction failed.");
     },
   });
 
   const title = documentType === "PASSPORT" ? "Passport photo" : "Visa photo";
   const hint =
     documentType === "PASSPORT"
-      ? "Uploads extract name, passport number, nationality, and expiry into the form."
-      : "Uploads extract visa type/status and expiry into the form.";
+      ? "Required: upload a passport photo to fill number and expiry (names/country when present)."
+      : "Required: upload a visa photo to fill status and expiry.";
 
   return (
     <div className="photo-scan-card">
@@ -218,29 +248,36 @@ function TravelDocPhotoScan({
             setFileName(file.name);
             setFilledLabels([]);
             mutation.mutate(file);
+            // Allow re-selecting the same file later.
+            event.target.value = "";
           }}
         />
       </label>
       {fileName && <p className="muted">Selected: {fileName}</p>}
       {mutation.isPending && <p className="muted">Extracting fields from image…</p>}
-      {mutation.isSuccess && filledLabels.length > 0 && (
+      {entryMode === "filled" && filledLabels.length > 0 && (
         <p className="success-note" role="status">
-          Filled from photo: {filledLabels.join(", ")}. Review the fields below before saving.
+          Filled from photo: {filledLabels.join(", ")}. Those fields stay locked — re-scan to replace.
         </p>
       )}
-      {mutation.isSuccess && filledLabels.length === 0 && (
-        <p className="muted" role="status">
-          Scan finished
-          {mutation.data.extraction?.proposed_expiry_date
-            ? ` (detected expiry ${mutation.data.extraction.proposed_expiry_date.slice(0, 10)})`
-            : ""}
-          . No empty form fields to fill — edit values below if needed.
-        </p>
-      )}
-      {mutation.error && (
-        <p className="error" role="alert">
-          {mutation.error.message}
-        </p>
+      {(entryMode === "manual" || (mutation.isSuccess && filledLabels.length === 0) || mutation.isError) && (
+        <div className="photo-scan-fallback">
+          {(mutation.isError || (mutation.isSuccess && entryMode !== "filled")) && (
+            <p className="error" role="alert">
+              {mutation.error?.message ||
+                "Could not fetch details from this photo. Enter them manually or try another image."}
+            </p>
+          )}
+          {entryMode !== "manual" ? (
+            <button type="button" className="ghost-ink" onClick={onUnlockManual}>
+              Enter {documentType === "PASSPORT" ? "passport" : "visa"} details manually
+            </button>
+          ) : (
+            <p className="success-note" role="status">
+              Manual entry unlocked for {documentType === "PASSPORT" ? "passport" : "visa"} fields.
+            </p>
+          )}
+        </div>
       )}
     </div>
   );
@@ -542,6 +579,8 @@ function EmployeeOnboarding() {
   const queryClient = useQueryClient();
   const workers = useQuery({ queryKey: ["acme-demo", "workers"], queryFn: listWorkers });
   const projects = useQuery({ queryKey: ["acme-demo", "projects"], queryFn: listProjects });
+  const [passportEntry, setPassportEntry] = useState<PhotoEntryMode>("locked");
+  const [visaEntry, setVisaEntry] = useState<PhotoEntryMode>("locked");
   const form = useForm<WorkerForm>({
     resolver: zodResolver(workerSchema),
     defaultValues: {
@@ -552,10 +591,14 @@ function EmployeeOnboarding() {
       address_line2: "",
       region: "",
       country: "GB",
+      passport_number: "",
       passport_expiry_date: "",
+      visa_status: "",
       visa_expiry_date: "",
     },
   });
+  const passportLocked = passportEntry !== "manual";
+  const visaLocked = visaEntry !== "manual";
   const createMutation = useMutation({
     mutationFn: (value: WorkerForm) =>
       createWorker({
@@ -570,6 +613,8 @@ function EmployeeOnboarding() {
       }),
     onSuccess: () => {
       form.reset();
+      setPassportEntry("locked");
+      setVisaEntry("locked");
       queryClient.invalidateQueries({ queryKey: ["acme-demo", "workers"] });
     },
   });
@@ -648,32 +693,44 @@ function EmployeeOnboarding() {
 
         <FormSection
           title="2. Address and travel documents"
-          description="Address is typed once. Passport and visa numbers, expiry, nationality/country, and names are fetched from photos — edit only if a value looks wrong."
+          description="Address is typed. Passport and visa fields stay locked until a photo fills them — manual entry unlocks only if extraction fails."
           beforeGrid={
             <div className="photo-scan-row" role="group" aria-label="Travel document photos">
               <TravelDocPhotoScan
                 documentType="PASSPORT"
+                entryMode={passportEntry}
                 getCurrentFieldValue={(key) =>
                   isFormFillableKey(key) ? form.getValues(key) : undefined
                 }
-                onFilled={(fields) => {
+                onFilled={(fields, coreFilled) => {
                   for (const [key, value] of Object.entries(fields)) {
                     if (!isFormFillableKey(key) || !value) continue;
                     form.setValue(key, value, { shouldDirty: true, shouldValidate: true });
                   }
+                  if (coreFilled) setPassportEntry("filled");
                 }}
+                onFetchFailed={() => {
+                  if (passportEntry !== "manual") setPassportEntry("locked");
+                }}
+                onUnlockManual={() => setPassportEntry("manual")}
               />
               <TravelDocPhotoScan
                 documentType="VISA"
+                entryMode={visaEntry}
                 getCurrentFieldValue={(key) =>
                   isFormFillableKey(key) ? form.getValues(key) : undefined
                 }
-                onFilled={(fields) => {
+                onFilled={(fields, coreFilled) => {
                   for (const [key, value] of Object.entries(fields)) {
                     if (!isFormFillableKey(key) || !value) continue;
                     form.setValue(key, value, { shouldDirty: true, shouldValidate: true });
                   }
+                  if (coreFilled) setVisaEntry("filled");
                 }}
+                onFetchFailed={() => {
+                  if (visaEntry !== "manual") setVisaEntry("locked");
+                }}
+                onUnlockManual={() => setVisaEntry("manual")}
               />
             </div>
           }
@@ -696,17 +753,70 @@ function EmployeeOnboarding() {
           <Field label="Country (ISO-2)">
             <input {...form.register("country")} maxLength={2} />
           </Field>
-          <Field label="Passport number (from photo)">
-            <input {...form.register("passport_number")} autoComplete="off" />
+          <Field
+            label={
+              passportLocked
+                ? passportEntry === "filled"
+                  ? "Passport number (from photo · locked)"
+                  : "Passport number (upload photo)"
+                : "Passport number (manual)"
+            }
+          >
+            <input
+              {...form.register("passport_number")}
+              autoComplete="off"
+              readOnly={passportLocked}
+              className={passportLocked ? "field-locked" : undefined}
+              placeholder={passportLocked ? "Filled from passport photo" : undefined}
+            />
           </Field>
-          <Field label="Passport expiry (from photo)">
-            <input {...form.register("passport_expiry_date")} type="date" />
+          <Field
+            label={
+              passportLocked
+                ? passportEntry === "filled"
+                  ? "Passport expiry (from photo · locked)"
+                  : "Passport expiry (upload photo)"
+                : "Passport expiry (manual)"
+            }
+          >
+            <input
+              {...form.register("passport_expiry_date")}
+              type="date"
+              readOnly={passportLocked}
+              className={passportLocked ? "field-locked" : undefined}
+            />
           </Field>
-          <Field label="Visa status (from photo)">
-            <input {...form.register("visa_status")} />
+          <Field
+            label={
+              visaLocked
+                ? visaEntry === "filled"
+                  ? "Visa status (from photo · locked)"
+                  : "Visa status (upload photo)"
+                : "Visa status (manual)"
+            }
+          >
+            <input
+              {...form.register("visa_status")}
+              readOnly={visaLocked}
+              className={visaLocked ? "field-locked" : undefined}
+              placeholder={visaLocked ? "Filled from visa photo" : undefined}
+            />
           </Field>
-          <Field label="Visa expiry (from photo)">
-            <input {...form.register("visa_expiry_date")} type="date" />
+          <Field
+            label={
+              visaLocked
+                ? visaEntry === "filled"
+                  ? "Visa expiry (from photo · locked)"
+                  : "Visa expiry (upload photo)"
+                : "Visa expiry (manual)"
+            }
+          >
+            <input
+              {...form.register("visa_expiry_date")}
+              type="date"
+              readOnly={visaLocked}
+              className={visaLocked ? "field-locked" : undefined}
+            />
           </Field>
         </FormSection>
 

@@ -412,6 +412,20 @@ footer span:first-child {
 .photo-scan-input input[type="file"] {
   max-width: 100%;
 }
+.photo-scan-fallback {
+  display: grid;
+  gap: 0.55rem;
+}
+.photo-scan-fallback .ghost-ink {
+  justify-self: start;
+}
+input.field-locked,
+input.field-locked[type="date"] {
+  background: #eef2f0;
+  color: var(--ink-muted);
+  cursor: not-allowed;
+  pointer-events: none;
+}
 @media (max-width: 720px) {
   .photo-scan-row {
     grid-template-columns: 1fr;
