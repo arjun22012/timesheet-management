@@ -223,6 +223,10 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   text-transform: uppercase;
 }
 .badge.submitted { background: var(--warn-soft); color: var(--warn); }
+.badge.in_review { background: var(--warn-soft); color: var(--warn); }
+.badge.pending_submission { background: #e8eef6; color: #24507a; }
+.badge.draft { background: #eeeae2; color: #5a5348; }
+.badge.revision_requested { background: #f7e8d8; color: #8a4b12; }
 .badge.approved { background: var(--accent-soft); color: #15583f; }
 .badge.active { background: #cfe8e1; color: #0f4f3a; }
 .badge.rejected { background: var(--danger-soft); color: var(--danger); }

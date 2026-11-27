@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
@@ -116,17 +116,64 @@ class PeriodRequest(BaseModel):
     anchor_date: date
 
 
+class GenerateTimesheetsRequest(BaseModel):
+    mode: str = Field(pattern=r"^(MONTH|CUSTOM)$")
+    year: int | None = Field(default=None, ge=2000, le=2100)
+    month: int | None = Field(default=None, ge=1, le=12)
+    start_date: date | None = None
+    end_date: date | None = None
+    worker_ids: list[uuid.UUID] | None = None
+    all_employees: bool = True
+
+    @model_validator(mode="after")
+    def validate_range(self) -> "GenerateTimesheetsRequest":
+        if self.mode == "MONTH":
+            if self.year is None or self.month is None:
+                raise ValueError("year and month are required for monthly generation")
+        else:
+            if self.start_date is None or self.end_date is None:
+                raise ValueError("start_date and end_date are required for custom generation")
+            if self.end_date < self.start_date:
+                raise ValueError("end_date cannot precede start_date")
+            if (self.end_date - self.start_date).days > 62:
+                raise ValueError("custom range cannot exceed 62 days")
+        if not self.all_employees and not self.worker_ids:
+            raise ValueError("select at least one employee or choose all employees")
+        return self
+
+
+class GenerateTimesheetsResult(BaseModel):
+    period_start: date
+    period_end: date
+    created_count: int
+    existing_count: int
+    eligible_employees: int
+    timesheet_ids: list[uuid.UUID]
+
+
 class EntryInput(TimesheetBase):
     work_date: date
     regular_minutes: int = Field(default=0, ge=0, le=1440)
     overtime_minutes: int = Field(default=0, ge=0, le=1440)
     other_minutes: int = Field(default=0, ge=0, le=1440)
+    check_in: time | None = None
+    check_out: time | None = None
+    break_minutes: int = Field(default=0, ge=0, le=720)
     description: str | None = Field(default=None, max_length=2000)
     project_code: str | None = Field(default=None, max_length=100)
+    task_name: str | None = Field(default=None, max_length=160)
+
+    @model_validator(mode="after")
+    def validate_clock(self) -> "EntryInput":
+        if (self.check_in is None) ^ (self.check_out is None):
+            raise ValueError("check_in and check_out must be provided together")
+        if self.check_in and self.check_out and self.check_out <= self.check_in:
+            raise ValueError("check_out must be after check_in")
+        return self
 
 
 class EntriesSave(BaseModel):
-    entries: list[EntryInput] = Field(min_length=1, max_length=31)
+    entries: list[EntryInput] = Field(min_length=1, max_length=62)
 
 
 class EntryRead(EntryInput):
@@ -161,6 +208,10 @@ class TimesheetRead(BaseModel):
     current_version_id: uuid.UUID | None
     etag: int
     updated_at: datetime
+    employee_name: str | None = None
+    employee_number: str | None = None
+    department: str | None = None
+    total_minutes: int | None = None
 
 
 class TimesheetDetail(TimesheetRead):
@@ -169,13 +220,28 @@ class TimesheetDetail(TimesheetRead):
 
 
 class ReviewCommand(TimesheetBase):
-    decision: str = Field(pattern=r"^(APPROVE|REJECT)$")
+    decision: str = Field(pattern=r"^(APPROVE|REJECT|REQUEST_REVISION)$")
     comment: str | None = Field(default=None, max_length=2000)
 
     @model_validator(mode="after")
     def require_rejection_comment(self) -> "ReviewCommand":
-        if self.decision == "REJECT" and (not self.comment or len(self.comment) < 3):
-            raise ValueError("rejection requires a reason")
+        if self.decision in {"REJECT", "REQUEST_REVISION"} and (
+            not self.comment or len(self.comment) < 3
+        ):
+            raise ValueError("a reason is required")
+        return self
+
+
+class AdminDecisionCommand(TimesheetBase):
+    decision: str = Field(pattern=r"^(APPROVE|REJECT|REQUEST_REVISION)$")
+    comment: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def require_comment(self) -> "AdminDecisionCommand":
+        if self.decision in {"REJECT", "REQUEST_REVISION"} and (
+            not self.comment or len(self.comment) < 3
+        ):
+            raise ValueError("a reason is required")
         return self
 
 

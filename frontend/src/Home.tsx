@@ -58,7 +58,7 @@ export function Home() {
             <article className="metric-tile">
               <p className="metric-label">Pending timesheets</p>
               <p className="metric-value">{data.pending_timesheets}</p>
-              <Link to="/timesheets">Review drafts</Link>
+              <Link to="/timesheets">Open timesheets</Link>
             </article>
             <article className="metric-tile">
               <p className="metric-label">Review queue</p>

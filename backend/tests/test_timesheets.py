@@ -293,6 +293,87 @@ def test_complete_sequential_timesheet_workflow_and_immutable_versions(
         )
 
 
+def test_admin_generate_clock_entries_and_admin_decision(
+    client: TestClient,
+    engine: Engine,
+) -> None:
+    chain = setup_timesheet_chain(client, engine)
+    admin_headers = {"X-User-Email": chain["admin_email"]}
+    invited = client.post(
+        f"/api/v1/t/timeco/timesheet-setups/{chain['setup_id']}/invite",
+        json={"display_name": "Worker One"},
+        headers=admin_headers,
+    )
+    assert invited.status_code == 200
+    accept_worker_invitation(client, invited.json()["invitation_preview"])
+    worker_headers = {"X-User-Email": "worker@timeco.co.uk"}
+
+    generated = client.post(
+        "/api/v1/t/timeco/timesheets/generate",
+        json={
+            "mode": "MONTH",
+            "year": 2026,
+            "month": 6,
+            "all_employees": True,
+        },
+        headers=admin_headers,
+    )
+    assert generated.status_code == 201, generated.text
+    body = generated.json()
+    assert body["created_count"] == 1
+    assert body["period_start"] == "2026-06-01"
+    assert body["period_end"] == "2026-06-30"
+    sheet_id = body["timesheet_ids"][0]
+
+    listed = client.get("/api/v1/t/timeco/timesheets", headers=worker_headers)
+    assert listed.status_code == 200
+    mine = [row for row in listed.json() if row["id"] == sheet_id]
+    assert len(mine) == 1
+    assert mine[0]["status"] == "PENDING_SUBMISSION"
+    assert mine[0]["employee_number"]
+
+    detail = client.get(f"/api/v1/t/timeco/timesheets/{sheet_id}", headers=worker_headers).json()
+    saved = client.put(
+        f"/api/v1/t/timeco/timesheets/{sheet_id}/entries",
+        json={
+            "entries": [
+                {
+                    "work_date": "2026-06-02",
+                    "check_in": "09:00:00",
+                    "check_out": "17:00:00",
+                    "break_minutes": 60,
+                    "overtime_minutes": 0,
+                    "other_minutes": 0,
+                    "description": "Delivery work",
+                    "project_code": "PRJ-1",
+                    "task_name": "Implementation",
+                }
+            ]
+        },
+        headers={**worker_headers, "If-Match": f'"{detail["etag"]}"'},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["status"] == "DRAFT"
+    assert saved.json()["entries"][0]["regular_minutes"] == 420
+    assert saved.json()["version"]["total_minutes"] == 420
+
+    submitted = client.post(
+        f"/api/v1/t/timeco/timesheets/{sheet_id}/submit",
+        headers={**worker_headers, "If-Match": f'"{saved.json()["etag"]}"'},
+    )
+    assert submitted.status_code == 200
+    assert submitted.json()["status"] == "SUBMITTED"
+
+    decided = client.post(
+        f"/api/v1/t/timeco/timesheets/{sheet_id}/admin-decision",
+        json={"decision": "REQUEST_REVISION", "comment": "Please add Friday hours"},
+        headers={**admin_headers, "If-Match": f'"{submitted.json()["etag"]}"'},
+    )
+    assert decided.status_code == 200, decided.text
+    assert decided.json()["status"] == "REVISION_REQUESTED"
+    assert decided.json()["version"]["state"] == "DRAFT"
+
+
 def test_period_cadences_cross_tenant_scope_and_migration_guards(
     client: TestClient,
     engine: Engine,

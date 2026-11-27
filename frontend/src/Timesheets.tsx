@@ -2,10 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
 import {
+  adminTimesheetDecision,
   correctTimesheet,
   createTimesheetPolicy,
   createTimesheetSetup,
   ensureTimesheetPeriod,
+  generateTimesheets,
   getTimesheet,
   getTimesheetDashboard,
   inviteTimesheetWorker,
@@ -17,17 +19,44 @@ import {
   listTimesheetSetups,
   listTimesheetVersions,
   listTimesheets,
+  listWorkers,
   reviewTimesheet,
   runTimesheetReminders,
   saveTimesheetEntries,
   submitTimesheet,
   type StaffMember,
+  type Timesheet,
   type TimesheetDetail,
   type TimesheetEntry,
   uploadTimesheetDocument,
   withdrawTimesheet,
 } from "./api";
 import { useAuth } from "./auth";
+
+const STATUS_LABELS: Record<string, string> = {
+  PENDING_SUBMISSION: "Pending Submission",
+  DRAFT: "Draft",
+  SUBMITTED: "Submitted",
+  IN_REVIEW: "In Review",
+  APPROVED: "Approved",
+  REJECTED: "Rejected",
+  REVISION_REQUESTED: "Revision Requested",
+  WITHDRAWN: "Withdrawn",
+  LOCKED: "Locked",
+  INVOICED: "Invoiced",
+};
+
+function statusLabel(status: string): string {
+  return STATUS_LABELS[status] ?? status.replaceAll("_", " ");
+}
+
+function clockMinutes(checkIn: string, checkOut: string, breakMinutes: number): number {
+  if (!checkIn || !checkOut) return 0;
+  const [inH, inM] = checkIn.split(":").map(Number);
+  const [outH, outM] = checkOut.split(":").map(Number);
+  const raw = outH * 60 + outM - (inH * 60 + inM) - breakMinutes;
+  return Math.max(raw, 0);
+}
 
 const CLIENT_REVIEWER_ROLES = new Set(["CLIENT_REVIEWER"]);
 const EMPLOYER_REVIEWER_ROLES = new Set([
@@ -63,11 +92,15 @@ function weekdayEntries(periodStart: string, periodEnd: string): TimesheetEntry[
     .map((work_date) => ({
       id: "",
       work_date,
-      regular_minutes: 480,
+      regular_minutes: 0,
       overtime_minutes: 0,
       other_minutes: 0,
+      check_in: "09:00",
+      check_out: "17:00",
+      break_minutes: 60,
       description: "",
       project_code: "",
+      task_name: "",
     }));
 }
 
@@ -100,14 +133,25 @@ function Editor({
     mutationFn: () =>
       saveTimesheetEntries(
         workingSheet,
-        entries.map((entry) => ({
-          work_date: entry.work_date,
-          regular_minutes: entry.regular_minutes,
-          overtime_minutes: entry.overtime_minutes,
-          other_minutes: entry.other_minutes,
-          description: entry.description,
-          project_code: entry.project_code,
-        })),
+        entries.map((entry) => {
+          const checkIn = entry.check_in || null;
+          const checkOut = entry.check_out || null;
+          const breakMinutes = entry.break_minutes ?? 0;
+          const computed =
+            checkIn && checkOut ? clockMinutes(checkIn, checkOut, breakMinutes) : entry.regular_minutes;
+          return {
+            work_date: entry.work_date,
+            regular_minutes: computed,
+            overtime_minutes: entry.overtime_minutes,
+            other_minutes: entry.other_minutes,
+            check_in: checkIn,
+            check_out: checkOut,
+            break_minutes: breakMinutes,
+            description: entry.description,
+            project_code: entry.project_code,
+            task_name: entry.task_name || null,
+          };
+        }),
         userEmail,
       ),
     onSuccess: (detail) => {
@@ -124,18 +168,28 @@ function Editor({
     mutationFn: (file: File) => uploadTimesheetDocument(sheet.id, file, userEmail),
   });
 
-  const editable = sheet.version.state === "DRAFT";
+  const editable =
+    sheet.version.state === "DRAFT" &&
+    ["PENDING_SUBMISSION", "DRAFT", "REVISION_REQUESTED"].includes(sheet.status);
+  const liveTotal = entries.reduce((sum, entry) => {
+    const checkIn = entry.check_in || "";
+    const checkOut = entry.check_out || "";
+    const breakMinutes = entry.break_minutes ?? 0;
+    const regular =
+      checkIn && checkOut ? clockMinutes(checkIn, checkOut, breakMinutes) : entry.regular_minutes;
+    return sum + regular + entry.overtime_minutes + entry.other_minutes;
+  }, 0);
 
   return (
     <div className="timesheet-editor">
       <div className="panel-header">
         <div>
           <h3>
-            Version {sheet.version.version_number} · {sheet.version.state}
+            Version {sheet.version.version_number} · {statusLabel(sheet.status)}
           </h3>
           <p className="muted">
-            {(sheet.version.total_minutes / 60).toFixed(2)} recorded hours
-            {editable ? " · edit weekdays below, then save before submit" : ""}
+            {(liveTotal / 60).toFixed(2)} hours calculated
+            {editable ? " · enter check-in/out, break, and work details, then save" : ""}
           </p>
         </div>
       </div>
@@ -143,67 +197,105 @@ function Editor({
       {editable ? (
         <>
           <div className="entry-grid">
-            {entries.map((entry, index) => (
-              <article className="entry-card" key={entry.work_date}>
-                <strong>{entry.work_date}</strong>
-                <label className="field">
-                  <span>Regular hours</span>
-                  <input
-                    type="number"
-                    min={0}
-                    step={0.25}
-                    value={entry.regular_minutes / 60}
-                    onChange={(event) => {
-                      const next = [...entries];
-                      next[index] = {
-                        ...entry,
-                        regular_minutes: Math.round(Number(event.target.value) * 60),
-                      };
-                      setEntries(next);
-                    }}
-                  />
-                </label>
-                <label className="field">
-                  <span>Overtime hours</span>
-                  <input
-                    type="number"
-                    min={0}
-                    step={0.25}
-                    value={entry.overtime_minutes / 60}
-                    onChange={(event) => {
-                      const next = [...entries];
-                      next[index] = {
-                        ...entry,
-                        overtime_minutes: Math.round(Number(event.target.value) * 60),
-                      };
-                      setEntries(next);
-                    }}
-                  />
-                </label>
-                <label className="field">
-                  <span>Notes</span>
-                  <input
-                    value={entry.description ?? ""}
-                    onChange={(event) => {
-                      const next = [...entries];
-                      next[index] = { ...entry, description: event.target.value };
-                      setEntries(next);
-                    }}
-                  />
-                </label>
-                <label className="field">
-                  <span>Project code</span>
-                  <input
-                    value={entry.project_code ?? ""}
-                    onChange={(event) => {
-                      const next = [...entries];
-                      next[index] = { ...entry, project_code: event.target.value };
-                      setEntries(next);
-                    }}
-                  />
-                </label>
-              </article>
-            ))}
+            {entries.map((entry, index) => {
+              const computed =
+                entry.check_in && entry.check_out
+                  ? clockMinutes(entry.check_in, entry.check_out, entry.break_minutes ?? 0)
+                  : entry.regular_minutes;
+              return (
+                <article className="entry-card" key={entry.work_date}>
+                  <strong>{entry.work_date}</strong>
+                  <label className="field">
+                    <span>Check-in</span>
+                    <input
+                      type="time"
+                      value={entry.check_in ?? ""}
+                      onChange={(event) => {
+                        const next = [...entries];
+                        next[index] = { ...entry, check_in: event.target.value };
+                        setEntries(next);
+                      }}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Check-out</span>
+                    <input
+                      type="time"
+                      value={entry.check_out ?? ""}
+                      onChange={(event) => {
+                        const next = [...entries];
+                        next[index] = { ...entry, check_out: event.target.value };
+                        setEntries(next);
+                      }}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Break (minutes)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={5}
+                      value={entry.break_minutes ?? 0}
+                      onChange={(event) => {
+                        const next = [...entries];
+                        next[index] = {
+                          ...entry,
+                          break_minutes: Math.max(0, Number(event.target.value) || 0),
+                        };
+                        setEntries(next);
+                      }}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Working hours (auto)</span>
+                    <input type="text" readOnly value={(computed / 60).toFixed(2)} />
+                  </label>
+                  <label className="field">
+                    <span>Overtime hours</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.25}
+                      value={entry.overtime_minutes / 60}
+                      onChange={(event) => {
+                        const next = [...entries];
+                        next[index] = {
+                          ...entry,
+                          overtime_minutes: Math.round(Number(event.target.value) * 60),
+                        };
+                        setEntries(next);
+                      }}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Project / task</span>
+                    <input
+                      value={entry.task_name ?? entry.project_code ?? ""}
+                      onChange={(event) => {
+                        const next = [...entries];
+                        next[index] = {
+                          ...entry,
+                          task_name: event.target.value,
+                          project_code: event.target.value,
+                        };
+                        setEntries(next);
+                      }}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Work description</span>
+                    <input
+                      value={entry.description ?? ""}
+                      onChange={(event) => {
+                        const next = [...entries];
+                        next[index] = { ...entry, description: event.target.value };
+                        setEntries(next);
+                      }}
+                    />
+                  </label>
+                </article>
+              );
+            })}
           </div>
           <label className="field">
             <span>Supporting PDF or image</span>
@@ -226,13 +318,26 @@ function Editor({
               disabled={submit.isPending || !draftReady}
               title={!draftReady ? "Save a populated draft before submitting" : undefined}
             >
-              {submit.isPending ? "Submitting…" : "Submit for review"}
+              {submit.isPending ? "Submitting…" : "Submit timesheet"}
             </button>
           </div>
           {upload.isSuccess && <p className="success-note">Supporting document uploaded.</p>}
         </>
       ) : (
-        <p className="muted">This version is locked. Use withdraw or correction when available.</p>
+        <div className="entry-grid">
+          {(sheet.entries.length ? sheet.entries : entries).map((entry) => (
+            <article className="entry-card" key={entry.work_date}>
+              <strong>{entry.work_date}</strong>
+              <p className="muted">
+                {(entry.check_in || "—")} – {(entry.check_out || "—")} · break{" "}
+                {entry.break_minutes ?? 0}m
+              </p>
+              <p>{((entry.regular_minutes + entry.overtime_minutes) / 60).toFixed(2)} hours</p>
+              <p className="muted">{entry.task_name || entry.project_code || "No task"}</p>
+              <p>{entry.description || "No description"}</p>
+            </article>
+          ))}
+        </div>
       )}
 
       {(save.error || submit.error || upload.error) && (
@@ -260,6 +365,19 @@ export function Timesheets() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [reviewComment, setReviewComment] = useState("");
   const [periodDate, setPeriodDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const now = new Date();
+  const [generateMode, setGenerateMode] = useState<"MONTH" | "CUSTOM">("MONTH");
+  const [generateYear, setGenerateYear] = useState(now.getFullYear());
+  const [generateMonth, setGenerateMonth] = useState(now.getMonth() + 1);
+  const [generateStart, setGenerateStart] = useState(() => now.toISOString().slice(0, 10));
+  const [generateEnd, setGenerateEnd] = useState(() => now.toISOString().slice(0, 10));
+  const [allEmployees, setAllEmployees] = useState(true);
+  const [selectedWorkerIds, setSelectedWorkerIds] = useState<string[]>([]);
+  const [filterStatus, setFilterStatus] = useState("");
+  const [filterWorkerId, setFilterWorkerId] = useState("");
+  const [filterStart, setFilterStart] = useState("");
+  const [filterEnd, setFilterEnd] = useState("");
+  const [generateNotice, setGenerateNotice] = useState<string | null>(null);
 
   const enabled = Boolean(userEmail && session?.tenantSlug);
 
@@ -269,9 +387,28 @@ export function Timesheets() {
     enabled,
   });
   const sheets = useQuery({
-    queryKey: ["timesheets", userEmail, session?.tenantSlug],
-    queryFn: () => listTimesheets(userEmail),
+    queryKey: [
+      "timesheets",
+      userEmail,
+      session?.tenantSlug,
+      filterStatus,
+      filterWorkerId,
+      filterStart,
+      filterEnd,
+    ],
+    queryFn: () =>
+      listTimesheets(userEmail, {
+        status_filter: filterStatus || undefined,
+        worker_id: filterWorkerId || undefined,
+        period_start: filterStart || undefined,
+        period_end: filterEnd || undefined,
+      }),
     enabled,
+  });
+  const workers = useQuery({
+    queryKey: ["workers", session?.tenantSlug],
+    queryFn: listWorkers,
+    enabled: enabled && isAdmin,
   });
   const selected = useQuery({
     queryKey: ["timesheet", selectedId, userEmail],
@@ -343,9 +480,36 @@ export function Timesheets() {
     onSuccess: (detail) => refresh(detail),
   });
   const review = useMutation({
-    mutationFn: (decision: "APPROVE" | "REJECT") =>
+    mutationFn: (decision: "APPROVE" | "REJECT" | "REQUEST_REVISION") =>
       reviewTimesheet(selected.data!, decision, reviewComment, userEmail),
     onSuccess: refresh,
+  });
+  const adminDecision = useMutation({
+    mutationFn: (decision: "APPROVE" | "REJECT" | "REQUEST_REVISION") =>
+      adminTimesheetDecision(selected.data!, decision, reviewComment, userEmail),
+    onSuccess: refresh,
+  });
+  const generate = useMutation({
+    mutationFn: () =>
+      generateTimesheets(
+        {
+          mode: generateMode,
+          year: generateMode === "MONTH" ? generateYear : undefined,
+          month: generateMode === "MONTH" ? generateMonth : undefined,
+          start_date: generateMode === "CUSTOM" ? generateStart : undefined,
+          end_date: generateMode === "CUSTOM" ? generateEnd : undefined,
+          all_employees: allEmployees,
+          worker_ids: allEmployees ? undefined : selectedWorkerIds,
+        },
+        userEmail,
+      ),
+    onSuccess: (result) => {
+      setGenerateNotice(
+        `Generated ${result.created_count} timesheet(s) for ${result.period_start} – ${result.period_end}` +
+          (result.existing_count ? ` (${result.existing_count} already existed)` : ""),
+      );
+      refresh();
+    },
   });
   const withdraw = useMutation({
     mutationFn: () => withdrawTimesheet(selected.data!, userEmail),
@@ -355,6 +519,40 @@ export function Timesheets() {
     mutationFn: () => correctTimesheet(selected.data!, userEmail),
     onSuccess: refresh,
   });
+
+  const eligibleGenerateCount = useMemo(() => {
+    const setupsList = setups.data ?? [];
+    const workerSet = new Set(
+      allEmployees
+        ? setupsList.filter((item) => item.active).map((item) => item.worker_id)
+        : selectedWorkerIds,
+    );
+    return workerSet.size;
+  }, [allEmployees, selectedWorkerIds, setups.data]);
+
+  function toggleWorker(workerId: string) {
+    setSelectedWorkerIds((current) =>
+      current.includes(workerId)
+        ? current.filter((id) => id !== workerId)
+        : [...current, workerId],
+    );
+  }
+
+  function confirmGenerate() {
+    const periodText =
+      generateMode === "MONTH"
+        ? `${generateYear}-${String(generateMonth).padStart(2, "0")}`
+        : `${generateStart} to ${generateEnd}`;
+    const who = allEmployees ? "all eligible employees" : `${selectedWorkerIds.length} selected employee(s)`;
+    if (
+      window.confirm(
+        `Generate timesheets for ${who} covering ${periodText}?\n\nAbout ${eligibleGenerateCount} employee(s) with active setups will receive a timesheet.`,
+      )
+    ) {
+      setGenerateNotice(null);
+      generate.mutate();
+    }
+  }
 
   if (!session) {
     return (
@@ -375,10 +573,10 @@ export function Timesheets() {
         <h1>{isEmployee ? "My timesheets" : "Timesheet workspace"}</h1>
         <p>
           {isEmployee
-            ? "Open a pay period, enter hours, save your draft, then submit for review."
+            ? "Open timesheets generated by your admin, enter daily hours, save a draft, then submit for approval."
             : isReviewer
               ? "Review submitted timesheets for your assigned projects."
-              : "Configure policies and project setups, then monitor submissions."}
+              : "Generate timesheets for employees, then review, approve, reject, or request revisions."}
         </p>
         <p className="session-inline">Signed in as {userEmail}</p>
       </div>
@@ -472,38 +670,275 @@ export function Timesheets() {
         </div>
       </div>
 
+      {isAdmin && (
+        <div className="card form-section">
+          <div className="form-section-heading">
+            <h2>3. Generate timesheets</h2>
+            <p className="muted">
+              Create employee timesheets for a month or custom date range. Generated sheets appear in
+              each employee&apos;s timesheet list as Pending Submission.
+            </p>
+          </div>
+          <div className="form-grid">
+            <label className="field">
+              <span>Period type</span>
+              <select
+                value={generateMode}
+                onChange={(event) => setGenerateMode(event.target.value as "MONTH" | "CUSTOM")}
+              >
+                <option value="MONTH">Month / year</option>
+                <option value="CUSTOM">Custom date range</option>
+              </select>
+            </label>
+            {generateMode === "MONTH" ? (
+              <>
+                <label className="field">
+                  <span>Month</span>
+                  <select
+                    value={generateMonth}
+                    onChange={(event) => setGenerateMonth(Number(event.target.value))}
+                  >
+                    {Array.from({ length: 12 }, (_, index) => (
+                      <option key={index + 1} value={index + 1}>
+                        {new Date(2000, index, 1).toLocaleString("en", { month: "long" })}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Year</span>
+                  <input
+                    type="number"
+                    min={2020}
+                    max={2100}
+                    value={generateYear}
+                    onChange={(event) => setGenerateYear(Number(event.target.value))}
+                  />
+                </label>
+              </>
+            ) : (
+              <>
+                <label className="field">
+                  <span>Start date</span>
+                  <input
+                    type="date"
+                    value={generateStart}
+                    onChange={(event) => setGenerateStart(event.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>End date</span>
+                  <input
+                    type="date"
+                    value={generateEnd}
+                    onChange={(event) => setGenerateEnd(event.target.value)}
+                  />
+                </label>
+              </>
+            )}
+            <label className="field form-span">
+              <span>Employees</span>
+              <select
+                value={allEmployees ? "ALL" : "SELECTED"}
+                onChange={(event) => {
+                  const all = event.target.value === "ALL";
+                  setAllEmployees(all);
+                  if (all) setSelectedWorkerIds([]);
+                }}
+              >
+                <option value="ALL">All employees with active timesheet setups</option>
+                <option value="SELECTED">Specific employees</option>
+              </select>
+            </label>
+          </div>
+          {!allEmployees && (
+            <div className="stack-gap">
+              {(workers.data ?? []).map((worker) => (
+                <label key={worker.id} className="list-row">
+                  <span>
+                    {worker.employee_number} · {worker.legal_first_name} {worker.legal_last_name}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={selectedWorkerIds.includes(worker.id)}
+                    onChange={() => toggleWorker(worker.id)}
+                  />
+                </label>
+              ))}
+              {workers.data?.length === 0 && <p className="muted">No employees found.</p>}
+            </div>
+          )}
+          <p className="muted">
+            About <strong>{eligibleGenerateCount}</strong> employee(s) will receive timesheets.
+          </p>
+          <div className="button-row">
+            <button
+              type="button"
+              onClick={confirmGenerate}
+              disabled={
+                generate.isPending ||
+                eligibleGenerateCount === 0 ||
+                (!allEmployees && selectedWorkerIds.length === 0)
+              }
+            >
+              {generate.isPending ? "Generating…" : "Generate timesheets"}
+            </button>
+          </div>
+          {generateNotice && <p className="success-note">{generateNotice}</p>}
+          {generate.error && (
+            <p className="error" role="alert">
+              {generate.error.message}
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="card form-section">
         <div className="form-section-heading">
-          <h2>3. Timesheets</h2>
-          <p className="muted">Open a sheet to enter hours or review status.</p>
+          <h2>{isAdmin ? "4. Timesheet management" : "3. Timesheets"}</h2>
+          <p className="muted">
+            {isAdmin
+              ? "Filter and open employee timesheets to review hours and take action."
+              : "Open a generated timesheet to enter hours or review status."}
+          </p>
         </div>
+        {isAdmin && (
+          <div className="form-grid">
+            <label className="field">
+              <span>Status</span>
+              <select value={filterStatus} onChange={(event) => setFilterStatus(event.target.value)}>
+                <option value="">All statuses</option>
+                {Object.keys(STATUS_LABELS).map((status) => (
+                  <option key={status} value={status}>
+                    {statusLabel(status)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Employee</span>
+              <select
+                value={filterWorkerId}
+                onChange={(event) => setFilterWorkerId(event.target.value)}
+              >
+                <option value="">All employees</option>
+                {(workers.data ?? []).map((worker) => (
+                  <option key={worker.id} value={worker.id}>
+                    {worker.employee_number} · {worker.legal_first_name} {worker.legal_last_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>From</span>
+              <input
+                type="date"
+                value={filterStart}
+                onChange={(event) => setFilterStart(event.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>To</span>
+              <input
+                type="date"
+                value={filterEnd}
+                onChange={(event) => setFilterEnd(event.target.value)}
+              />
+            </label>
+          </div>
+        )}
         {sheets.isLoading && <p className="muted">Loading timesheets…</p>}
         {sheets.data?.length === 0 && (
-          <p className="muted">No timesheets yet. Open a period from an active setup above.</p>
+          <p className="muted">
+            {isEmployee
+              ? "No timesheets yet. Ask your admin to generate your period, or open a period from an active setup above."
+              : "No timesheets match these filters. Generate timesheets above to create employee periods."}
+          </p>
         )}
-        <div className="stack-gap">
-          {sheets.data?.map((sheet) => (
-            <article className="list-row" key={sheet.id}>
-              <div>
-                <span className={`badge ${sheet.status.toLowerCase()}`}>{sheet.status}</span>
-                <h3>
-                  {sheet.period_start} – {sheet.period_end}
-                </h3>
-              </div>
-              <button type="button" className="ghost-ink" onClick={() => setSelectedId(sheet.id)}>
-                {selectedId === sheet.id ? "Selected" : "Open"}
-              </button>
-            </article>
-          ))}
-        </div>
+        {isAdmin && sheets.data && sheets.data.length > 0 ? (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  <th>ID</th>
+                  <th>Department / project</th>
+                  <th>Period</th>
+                  <th>Hours</th>
+                  <th>Status</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {sheets.data.map((sheet: Timesheet) => (
+                  <tr key={sheet.id}>
+                    <td>{sheet.employee_name ?? "—"}</td>
+                    <td>{sheet.employee_number ?? sheet.worker_id.slice(0, 8)}</td>
+                    <td>{sheet.department ?? "—"}</td>
+                    <td>
+                      {sheet.period_start} – {sheet.period_end}
+                    </td>
+                    <td>{((sheet.total_minutes ?? 0) / 60).toFixed(2)}</td>
+                    <td>
+                      <span className={`badge ${sheet.status.toLowerCase()}`}>
+                        {statusLabel(sheet.status)}
+                      </span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="ghost-ink"
+                        onClick={() => setSelectedId(sheet.id)}
+                      >
+                        {selectedId === sheet.id ? "Selected" : "Open"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="stack-gap">
+            {sheets.data?.map((sheet) => (
+              <article className="list-row" key={sheet.id}>
+                <div>
+                  <span className={`badge ${sheet.status.toLowerCase()}`}>
+                    {statusLabel(sheet.status)}
+                  </span>
+                  <h3>
+                    {sheet.period_start} – {sheet.period_end}
+                  </h3>
+                  <p className="muted">
+                    {((sheet.total_minutes ?? 0) / 60).toFixed(2)} hours
+                    {sheet.department ? ` · ${sheet.department}` : ""}
+                  </p>
+                </div>
+                <button type="button" className="ghost-ink" onClick={() => setSelectedId(sheet.id)}>
+                  {selectedId === sheet.id ? "Selected" : "Open"}
+                </button>
+              </article>
+            ))}
+          </div>
+        )}
       </div>
 
       {selected.data && (
         <div className="card form-section">
           <div className="panel-header">
             <div className="form-section-heading">
-              <h2>4. {selected.data.period_start} – {selected.data.period_end}</h2>
-              <p className="muted">Status {selected.data.status}</p>
+              <h2>
+                {isAdmin ? "5. " : "4. "}
+                {selected.data.employee_name
+                  ? `${selected.data.employee_name} · `
+                  : ""}
+                {selected.data.period_start} – {selected.data.period_end}
+              </h2>
+              <p className="muted">
+                Status {statusLabel(selected.data.status)}
+                {selected.data.employee_number ? ` · ID ${selected.data.employee_number}` : ""}
+                {selected.data.department ? ` · ${selected.data.department}` : ""}
+              </p>
             </div>
           </div>
           <Editor
@@ -522,7 +957,7 @@ export function Timesheets() {
               Withdraw into new draft
             </button>
           )}
-          {selected.data.status === "APPROVED" && (isEmployee || isAdmin) && (
+          {["APPROVED", "REJECTED"].includes(selected.data.status) && (isEmployee || isAdmin) && (
             <button
               type="button"
               className="secondary"
@@ -532,7 +967,39 @@ export function Timesheets() {
               Create correction version
             </button>
           )}
-          {isReviewer && ["SUBMITTED", "IN_REVIEW"].includes(selected.data.status) && (
+          {isAdmin && ["SUBMITTED", "IN_REVIEW"].includes(selected.data.status) && (
+            <div className="review-actions">
+              <label>
+                Admin decision comment
+                <textarea
+                  value={reviewComment}
+                  onChange={(event) => setReviewComment(event.target.value)}
+                />
+              </label>
+              <div className="button-row">
+                <button type="button" onClick={() => adminDecision.mutate("APPROVE")}>
+                  Approve
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={reviewComment.length < 3}
+                  onClick={() => adminDecision.mutate("REJECT")}
+                >
+                  Reject
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={reviewComment.length < 3}
+                  onClick={() => adminDecision.mutate("REQUEST_REVISION")}
+                >
+                  Request revision
+                </button>
+              </div>
+            </div>
+          )}
+          {isReviewer && !isAdmin && ["SUBMITTED", "IN_REVIEW"].includes(selected.data.status) && (
             <div className="review-actions">
               <label>
                 Review comment
@@ -553,6 +1020,14 @@ export function Timesheets() {
                 >
                   Reject
                 </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={reviewComment.length < 3}
+                  onClick={() => review.mutate("REQUEST_REVISION")}
+                >
+                  Request revision
+                </button>
               </div>
             </div>
           )}
@@ -564,9 +1039,9 @@ export function Timesheets() {
           </p>
           <h3>Review history</h3>
           <p className="muted">{reviews.data?.length ?? 0} recorded decision(s)</p>
-          {(review.error || withdraw.error || correction.error) && (
+          {(review.error || adminDecision.error || withdraw.error || correction.error) && (
             <p className="error" role="alert">
-              {(review.error || withdraw.error || correction.error)?.message}
+              {(review.error || adminDecision.error || withdraw.error || correction.error)?.message}
             </p>
           )}
         </div>

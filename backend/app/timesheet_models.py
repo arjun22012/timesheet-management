@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 from sqlalchemy import (
     JSON,
@@ -12,6 +12,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    Time,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -151,8 +152,8 @@ class Timesheet(Base):
         UniqueConstraint("id", "tenant_id", name="uq_timesheets_id_tenant"),
         CheckConstraint("period_end >= period_start", name="ck_timesheet_period_dates"),
         CheckConstraint(
-            "status IN ('DRAFT', 'SUBMITTED', 'IN_REVIEW', 'APPROVED', "
-            "'REJECTED', 'WITHDRAWN', 'LOCKED', 'INVOICED')",
+            "status IN ('PENDING_SUBMISSION', 'DRAFT', 'SUBMITTED', 'IN_REVIEW', 'APPROVED', "
+            "'REJECTED', 'REVISION_REQUESTED', 'WITHDRAWN', 'LOCKED', 'INVOICED')",
             name="ck_timesheet_status",
         ),
     )
@@ -163,7 +164,7 @@ class Timesheet(Base):
     worker_id: Mapped[uuid.UUID] = mapped_column(index=True)
     period_start: Mapped[date] = mapped_column(Date)
     period_end: Mapped[date] = mapped_column(Date)
-    status: Mapped[str] = mapped_column(String(20), default="DRAFT")
+    status: Mapped[str] = mapped_column(String(20), default="PENDING_SUBMISSION")
     current_version_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     etag: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -186,7 +187,8 @@ class TimesheetVersion(Base):
         ),
         UniqueConstraint("id", "tenant_id", name="uq_timesheet_versions_id_tenant"),
         CheckConstraint(
-            "state IN ('DRAFT', 'SUBMITTED', 'IN_REVIEW', 'APPROVED', 'REJECTED', 'WITHDRAWN')",
+            "state IN ('DRAFT', 'SUBMITTED', 'IN_REVIEW', 'APPROVED', 'REJECTED', "
+            "'REVISION_REQUESTED', 'WITHDRAWN')",
             name="ck_timesheet_version_state",
         ),
     )
@@ -231,8 +233,12 @@ class TimesheetEntry(Base):
     regular_minutes: Mapped[int] = mapped_column(Integer, default=0)
     overtime_minutes: Mapped[int] = mapped_column(Integer, default=0)
     other_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    check_in: Mapped[time | None] = mapped_column(Time)
+    check_out: Mapped[time | None] = mapped_column(Time)
+    break_minutes: Mapped[int] = mapped_column(Integer, default=0)
     description: Mapped[str | None] = mapped_column(Text)
     project_code: Mapped[str | None] = mapped_column(String(100))
+    task_name: Mapped[str | None] = mapped_column(String(160))
 
 
 class TimesheetReview(Base):
@@ -244,9 +250,9 @@ class TimesheetReview(Base):
             name="fk_timesheet_reviews_version_tenant",
         ),
         UniqueConstraint("tenant_id", "version_id", "step", name="uq_timesheet_review_step"),
-        CheckConstraint("step IN ('CLIENT', 'EMPLOYER')", name="ck_timesheet_review_step"),
+        CheckConstraint("step IN ('CLIENT', 'EMPLOYER', 'ADMIN')", name="ck_timesheet_review_step"),
         CheckConstraint(
-            "decision IN ('APPROVED', 'REJECTED')",
+            "decision IN ('APPROVED', 'REJECTED', 'REVISION_REQUESTED')",
             name="ck_timesheet_review_decision",
         ),
     )

@@ -602,8 +602,12 @@ export interface TimesheetEntry {
   regular_minutes: number;
   overtime_minutes: number;
   other_minutes: number;
+  check_in?: string | null;
+  check_out?: string | null;
+  break_minutes?: number;
   description: string | null;
   project_code: string | null;
+  task_name?: string | null;
 }
 
 export interface TimesheetVersion {
@@ -631,6 +635,19 @@ export interface Timesheet {
   current_version_id: string;
   etag: number;
   updated_at: string;
+  employee_name?: string | null;
+  employee_number?: string | null;
+  department?: string | null;
+  total_minutes?: number | null;
+}
+
+export interface GenerateTimesheetsResult {
+  period_start: string;
+  period_end: string;
+  created_count: number;
+  existing_count: number;
+  eligible_employees: number;
+  timesheet_ids: string[];
 }
 
 export interface TimesheetDetail extends Timesheet {
@@ -672,8 +689,23 @@ export const listTimesheetSetups = (userEmail: string): Promise<TimesheetSetup[]
   timesheetRequest("/timesheet-setups", userEmail);
 export const listTimesheetAssignments = (userEmail: string): Promise<WorkerAssignment[]> =>
   timesheetRequest("/timesheet-assignments", userEmail);
-export const listTimesheets = (userEmail: string): Promise<Timesheet[]> =>
-  timesheetRequest("/timesheets", userEmail);
+export const listTimesheets = (
+  userEmail: string,
+  filters?: {
+    status_filter?: string;
+    worker_id?: string;
+    period_start?: string;
+    period_end?: string;
+  },
+): Promise<Timesheet[]> => {
+  const params = new URLSearchParams();
+  if (filters?.status_filter) params.set("status_filter", filters.status_filter);
+  if (filters?.worker_id) params.set("worker_id", filters.worker_id);
+  if (filters?.period_start) params.set("period_start", filters.period_start);
+  if (filters?.period_end) params.set("period_end", filters.period_end);
+  const query = params.toString();
+  return timesheetRequest(`/timesheets${query ? `?${query}` : ""}`, userEmail);
+};
 export const getTimesheet = (id: string, userEmail: string): Promise<TimesheetDetail> =>
   timesheetRequest(`/timesheets/${id}`, userEmail);
 export const getTimesheetDashboard = (userEmail: string): Promise<TimesheetDashboard> =>
@@ -724,6 +756,23 @@ export const ensureTimesheetPeriod = (
     body: JSON.stringify({ setup_id: setupId, anchor_date: anchorDate }),
   });
 
+export const generateTimesheets = (
+  payload: {
+    mode: "MONTH" | "CUSTOM";
+    year?: number;
+    month?: number;
+    start_date?: string;
+    end_date?: string;
+    worker_ids?: string[];
+    all_employees: boolean;
+  },
+  userEmail: string,
+): Promise<GenerateTimesheetsResult> =>
+  timesheetRequest("/timesheets/generate", userEmail, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
 export const saveTimesheetEntries = (
   sheet: TimesheetDetail,
   entries: Omit<TimesheetEntry, "id">[],
@@ -743,11 +792,23 @@ export const submitTimesheet = (sheet: TimesheetDetail, userEmail: string): Prom
 
 export const reviewTimesheet = (
   sheet: TimesheetDetail,
-  decision: "APPROVE" | "REJECT",
+  decision: "APPROVE" | "REJECT" | "REQUEST_REVISION",
   comment: string,
   userEmail: string,
 ): Promise<TimesheetDetail> =>
   timesheetRequest(`/timesheets/${sheet.id}/versions/${sheet.version.id}/review`, userEmail, {
+    method: "POST",
+    headers: { "If-Match": `"${sheet.etag}"` },
+    body: JSON.stringify({ decision, comment }),
+  });
+
+export const adminTimesheetDecision = (
+  sheet: TimesheetDetail,
+  decision: "APPROVE" | "REJECT" | "REQUEST_REVISION",
+  comment: string,
+  userEmail: string,
+): Promise<TimesheetDetail> =>
+  timesheetRequest(`/timesheets/${sheet.id}/admin-decision`, userEmail, {
     method: "POST",
     headers: { "If-Match": `"${sheet.etag}"` },
     body: JSON.stringify({ decision, comment }),
