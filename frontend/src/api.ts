@@ -292,6 +292,8 @@ export interface Project {
   end_date: string | null;
 }
 
+export type IdentityProposedFields = Record<string, string>;
+
 export interface DocumentUploadResult {
   document: {
     id: string;
@@ -305,6 +307,7 @@ export interface DocumentUploadResult {
     status: string;
     confidence: string;
     proposed_expiry_date: string | null;
+    proposed_fields?: IdentityProposedFields | null;
     requires_manual_review: boolean;
     provider?: string;
   } | null;
@@ -371,14 +374,28 @@ export const uploadWorkerDocument = (workerId: string, documentType: string, fil
 export const uploadProjectDocument = (projectId: string, documentType: string, file: File) =>
   uploadDocument(`/projects/${projectId}/documents`, documentType, file);
 
+export const scanIdentityDocument = (documentType: string, file: File) =>
+  uploadDocument(`/identity-scans`, documentType, file);
+
+export function attachIdentityDocument(workerId: string, documentId: string): Promise<unknown> {
+  return tenantRequest(`/workers/${workerId}/documents/${documentId}/attach`, {
+    method: "POST",
+  });
+}
+
 export function confirmDocumentExpiry(
   documentId: string,
   expiryDate: string,
   reviewReason: string,
+  appliedFields: IdentityProposedFields = {},
 ): Promise<unknown> {
   return tenantRequest(`/documents/${documentId}/extraction/confirm`, {
     method: "POST",
-    body: JSON.stringify({ expiry_date: expiryDate, review_reason: reviewReason }),
+    body: JSON.stringify({
+      expiry_date: expiryDate,
+      review_reason: reviewReason,
+      applied_fields: appliedFields,
+    }),
   });
 }
 

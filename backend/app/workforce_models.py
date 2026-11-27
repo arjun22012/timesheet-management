@@ -310,6 +310,7 @@ class DocumentExtraction(Base):
     provider: Mapped[str] = mapped_column(String(100))
     provider_version: Mapped[str] = mapped_column(String(50))
     proposed_expiry_date: Mapped[date | None] = mapped_column(Date)
+    proposed_fields: Mapped[dict[str, object] | None] = mapped_column(JSON)
     confidence: Mapped[Decimal] = mapped_column(Numeric(5, 4))
     status: Mapped[str] = mapped_column(String(30), default="MANUAL_REVIEW")
     requires_manual_review: Mapped[bool] = mapped_column(Boolean, default=True)

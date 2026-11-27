@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -313,8 +313,8 @@ def create_document(
     db: Session,
     tenant_id: uuid.UUID,
     actor_id: uuid.UUID,
-    owner_type: str,
-    owner_id: uuid.UUID,
+    owner_type: str | None,
+    owner_id: uuid.UUID | None,
     document_type: str,
     upload: UploadFile,
     settings: Settings,
@@ -359,7 +359,7 @@ def create_document(
     db.add(version)
     db.flush()
     document.current_version_id = version.id
-    if owner_type == "worker":
+    if owner_type == "worker" and owner_id is not None:
         db.add(
             WorkerDocument(
                 document_id=document.id,
@@ -367,7 +367,7 @@ def create_document(
                 worker_id=owner_id,
             )
         )
-    else:
+    elif owner_type == "project" and owner_id is not None:
         db.add(
             ProjectDocument(
                 document_id=document.id,
@@ -377,20 +377,27 @@ def create_document(
         )
     extraction = None
     if document_type in {"VISA", "PASSPORT"}:
-        from app.identity_extraction import extract_identity_expiry
+        from app.identity_extraction import (
+            extract_identity_fields,
+            parse_iso_date,
+            proposal_to_form_fields,
+        )
 
-        proposed, confidence, provider = extract_identity_expiry(
+        proposal, confidence, provider = extract_identity_fields(
             document_type=document_type,
             mime=stored.detected_mime,
             path=stored.path,
             settings=settings,
         )
+        form_fields = proposal_to_form_fields(proposal, document_type)
+        proposed = parse_iso_date(proposal.expiry_date)
         extraction = DocumentExtraction(
             tenant_id=tenant_id,
             document_id=document.id,
             provider=provider,
-            provider_version="2",
+            provider_version="3",
             proposed_expiry_date=proposed,
+            proposed_fields=form_fields or None,
             confidence=confidence,
             status="MANUAL_REVIEW",
             requires_manual_review=True,
@@ -406,7 +413,7 @@ def create_document(
             resource_type="document",
             resource_id=str(document.id),
             reason=(
-                f"owner={owner_type}; type={document_type}; mime={stored.detected_mime}; "
+                f"owner={owner_type or 'none'}; type={document_type}; mime={stored.detected_mime}; "
                 f"bytes={stored.byte_size}; checksum={stored.checksum_sha256}"
             ),
         )
@@ -421,6 +428,103 @@ def create_document(
         discard_stored(stored, settings)
         raise
     return document, extraction, stored.path
+
+
+def _apply_confirmed_identity_fields(
+    *,
+    db: Session,
+    tenant_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    document: Document,
+    applied_fields: dict[str, str],
+    expiry_date: date | None = None,
+) -> None:
+    from app.identity_extraction import parse_iso_date
+
+    owner = db.scalar(
+        select(WorkerDocument).where(
+            WorkerDocument.document_id == document.id,
+            WorkerDocument.tenant_id == tenant_id,
+        )
+    )
+    if owner is None:
+        return
+    worker = db.scalar(
+        select(Worker).where(Worker.id == owner.worker_id, Worker.tenant_id == tenant_id)
+    )
+    private = db.scalar(
+        select(WorkerPrivateDetails).where(
+            WorkerPrivateDetails.worker_id == owner.worker_id,
+            WorkerPrivateDetails.tenant_id == tenant_id,
+        )
+    )
+    if worker is None or private is None:
+        return
+
+    if first := applied_fields.get("legal_first_name"):
+        worker.legal_first_name = first[:100]
+    if last := applied_fields.get("legal_last_name"):
+        worker.legal_last_name = last[:100]
+    worker.updated_at = datetime.now(UTC)
+
+    if country := applied_fields.get("country"):
+        if len(country) == 2 and country.isalpha():
+            private.country = country.upper()
+    if passport_number := applied_fields.get("passport_number"):
+        private.passport_number = passport_number[:100]
+    if visa_status := applied_fields.get("visa_status"):
+        private.visa_status = visa_status[:50]
+
+    passport_expiry = parse_iso_date(applied_fields.get("passport_expiry_date"))
+    visa_expiry = parse_iso_date(applied_fields.get("visa_expiry_date"))
+    if passport_expiry is not None:
+        private.passport_expiry_date = passport_expiry
+    if visa_expiry is not None:
+        private.visa_expiry_date = visa_expiry
+
+    # Confirm payload expiry remains the authoritative write for the uploaded doc type
+    # when the caller did not also send that field in applied_fields.
+    if expiry_date is not None:
+        if document.document_type == "VISA" and "visa_expiry_date" not in applied_fields:
+            private.visa_expiry_date = expiry_date
+        elif document.document_type == "PASSPORT" and "passport_expiry_date" not in applied_fields:
+            private.passport_expiry_date = expiry_date
+        document.expiration_date = expiry_date
+
+    private.updated_by = actor_id
+    private.updated_at = datetime.now(UTC)
+
+
+@router.post(
+    "/identity-scans",
+    response_model=DocumentUploadResult,
+    status_code=status.HTTP_201_CREATED,
+)
+def scan_identity_document(
+    tenant_slug: str,
+    document_type: str = Form(pattern=r"^(VISA|PASSPORT)$"),
+    file: UploadFile = File(),
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> DocumentUploadResult:
+    """Upload a passport/visa photo during onboarding before an employee exists."""
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, DOCUMENT_ROLES, "Identity scan required")
+    document, extraction, _ = create_document(
+        db=db,
+        tenant_id=context.tenant.id,
+        actor_id=actor.user.id,
+        owner_type=None,
+        owner_id=None,
+        document_type=document_type,
+        upload=file,
+        settings=settings,
+    )
+    return DocumentUploadResult(
+        document=DocumentRead.model_validate(document),
+        extraction=ExtractionRead.model_validate(extraction) if extraction else None,
+    )
 
 
 @router.post(
@@ -528,33 +632,24 @@ def confirm_expiry(
     if extraction is None or document is None:
         raise HTTPException(status_code=404, detail="Extraction not found")
     extraction.proposed_expiry_date = payload.expiry_date
+    if payload.applied_fields:
+        merged = dict(extraction.proposed_fields or {})
+        merged.update({key: value for key, value in payload.applied_fields.items() if value})
+        extraction.proposed_fields = merged
     extraction.status = "CONFIRMED"
     extraction.requires_manual_review = False
     extraction.reviewer_id = actor.user.id
     extraction.reviewed_at = datetime.now(UTC)
     document.status = "VERIFIED"
     if document.document_type in {"VISA", "PASSPORT"}:
-        owner = db.scalar(
-            select(WorkerDocument).where(
-                WorkerDocument.document_id == document.id,
-                WorkerDocument.tenant_id == context.tenant.id,
-            )
+        _apply_confirmed_identity_fields(
+            db=db,
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            document=document,
+            applied_fields=payload.applied_fields,
+            expiry_date=payload.expiry_date,
         )
-        if owner:
-            private = db.scalar(
-                select(WorkerPrivateDetails).where(
-                    WorkerPrivateDetails.worker_id == owner.worker_id,
-                    WorkerPrivateDetails.tenant_id == context.tenant.id,
-                )
-            )
-            if private:
-                if document.document_type == "VISA":
-                    private.visa_expiry_date = payload.expiry_date
-                else:
-                    private.passport_expiry_date = payload.expiry_date
-                private.updated_by = actor.user.id
-                private.updated_at = datetime.now(UTC)
-                document.expiration_date = payload.expiry_date
     db.add(
         AuditEvent(
             tenant_id=context.tenant.id,
@@ -568,6 +663,63 @@ def confirm_expiry(
     db.commit()
     db.refresh(extraction)
     return extraction
+
+
+@router.post(
+    "/workers/{worker_id}/documents/{document_id}/attach",
+    response_model=DocumentRead,
+)
+def attach_identity_document(
+    tenant_slug: str,
+    worker_id: uuid.UUID,
+    document_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> Document:
+    """Attach a draft identity scan (from /identity-scans) to a saved employee."""
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(context.membership.role, DOCUMENT_ROLES, "Attach identity document required")
+    worker = db.scalar(
+        select(Worker).where(Worker.id == worker_id, Worker.tenant_id == context.tenant.id)
+    )
+    document = db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.tenant_id == context.tenant.id,
+            Document.document_type.in_(("VISA", "PASSPORT")),
+        )
+    )
+    if worker is None or document is None:
+        raise HTTPException(status_code=404, detail="Worker or document not found")
+    existing = db.scalar(
+        select(WorkerDocument).where(
+            WorkerDocument.document_id == document.id,
+            WorkerDocument.tenant_id == context.tenant.id,
+        )
+    )
+    if existing and existing.worker_id != worker.id:
+        raise HTTPException(status_code=409, detail="Document already linked to another employee")
+    if existing is None:
+        db.add(
+            WorkerDocument(
+                document_id=document.id,
+                tenant_id=context.tenant.id,
+                worker_id=worker.id,
+            )
+        )
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="document.worker.attach",
+            resource_type="document",
+            resource_id=str(document.id),
+            reason=f"worker_id={worker.id}",
+        )
+    )
+    db.commit()
+    db.refresh(document)
+    return document
 
 
 @router.get("/documents/{document_id}/download")

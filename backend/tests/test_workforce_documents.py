@@ -177,14 +177,82 @@ def test_worker_private_authorization_project_mapping_and_secure_upload(
     assert result["extraction"]["status"] == "MANUAL_REVIEW"
     assert result["extraction"]["requires_manual_review"] is True
     assert DecimalLike(result["extraction"]["confidence"]) == 0
+    assert result["extraction"].get("proposed_fields") in (None, {})
 
     confirmed = client.post(
         f"/api/v1/t/workforce/documents/{result['document']['id']}/extraction/confirm",
-        json={"expiry_date": "2028-12-31", "review_reason": "Checked against source"},
+        json={
+            "expiry_date": "2028-12-31",
+            "review_reason": "Checked against source",
+            "applied_fields": {"visa_status": "Skilled Worker"},
+        },
         headers={"X-User-Email": "admin@workforce.co.uk"},
     )
     assert confirmed.status_code == 200
     assert confirmed.json()["status"] == "CONFIRMED"
+    private_after = client.get(
+        f"/api/v1/t/workforce/workers/{worker_id}/private",
+        headers={"X-User-Email": "admin@workforce.co.uk"},
+    )
+    assert private_after.status_code == 200
+    assert private_after.json()["visa_expiry_date"] == "2028-12-31"
+    assert private_after.json()["visa_status"] == "Skilled Worker"
+
+    labeled = (
+        b"%PDF-1.4\n"
+        b"Passport number: P998877\n"
+        b"Given names: Casey\n"
+        b"Surname: Traveller\n"
+        b"Nationality code: GB\n"
+        b"Date of expiry: 2031-08-20\n"
+        b"Date of birth: 1991-03-04\n"
+        b"%%EOF"
+    )
+    scanned = client.post(
+        "/api/v1/t/workforce/identity-scans",
+        data={"document_type": "PASSPORT"},
+        files={"file": ("passport-scan.pdf", labeled, "application/pdf")},
+        headers={"X-User-Email": "admin@workforce.co.uk"},
+    )
+    assert scanned.status_code == 201
+    scan = scanned.json()
+    fields = scan["extraction"]["proposed_fields"]
+    assert fields["legal_first_name"] == "Casey"
+    assert fields["legal_last_name"] == "Traveller"
+    assert fields["passport_number"] == "P998877"
+    assert fields["passport_expiry_date"] == "2031-08-20"
+    assert fields["country"] == "GB"
+    assert fields["date_of_birth"] == "1991-03-04"
+
+    attached = client.post(
+        f"/api/v1/t/workforce/workers/{worker_id}/documents/{scan['document']['id']}/attach",
+        headers={"X-User-Email": "admin@workforce.co.uk"},
+    )
+    assert attached.status_code == 200
+    confirm_scan = client.post(
+        f"/api/v1/t/workforce/documents/{scan['document']['id']}/extraction/confirm",
+        json={
+            "expiry_date": "2031-08-20",
+            "review_reason": "Fields reviewed against passport photo",
+            "applied_fields": {
+                "legal_first_name": "Casey",
+                "legal_last_name": "Traveller",
+                "passport_number": "P998877",
+                "passport_expiry_date": "2031-08-20",
+                "country": "GB",
+            },
+        },
+        headers={"X-User-Email": "admin@workforce.co.uk"},
+    )
+    assert confirm_scan.status_code == 200
+    worker_after = client.get(
+        "/api/v1/t/workforce/workers",
+        headers={"X-User-Email": "admin@workforce.co.uk"},
+    )
+    assert worker_after.status_code == 200
+    updated = next(item for item in worker_after.json() if item["id"] == worker_id)
+    assert updated["legal_first_name"] == "Casey"
+    assert updated["legal_last_name"] == "Traveller"
 
     png = b"\x89PNG\r\n\x1a\nsynthetic"
     contract = client.post(
@@ -210,7 +278,7 @@ def test_worker_private_authorization_project_mapping_and_secure_upload(
         assert db.scalar(
             select(ProjectDocument).where(ProjectDocument.project_id == uuid.UUID(project_id))
         )
-        assert len(db.scalars(select(Document)).all()) == 2
+        assert len(db.scalars(select(Document)).all()) == 3
 
     migration = (
         Path(__file__).parents[1]

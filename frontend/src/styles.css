@@ -373,6 +373,49 @@ footer span:first-child {
   padding: 0;
 }
 .upload-card > p { color: var(--ink-muted); }
+.proposal-panel {
+  background: #f3f8f6;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+  padding: 0.9rem 1rem;
+}
+.proposal-list {
+  display: grid;
+  gap: 0.65rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.proposal-row {
+  display: grid;
+  gap: 0.35rem;
+  grid-template-columns: minmax(10rem, 0.9fr) minmax(0, 1.4fr);
+  align-items: center;
+}
+.proposal-check {
+  align-items: center;
+  display: flex;
+  gap: 0.45rem;
+  font-size: 0.92rem;
+}
+.proposal-row input[type="text"],
+.proposal-row > input:not([type="checkbox"]) {
+  width: 100%;
+}
+.inline-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+@media (max-width: 720px) {
+  .proposal-row {
+    grid-template-columns: 1fr;
+  }
+}
 
 .onboarding-flow { display: grid; gap: 0; }
 .onboarding-stack { display: grid; gap: 1.25rem; }

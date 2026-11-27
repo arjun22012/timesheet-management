@@ -219,6 +219,7 @@ class ExtractionRead(BaseModel):
     document_id: uuid.UUID
     provider: str
     proposed_expiry_date: date | None
+    proposed_fields: dict[str, str] | None = None
     confidence: Decimal
     status: str
     requires_manual_review: bool
@@ -227,6 +228,7 @@ class ExtractionRead(BaseModel):
 class ExtractionConfirm(WorkforceBase):
     expiry_date: date
     review_reason: str = Field(min_length=3, max_length=1000)
+    applied_fields: dict[str, str] = Field(default_factory=dict)
 
 
 class DocumentUploadResult(BaseModel):

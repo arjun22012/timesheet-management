@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import {
   assignWorker,
+  attachIdentityDocument,
   confirmDocumentExpiry,
   createProject,
   createWorker,
@@ -16,10 +17,42 @@ import {
   listProjects,
   listVendors,
   listWorkers,
+  scanIdentityDocument,
   uploadProjectDocument,
   uploadWorkerDocument,
   type DocumentUploadResult,
+  type IdentityProposedFields,
 } from "./api";
+
+const FORM_FILLABLE_KEYS = [
+  "legal_first_name",
+  "legal_last_name",
+  "country",
+  "passport_number",
+  "passport_expiry_date",
+  "visa_status",
+  "visa_expiry_date",
+] as const;
+
+const FIELD_LABELS: Record<string, string> = {
+  legal_first_name: "Legal first name",
+  legal_last_name: "Legal last name",
+  full_name: "Full name (review)",
+  country: "Country (ISO-2)",
+  passport_number: "Passport number",
+  passport_expiry_date: "Passport expiry",
+  visa_status: "Visa status",
+  visa_expiry_date: "Visa expiry",
+  visa_document_number: "Visa / document number (review)",
+  date_of_birth: "Date of birth (review)",
+  nationality: "Nationality (review)",
+  sex: "Sex (review)",
+  place_of_birth: "Place of birth (review)",
+};
+
+function isFormFillableKey(key: string): key is (typeof FORM_FILLABLE_KEYS)[number] {
+  return (FORM_FILLABLE_KEYS as readonly string[]).includes(key);
+}
 
 const phone = z.string().regex(/^\+[1-9]\d{7,14}$/, "Use E.164 format").or(z.literal(""));
 const workerSchema = z.object({
@@ -132,57 +165,128 @@ function DocumentUpload({
   onUpload,
   supportsExpiryReview = false,
   onExpiryConfirmed,
+  onFieldsProposed,
+  allowDraftScan = false,
+  getCurrentFieldValue,
 }: {
   owners: { id: string; label: string }[];
   ownerLabel: string;
   documentTypes: string[];
   onUpload: (ownerId: string, documentType: string, file: File) => Promise<DocumentUploadResult>;
   supportsExpiryReview?: boolean;
-  onExpiryConfirmed?: (ownerId: string, documentType: string, expiryDate: string) => void;
+  onExpiryConfirmed?: (
+    ownerId: string,
+    documentType: string,
+    expiryDate: string,
+    appliedFields: IdentityProposedFields,
+  ) => void;
+  onFieldsProposed?: (fields: IdentityProposedFields, documentType: string) => void;
+  allowDraftScan?: boolean;
+  getCurrentFieldValue?: (key: string) => string | undefined;
 }) {
   const [ownerId, setOwnerId] = useState("");
   const [documentType, setDocumentType] = useState(documentTypes[0]);
   const [file, setFile] = useState<File | null>(null);
   const [expiryDate, setExpiryDate] = useState("");
   const [reviewReason, setReviewReason] = useState("Verified against source document");
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [editedFields, setEditedFields] = useState<IdentityProposedFields>({});
+  const [formApplied, setFormApplied] = useState(false);
+
   const mutation = useMutation({
     mutationFn: () => {
-      if (!file || !ownerId) throw new Error("Select an employee and file");
-      return onUpload(ownerId, documentType, file);
+      if (!file) throw new Error("Choose a photo or PDF first");
+      if (ownerId) return onUpload(ownerId, documentType, file);
+      if (allowDraftScan) return scanIdentityDocument(documentType, file);
+      throw new Error(`Select ${ownerLabel.toLowerCase()} and a file`);
     },
     onSuccess: (result) => {
       const proposed = result.extraction?.proposed_expiry_date;
-      if (proposed) {
-        setExpiryDate(proposed.slice(0, 10));
+      if (proposed) setExpiryDate(proposed.slice(0, 10));
+      const fields = result.extraction?.proposed_fields ?? {};
+      setEditedFields({ ...fields });
+      const defaults = Object.keys(fields).filter((key) => {
+        if (!isFormFillableKey(key) && !["date_of_birth", "nationality", "full_name", "sex", "place_of_birth", "visa_document_number"].includes(key)) {
+          return false;
+        }
+        const current = getCurrentFieldValue?.(key)?.trim() ?? "";
+        // Prefer filling empty form fields; leave already-typed values unchecked.
+        return !current;
+      });
+      // Always offer expiry-linked form keys when present even if empty-filter missed them.
+      const expiryKey =
+        documentType === "PASSPORT"
+          ? "passport_expiry_date"
+          : documentType === "VISA"
+            ? "visa_expiry_date"
+            : null;
+      if (expiryKey && fields[expiryKey] && !defaults.includes(expiryKey)) {
+        const current = getCurrentFieldValue?.(expiryKey)?.trim() ?? "";
+        if (!current) defaults.push(expiryKey);
       }
+      setSelectedKeys(defaults.filter((key) => key in fields));
+      setFormApplied(false);
     },
   });
+
+  const selectedAppliedFields = (): IdentityProposedFields => {
+    const out: IdentityProposedFields = {};
+    for (const key of selectedKeys) {
+      const value = editedFields[key]?.trim();
+      if (value) out[key] = value;
+    }
+    return out;
+  };
+
   const confirmation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (!mutation.data || !expiryDate || reviewReason.trim().length < 3) {
         throw new Error("Enter the verified expiry date and a short review note");
       }
-      return confirmDocumentExpiry(mutation.data.document.id, expiryDate, reviewReason);
+      const applied = selectedAppliedFields();
+      if (ownerId) {
+        // Draft scans need attaching before confirm can write private details.
+        const alreadyOwned = Boolean(ownerId);
+        if (alreadyOwned) {
+          try {
+            await attachIdentityDocument(ownerId, mutation.data.document.id);
+          } catch {
+            // Already attached worker uploads are fine; ignore 409/no-op failures below.
+          }
+        }
+      }
+      return confirmDocumentExpiry(
+        mutation.data.document.id,
+        expiryDate,
+        reviewReason,
+        Object.fromEntries(
+          Object.entries(applied).filter(([key]) => isFormFillableKey(key)),
+        ),
+      );
     },
     onSuccess: () => {
+      const applied = selectedAppliedFields();
       if (ownerId && expiryDate) {
-        onExpiryConfirmed?.(ownerId, documentType, expiryDate);
+        onExpiryConfirmed?.(ownerId, documentType, expiryDate, applied);
       }
     },
   });
+
+  const proposedEntries = Object.entries(editedFields);
+
   return (
     <section className="card form-section upload-card">
       <div className="form-section-heading">
         <h2>Identity document upload</h2>
         <p className="muted">
-          Upload passport and visa images (JPEG/PNG) or PDF up to 20 MB. Extraction proposes an
-          expiry date; confirm before it is written to the employee record.
+          Upload passport or visa photos (JPEG/PNG) or PDF up to 20 MB. Extraction proposes name,
+          DOB, numbers, nationality, and expiry — review and apply before anything is saved.
         </p>
       </div>
       <div className="form-grid">
         <Field label={ownerLabel}>
           <select value={ownerId} onChange={(event) => setOwnerId(event.target.value)}>
-            <option value="">Select</option>
+            <option value="">{allowDraftScan ? "Fill form first (no employee yet)" : "Select"}</option>
             {owners.map((owner) => (
               <option key={owner.id} value={owner.id}>
                 {owner.label}
@@ -199,15 +303,24 @@ function DocumentUpload({
             ))}
           </select>
         </Field>
-        <Field label={documentType === "PASSPORT" ? "Passport image" : documentType === "VISA" ? "Visa image" : "File"}>
+        <Field
+          label={
+            documentType === "PASSPORT"
+              ? "Passport photo"
+              : documentType === "VISA"
+                ? "Visa photo"
+                : "File"
+          }
+        >
           <input
             type="file"
             accept=".pdf,.jpg,.jpeg,.png,image/*"
+            capture="environment"
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
           />
         </Field>
         <button type="button" disabled={mutation.isPending} onClick={() => mutation.mutate()}>
-          {mutation.isPending ? "Extracting…" : "Upload and extract expiry"}
+          {mutation.isPending ? "Extracting…" : "Upload and extract details"}
         </button>
       </div>
       {mutation.error && (
@@ -227,10 +340,76 @@ function DocumentUpload({
             <>
               <p>
                 Suggested expiry:{" "}
-                <strong>{mutation.data.extraction.proposed_expiry_date ?? "Not detected — enter manually"}</strong>
+                <strong>
+                  {mutation.data.extraction.proposed_expiry_date ?? "Not detected — enter manually"}
+                </strong>
                 {" · "}
                 Confidence: <strong>{mutation.data.extraction.confidence}</strong>
               </p>
+              {proposedEntries.length > 0 ? (
+                <div className="proposal-panel">
+                  <p>
+                    Proposed form fields — tick to include, edit values if needed, then apply to the
+                    open form or confirm onto the employee record. Already-filled form values stay
+                    unchecked by default.
+                  </p>
+                  <ul className="proposal-list">
+                    {proposedEntries.map(([key, value]) => {
+                      const checked = selectedKeys.includes(key);
+                      const current = getCurrentFieldValue?.(key)?.trim() ?? "";
+                      return (
+                        <li key={key} className="proposal-row">
+                          <label className="proposal-check">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(event) => {
+                                setSelectedKeys((prev) =>
+                                  event.target.checked
+                                    ? [...prev, key]
+                                    : prev.filter((item) => item !== key),
+                                );
+                              }}
+                            />
+                            <span>{FIELD_LABELS[key] ?? key}</span>
+                          </label>
+                          <input
+                            value={value}
+                            onChange={(event) =>
+                              setEditedFields((prev) => ({ ...prev, [key]: event.target.value }))
+                            }
+                          />
+                          {current && current !== value && (
+                            <small className="muted">Form currently: {current}</small>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <div className="form-actions inline-actions">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const applied = selectedAppliedFields();
+                        onFieldsProposed?.(applied, documentType);
+                        setFormApplied(true);
+                      }}
+                      disabled={selectedKeys.length === 0}
+                    >
+                      Apply selected to form
+                    </button>
+                    {formApplied && (
+                      <p className="success-note" role="status">
+                        Selected fields copied into the employee form. Review before saving.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <p className="muted">
+                  No identity fields were detected automatically. Enter expiry manually below.
+                </p>
+              )}
               <div className="form-grid compact">
                 <Field label="Confirm expiry date">
                   <input
@@ -240,18 +419,27 @@ function DocumentUpload({
                   />
                 </Field>
                 <Field label="Review note">
-                  <input value={reviewReason} onChange={(event) => setReviewReason(event.target.value)} />
+                  <input
+                    value={reviewReason}
+                    onChange={(event) => setReviewReason(event.target.value)}
+                  />
                 </Field>
                 <button
                   type="button"
-                  disabled={confirmation.isPending}
+                  disabled={confirmation.isPending || !ownerId}
                   onClick={() => confirmation.mutate()}
                 >
-                  Confirm and apply to employee
+                  {confirmation.isPending
+                    ? "Saving…"
+                    : ownerId
+                      ? "Confirm and apply to employee"
+                      : "Select employee to confirm"}
                 </button>
               </div>
               {confirmation.isSuccess && (
-                <p className="success-note">Expiry confirmed and applied to the employee record.</p>
+                <p className="success-note">
+                  Extraction confirmed. Selected fields were written to the employee record.
+                </p>
               )}
               {confirmation.error && <p className="error">{confirmation.error.message}</p>}
             </>
@@ -324,11 +512,47 @@ function EmployeeOnboarding() {
         <p className="eyebrow">Workforce</p>
         <h1>Employee onboarding</h1>
         <p>
-          Complete each section in order: profile, private identity, passport/visa upload, then
-          project allocation. Expiry dates extracted from documents can populate the allocation end
-          date.
+          Scan a passport or visa photo while filling details — extraction proposes name, numbers,
+          nationality, and expiry for confirm/edit before save. Then allocate to a project.
         </p>
       </div>
+
+      <DocumentUpload
+        owners={
+          workers.data?.map((worker) => ({
+            id: worker.id,
+            label: `${worker.employee_number} · ${worker.legal_first_name} ${worker.legal_last_name}`,
+          })) ?? []
+        }
+        ownerLabel="Employee"
+        documentTypes={["PASSPORT", "VISA"]}
+        onUpload={uploadWorkerDocument}
+        supportsExpiryReview
+        allowDraftScan
+        getCurrentFieldValue={(key) => {
+          if (!isFormFillableKey(key)) return undefined;
+          return form.getValues(key);
+        }}
+        onFieldsProposed={(fields) => {
+          for (const [key, value] of Object.entries(fields)) {
+            if (!isFormFillableKey(key) || !value) continue;
+            form.setValue(key, value, { shouldDirty: true, shouldValidate: true });
+          }
+        }}
+        onExpiryConfirmed={(ownerId, documentType, expiryDate, appliedFields) => {
+          for (const [key, value] of Object.entries(appliedFields)) {
+            if (!isFormFillableKey(key) || !value) continue;
+            form.setValue(key, value, { shouldDirty: true });
+          }
+          if (documentType === "VISA" && expiryDate) {
+            form.setValue("visa_expiry_date", expiryDate);
+          } else if (documentType === "PASSPORT" && expiryDate) {
+            form.setValue("passport_expiry_date", expiryDate);
+          }
+          queryClient.invalidateQueries({ queryKey: ["worker-private", ownerId] });
+          queryClient.invalidateQueries({ queryKey: ["acme-demo", "workers"] });
+        }}
+      />
 
       <form
         className="onboarding-stack"
@@ -336,7 +560,7 @@ function EmployeeOnboarding() {
       >
         <FormSection
           title="1. Employee profile"
-          description="Corporate identity used across workforce and timesheet setups."
+          description="Corporate identity used across workforce and timesheet setups. Use the photo scan above to auto-fill names when available."
         >
           <Field label="Employee number">
             <input {...form.register("employee_number")} />
@@ -373,7 +597,7 @@ function EmployeeOnboarding() {
 
         <FormSection
           title="2. Address and travel documents"
-          description="Private details stay tenant-scoped. You can refine passport and visa expiry after upload."
+          description="Private details stay tenant-scoped. Photo extraction can propose passport/visa fields — confirm before they overwrite your edits."
         >
           <Field label="Address line 1">
             <input {...form.register("address_line1")} />
@@ -423,27 +647,6 @@ function EmployeeOnboarding() {
           </button>
         </div>
       </form>
-
-      <DocumentUpload
-        owners={
-          workers.data?.map((worker) => ({
-            id: worker.id,
-            label: `${worker.employee_number} · ${worker.legal_first_name} ${worker.legal_last_name}`,
-          })) ?? []
-        }
-        ownerLabel="Employee"
-        documentTypes={["PASSPORT", "VISA"]}
-        onUpload={uploadWorkerDocument}
-        supportsExpiryReview
-        onExpiryConfirmed={(ownerId, documentType, expiryDate) => {
-          if (documentType === "VISA") {
-            form.setValue("visa_expiry_date", expiryDate);
-          } else if (documentType === "PASSPORT") {
-            form.setValue("passport_expiry_date", expiryDate);
-          }
-          queryClient.invalidateQueries({ queryKey: ["worker-private", ownerId] });
-        }}
-      />
 
       <form
         className="card form-section assignment-card"
