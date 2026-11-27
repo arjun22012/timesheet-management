@@ -24,7 +24,7 @@ from app.models import (
     User,
 )
 from app.notifications_service import create_inbox_notification
-from app.security import Actor, get_actor, resolve_tenant
+from app.security import Actor, get_actor, is_setup_admin, resolve_tenant
 from app.timesheet_models import (
     Timesheet,
     TimesheetEntry,
@@ -69,7 +69,9 @@ SETUP_ROLES = {"COMPANY_ADMIN", "OPERATIONS_MANAGER"}
 EMPLOYER_REVIEW_ROLES = {"COMPANY_ADMIN", "TIMESHEET_APPROVER"}
 
 
-def require_role(role: str, allowed: set[str], detail: str) -> None:
+def require_role(role: str, allowed: set[str], detail: str, actor: Actor | None = None) -> None:
+    if actor is not None and actor.is_platform_admin:
+        return
     if role not in allowed:
         raise HTTPException(status_code=403, detail=detail)
 
@@ -119,7 +121,7 @@ def setup_accessible(
     actor: Actor,
     membership_role: str,
 ) -> bool:
-    return membership_role in SETUP_ROLES or actor.user.id in {
+    return is_setup_admin(actor, membership_role) or actor.user.id in {
         setup.employee_user_id,
         setup.client_reviewer_user_id,
         setup.employer_reviewer_user_id,
@@ -419,7 +421,12 @@ def create_policy(
     db: Session = Depends(get_db),
 ) -> TimesheetPolicy:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, {"COMPANY_ADMIN"}, "Policy administration required")
+    require_role(
+        context.membership.role,
+        {"COMPANY_ADMIN"},
+        "Policy administration required",
+        actor=actor,
+    )
     policy = TimesheetPolicy(
         tenant_id=context.tenant.id,
         created_by=actor.user.id,
@@ -453,7 +460,7 @@ def list_setups(
 ) -> list[TimesheetSetup]:
     context = resolve_tenant(tenant_slug, actor, db)
     statement = select(TimesheetSetup).where(TimesheetSetup.tenant_id == context.tenant.id)
-    if context.membership.role not in SETUP_ROLES:
+    if not is_setup_admin(actor, context.membership.role):
         statement = statement.where(
             (TimesheetSetup.employee_user_id == actor.user.id)
             | (TimesheetSetup.client_reviewer_user_id == actor.user.id)
@@ -469,7 +476,7 @@ def list_timesheet_assignments(
     db: Session = Depends(get_db),
 ) -> list[WorkerProjectAssignment]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, SETUP_ROLES, "Timesheet setup required")
+    require_role(context.membership.role, SETUP_ROLES, "Timesheet setup required", actor=actor)
     return list(
         db.scalars(
             select(WorkerProjectAssignment)
@@ -487,7 +494,7 @@ def create_setup(
     db: Session = Depends(get_db),
 ) -> TimesheetSetup:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, SETUP_ROLES, "Timesheet setup required")
+    require_role(context.membership.role, SETUP_ROLES, "Timesheet setup required", actor=actor)
     assignment = db.scalar(
         select(WorkerProjectAssignment).where(
             WorkerProjectAssignment.id == payload.worker_project_assignment_id,
@@ -581,7 +588,7 @@ def invite_employee(
     settings: Settings = Depends(get_settings),
 ) -> PortalInviteResult:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, SETUP_ROLES, "Employee invitation required")
+    require_role(context.membership.role, SETUP_ROLES, "Employee invitation required", actor=actor)
     setup = db.scalar(
         select(TimesheetSetup).where(
             TimesheetSetup.id == setup_id,
@@ -726,7 +733,7 @@ def generate_timesheets(
     db: Session = Depends(get_db),
 ) -> GenerateTimesheetsResult:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, SETUP_ROLES, "Timesheet generation requires admin access")
+    require_role(context.membership.role, SETUP_ROLES, "Timesheet generation requires admin access", actor=actor)
     if payload.mode == "MONTH":
         assert payload.year is not None and payload.month is not None
         start = date(payload.year, payload.month, 1)
@@ -815,7 +822,7 @@ def list_timesheets(
         )
         .where(Timesheet.tenant_id == context.tenant.id)
     )
-    if context.membership.role not in SETUP_ROLES:
+    if not is_setup_admin(actor, context.membership.role):
         statement = statement.where(
             (TimesheetSetup.employee_user_id == actor.user.id)
             | (TimesheetSetup.client_reviewer_user_id == actor.user.id)
@@ -866,7 +873,7 @@ def save_entries(
 ) -> TimesheetDetail:
     context = resolve_tenant(tenant_slug, actor, db)
     sheet, setup, policy = get_sheet_context(db, context.tenant.id, sheet_id)
-    if context.membership.role not in SETUP_ROLES and setup.employee_user_id != actor.user.id:
+    if not is_setup_admin(actor, context.membership.role) and setup.employee_user_id != actor.user.id:
         raise HTTPException(status_code=403, detail="Worker timesheet access required")
     assert_etag(sheet, if_match)
     version = db.get(TimesheetVersion, sheet.current_version_id)
@@ -961,7 +968,7 @@ def submit_timesheet(
 ) -> TimesheetDetail:
     context = resolve_tenant(tenant_slug, actor, db)
     sheet, setup, policy = get_sheet_context(db, context.tenant.id, sheet_id)
-    if context.membership.role not in SETUP_ROLES and setup.employee_user_id != actor.user.id:
+    if not is_setup_admin(actor, context.membership.role) and setup.employee_user_id != actor.user.id:
         raise HTTPException(status_code=403, detail="Worker timesheet access required")
     assert_etag(sheet, if_match)
     version = db.get(TimesheetVersion, sheet.current_version_id)
@@ -1215,7 +1222,7 @@ def admin_timesheet_decision(
     settings: Settings = Depends(get_settings),
 ) -> TimesheetDetail:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, SETUP_ROLES, "Admin timesheet decision required")
+    require_role(context.membership.role, SETUP_ROLES, "Admin timesheet decision required", actor=actor)
     sheet, setup, _policy = get_sheet_context(db, context.tenant.id, sheet_id)
     assert_etag(sheet, if_match)
     if sheet.status not in {"SUBMITTED", "IN_REVIEW"}:
@@ -1307,7 +1314,7 @@ def create_correction(
 ) -> TimesheetDetail:
     context = resolve_tenant(tenant_slug, actor, db)
     sheet, setup, _ = get_sheet_context(db, context.tenant.id, sheet_id)
-    if context.membership.role not in SETUP_ROLES and setup.employee_user_id != actor.user.id:
+    if not is_setup_admin(actor, context.membership.role) and setup.employee_user_id != actor.user.id:
         raise HTTPException(status_code=403, detail="Correction access required")
     assert_etag(sheet, if_match)
     source = db.get(TimesheetVersion, sheet.current_version_id)
@@ -1339,7 +1346,7 @@ def withdraw_timesheet(
 ) -> TimesheetDetail:
     context = resolve_tenant(tenant_slug, actor, db)
     sheet, setup, policy = get_sheet_context(db, context.tenant.id, sheet_id)
-    if context.membership.role not in SETUP_ROLES and setup.employee_user_id != actor.user.id:
+    if not is_setup_admin(actor, context.membership.role) and setup.employee_user_id != actor.user.id:
         raise HTTPException(status_code=403, detail="Withdrawal access required")
     assert_etag(sheet, if_match)
     source = db.get(TimesheetVersion, sheet.current_version_id)
@@ -1429,7 +1436,7 @@ def upload_supporting_document(
 ) -> dict[str, object]:
     context = resolve_tenant(tenant_slug, actor, db)
     sheet, setup, _ = get_sheet_context(db, context.tenant.id, sheet_id)
-    if context.membership.role not in SETUP_ROLES and setup.employee_user_id != actor.user.id:
+    if not is_setup_admin(actor, context.membership.role) and setup.employee_user_id != actor.user.id:
         raise HTTPException(status_code=403, detail="Supporting document upload required")
     version = db.get(TimesheetVersion, sheet.current_version_id)
     if version is None or version.state != "DRAFT":
@@ -1621,7 +1628,7 @@ def dashboard(
         for sheet in sheets
         if sheet.status in {"SUBMITTED", "IN_REVIEW"}
         and (
-            context.membership.role in SETUP_ROLES
+            is_setup_admin(actor, context.membership.role)
             or any(
                 actor.user.id in {setup.client_reviewer_user_id, setup.employer_reviewer_user_id}
                 for setup in setups
@@ -1644,7 +1651,7 @@ def run_reminders(
     settings: Settings = Depends(get_settings),
 ) -> list[TimesheetNotification]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, {"COMPANY_ADMIN"}, "Reminder scheduler access required")
+    require_role(context.membership.role, {"COMPANY_ADMIN"}, "Reminder scheduler access required", actor=actor)
     today = date.today()
     rows = db.execute(
         select(Timesheet, TimesheetSetup, TimesheetPolicy)

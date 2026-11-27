@@ -45,4 +45,14 @@ describe("navItemsForSession role gates", () => {
     const paths = navItemsForSession(session("FINANCE_MANAGER", "accounts")).map((item) => item.to);
     expect(paths).toEqual(["/home", "/accounts", "/notifications"]);
   });
+
+  it("gives platform super admin company admin timesheet nav inside a tenant", () => {
+    const paths = navItemsForSession({
+      ...session("COMPANY_ADMIN", "company_admin"),
+      isPlatformAdmin: true,
+    }).map((item) => item.to);
+    expect(paths).toContain("/platform");
+    expect(paths).toContain("/timesheets");
+    expect(paths).toContain("/staff");
+  });
 });

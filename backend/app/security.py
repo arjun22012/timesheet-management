@@ -74,13 +74,39 @@ def resolve_tenant(
             Membership.status == MembershipStatus.ACTIVE,
         )
     ).one_or_none()
-    if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Tenant context not found"
+    if row is not None:
+        tenant, membership = row
+        set_tenant_context(db, str(tenant.id))
+        return ResolvedTenant(tenant=tenant, membership=membership)
+
+    # Hierarchy: platform / super admins may enter any active tenant with
+    # company-admin authority even without a stored membership row.
+    if actor.is_platform_admin:
+        tenant = db.scalar(
+            select(Tenant).where(
+                Tenant.slug == tenant_slug,
+                Tenant.status == TenantStatus.ACTIVE,
+            )
         )
-    tenant, membership = row
-    set_tenant_context(db, str(tenant.id))
-    return ResolvedTenant(tenant=tenant, membership=membership)
+        if tenant is not None:
+            set_tenant_context(db, str(tenant.id))
+            membership = Membership(
+                id=uuid.uuid4(),
+                tenant_id=tenant.id,
+                user_id=actor.user.id,
+                role="COMPANY_ADMIN",
+                status=MembershipStatus.ACTIVE,
+            )
+            return ResolvedTenant(tenant=tenant, membership=membership)
+
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND, detail="Tenant context not found"
+    )
+
+
+def is_setup_admin(actor: Actor, membership_role: str) -> bool:
+    """Company admins, ops managers, and platform super admins."""
+    return actor.is_platform_admin or membership_role in {"COMPANY_ADMIN", "OPERATIONS_MANAGER"}
 
 
 def parse_uuid(value: str) -> uuid.UUID:

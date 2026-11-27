@@ -144,7 +144,7 @@ export function navItemsForSession(
       { to: "/login", label: "Sign in" },
     ];
   }
-  if (session.persona === "platform_admin") {
+  if (session.persona === "platform_admin" && !session.tenantSlug) {
     return [
       { to: "/platform", label: "Credentials" },
       { to: "/", label: "Apply" },
@@ -152,6 +152,22 @@ export function navItemsForSession(
   }
 
   const role = (session.membershipRole ?? "").toUpperCase();
+  // Super admin in a tenant inherits company-admin navigation, plus platform console.
+  if (session.isPlatformAdmin && session.tenantSlug && role === "COMPANY_ADMIN") {
+    return [
+      { to: "/platform", label: "Platform" },
+      { to: "/home", label: "Home" },
+      { to: "/staff", label: "Users" },
+      { to: "/operations", label: "Operations" },
+      { to: "/workforce", label: "Workforce" },
+      { to: "/documents", label: "Documents" },
+      { to: "/timesheets", label: "Timesheets" },
+      { to: "/accounts", label: "Accounts" },
+      { to: "/notifications", label: "Alerts" },
+      { to: "/audit", label: "Audit" },
+    ];
+  }
+
   switch (role) {
     case "COMPANY_ADMIN":
       return [

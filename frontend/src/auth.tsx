@@ -10,7 +10,14 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, NavLink, useLocation, useNavigate, useParams } from "react-router";
 
-import { fetchAuthStatus, forgotPassword, listMemberships, login, resetPassword } from "./api";
+import {
+  fetchAuthStatus,
+  forgotPassword,
+  listMemberships,
+  listPlatformTenants,
+  login,
+  resetPassword,
+} from "./api";
 import {
   clearAuthSession,
   getAuthSession,
@@ -97,13 +104,27 @@ export function RequireAuth({
     const next = encodeURIComponent(location.pathname + location.search);
     return <Navigate to={`/login?next=${next}`} replace />;
   }
+  // Platform / super admins inherit company-admin access when a tenant is selected.
+  const elevatedAdmin =
+    session.isPlatformAdmin &&
+    Boolean(session.tenantSlug) &&
+    (session.membershipRole ?? "").toUpperCase() === "COMPANY_ADMIN";
   if (personas && !personas.includes(session.persona)) {
-    return <Navigate to={PERSONA_HOME[session.persona]} replace />;
+    // Super admin may keep company_admin persona while still opening /platform.
+    const platformRoute =
+      personas.length === 1 && personas[0] === "platform_admin" && session.isPlatformAdmin;
+    const companyOk = elevatedAdmin && personas.includes("company_admin");
+    if (!platformRoute && !companyOk) {
+      return <Navigate to={PERSONA_HOME[session.persona]} replace />;
+    }
   }
   if (roles) {
     const membershipRole = (session.membershipRole ?? "").toUpperCase();
     const allowed = roles.map((role) => role.toUpperCase());
-    if (!allowed.includes(membershipRole)) {
+    if (
+      !allowed.includes(membershipRole) &&
+      !(session.isPlatformAdmin && allowed.includes("COMPANY_ADMIN"))
+    ) {
       return <Navigate to={PERSONA_HOME[session.persona]} replace />;
     }
   }
@@ -376,8 +397,56 @@ export function TenantPicker() {
     queryFn: () => listMemberships(session!.email),
     enabled: Boolean(session?.email && !session.isPlatformAdmin),
   });
+  const platformTenants = useQuery({
+    queryKey: ["platform-tenants", session?.email],
+    queryFn: listPlatformTenants,
+    enabled: Boolean(session?.email && session.isPlatformAdmin),
+  });
 
-  if (!session || session.isPlatformAdmin) return null;
+  if (!session) return null;
+
+  if (session.isPlatformAdmin) {
+    const rows = (platformTenants.data ?? []).filter((row) => row.status === "ACTIVE");
+    return (
+      <label className="tenant-picker">
+        <span>Company</span>
+        <select
+          aria-label="Active company"
+          value={session.tenantSlug ?? ""}
+          onChange={(event) => {
+            const slug = event.target.value;
+            if (!slug) {
+              setAuthSession({
+                ...session,
+                tenantSlug: null,
+                membershipRole: null,
+                persona: "platform_admin",
+              });
+              window.location.assign("/platform");
+              return;
+            }
+            const next = rows.find((row) => row.slug === slug);
+            if (!next) return;
+            setAuthSession({
+              ...session,
+              tenantSlug: next.slug,
+              // Hierarchy: super admin acts with company-admin authority in the tenant.
+              membershipRole: "COMPANY_ADMIN",
+              persona: "company_admin",
+            });
+            window.location.assign("/timesheets");
+          }}
+        >
+          <option value="">Platform console</option>
+          {rows.map((row) => (
+            <option key={row.id} value={row.slug}>
+              {row.display_name}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
 
   const rows = memberships.data ?? [];
   if (rows.length <= 1) {
