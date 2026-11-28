@@ -162,6 +162,7 @@ export function navItemsForSession(
       { to: "/workforce", label: "Workforce" },
       { to: "/documents", label: "Documents" },
       { to: "/timesheets", label: "Timesheets" },
+      { to: "/referrals", label: "Referrals" },
       { to: "/accounts", label: "Accounts" },
       { to: "/notifications", label: "Alerts" },
       { to: "/audit", label: "Audit" },
@@ -177,6 +178,7 @@ export function navItemsForSession(
         { to: "/workforce", label: "Workforce" },
         { to: "/documents", label: "Documents" },
         { to: "/timesheets", label: "Timesheets" },
+        { to: "/referrals", label: "Referrals" },
         { to: "/accounts", label: "Accounts" },
         { to: "/notifications", label: "Alerts" },
         { to: "/audit", label: "Audit" },
@@ -188,6 +190,7 @@ export function navItemsForSession(
         { to: "/workforce", label: "Workforce" },
         { to: "/documents", label: "Documents" },
         { to: "/timesheets", label: "Timesheets" },
+        { to: "/referrals", label: "Referrals" },
         { to: "/notifications", label: "Alerts" },
       ];
     case "COMPLIANCE_MANAGER":
@@ -195,6 +198,7 @@ export function navItemsForSession(
         { to: "/home", label: "Home" },
         { to: "/workforce", label: "Workforce" },
         { to: "/documents", label: "Documents" },
+        { to: "/referrals", label: "Referrals" },
         { to: "/audit", label: "Audit" },
         { to: "/notifications", label: "Alerts" },
       ];
@@ -202,6 +206,7 @@ export function navItemsForSession(
       return [
         { to: "/home", label: "Home" },
         { to: "/accounts", label: "Accounts" },
+        { to: "/referrals", label: "Referrals" },
         { to: "/notifications", label: "Alerts" },
       ];
     case "WORKER":
@@ -210,6 +215,7 @@ export function navItemsForSession(
       return [
         { to: "/home", label: "Home" },
         { to: "/timesheets", label: "Timesheets" },
+        { to: "/referrals", label: "Referrals" },
         { to: "/notifications", label: "Alerts" },
       ];
     default:
@@ -219,17 +225,20 @@ export function navItemsForSession(
           return [
             { to: "/home", label: "Home" },
             { to: "/timesheets", label: "Timesheets" },
+            { to: "/referrals", label: "Referrals" },
             { to: "/notifications", label: "Alerts" },
           ];
         case "accounts":
           return [
             { to: "/home", label: "Home" },
             { to: "/accounts", label: "Accounts" },
+            { to: "/referrals", label: "Referrals" },
             { to: "/notifications", label: "Alerts" },
           ];
         case "company_admin":
           return [
             { to: "/home", label: "Home" },
+            { to: "/referrals", label: "Referrals" },
             { to: "/notifications", label: "Alerts" },
           ];
         default:

@@ -1076,6 +1076,55 @@ export const updateNotificationPreferences = (
     body: JSON.stringify({ preferences }),
   });
 
+export type Referral = {
+  id: string;
+  candidate_name: string;
+  candidate_email: string;
+  candidate_phone: string | null;
+  role_interest: string;
+  notes: string | null;
+  status: "SUBMITTED" | "CONTACTED" | "HIRED" | "DECLINED" | "WITHDRAWN";
+  admin_notes: string | null;
+  referrer_user_id: string;
+  referrer_name: string | null;
+  referrer_email: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ReferralCreatePayload = {
+  candidate_name: string;
+  candidate_email: string;
+  candidate_phone?: string | null;
+  role_interest: string;
+  notes?: string | null;
+};
+
+export const listReferrals = (
+  email: string,
+  scope?: "mine" | "all",
+): Promise<Referral[]> =>
+  notificationsRequest(`/referrals${scope ? `?scope=${scope}` : ""}`, email);
+
+export const createReferral = (
+  payload: ReferralCreatePayload,
+  email: string,
+): Promise<Referral> =>
+  notificationsRequest("/referrals", email, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const updateReferralStatus = (
+  id: string,
+  payload: { status: Referral["status"]; admin_notes?: string | null },
+  email: string,
+): Promise<Referral> =>
+  notificationsRequest(`/referrals/${id}`, email, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
 export type AuditEvent = {
   id: string;
   action: string;

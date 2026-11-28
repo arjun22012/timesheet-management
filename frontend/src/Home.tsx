@@ -1,10 +1,12 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation } from "react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useLocation, useNavigate } from "react-router";
 
 import {
+  createReferral,
   getTimesheetDashboard,
   listInboxNotifications,
+  listReferrals,
   listTimesheetPolicies,
   listTimesheetSetups,
   listTimesheets,
@@ -21,17 +23,6 @@ const OPEN_STATUSES = new Set([
 
 const REVIEW_STATUSES = new Set(["SUBMITTED", "IN_REVIEW"]);
 
-const REFERRAL_KEY = "gftconnect.referrals";
-
-type Referral = {
-  id: string;
-  candidateName: string;
-  candidateEmail: string;
-  roleInterest: string;
-  notes: string;
-  createdAt: string;
-};
-
 type HomeTask = {
   id: string;
   projectName: string;
@@ -40,21 +31,6 @@ type HomeTask = {
   actionTo: string;
   actionLabel: string;
 };
-
-function loadReferrals(): Referral[] {
-  try {
-    const raw = localStorage.getItem(REFERRAL_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as Referral[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveReferrals(rows: Referral[]) {
-  localStorage.setItem(REFERRAL_KEY, JSON.stringify(rows));
-}
 
 function formatPeriod(start: string, end: string): string {
   const fmt = (iso: string) => {
@@ -107,19 +83,20 @@ function EmptyIllustration({ label }: { label: string }) {
 export function Home() {
   const { session } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const email = session?.email ?? "";
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaveFrom, setLeaveFrom] = useState("");
   const [leaveTo, setLeaveTo] = useState("");
   const [leaveReason, setLeaveReason] = useState("");
   const [leaveSent, setLeaveSent] = useState<string | null>(null);
-  const [referMode, setReferMode] = useState<"closed" | "form" | "list">("closed");
-  const [referrals, setReferrals] = useState<Referral[]>(() => loadReferrals());
+  const [referOpen, setReferOpen] = useState(false);
   const [candidateName, setCandidateName] = useState("");
   const [candidateEmail, setCandidateEmail] = useState("");
   const [roleInterest, setRoleInterest] = useState("");
   const [referNotes, setReferNotes] = useState("");
-  const [referSaved, setReferSaved] = useState<string | null>(null);
+  const [referMessage, setReferMessage] = useState<string | null>(null);
 
   const today = useMemo(() => {
     const d = new Date();
@@ -137,7 +114,7 @@ export function Home() {
   useEffect(() => {
     if (location.hash === "#refer-a-friend") {
       document.getElementById("refer-a-friend")?.scrollIntoView({ behavior: "smooth", block: "start" });
-      setReferMode((mode) => (mode === "closed" ? "list" : mode));
+      setReferOpen(true);
     }
   }, [location.hash]);
 
@@ -169,6 +146,37 @@ export function Home() {
     queryKey: ["home-announcements", email, session?.tenantSlug],
     queryFn: () => listInboxNotifications(email, "UNREAD"),
     enabled: Boolean(email && session?.tenantSlug),
+  });
+
+  const myReferrals = useQuery({
+    queryKey: ["referrals-home", email, session?.tenantSlug],
+    queryFn: () => listReferrals(email, "mine"),
+    enabled: Boolean(email && session?.tenantSlug),
+  });
+
+  const createRefer = useMutation({
+    mutationFn: () =>
+      createReferral(
+        {
+          candidate_name: candidateName.trim(),
+          candidate_email: candidateEmail.trim(),
+          role_interest: roleInterest.trim(),
+          notes: referNotes.trim() || null,
+        },
+        email,
+      ),
+    onSuccess: (row) => {
+      setCandidateName("");
+      setCandidateEmail("");
+      setRoleInterest("");
+      setReferNotes("");
+      setReferMessage(`Submitted referral for ${row.candidate_name}`);
+      setReferOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ["referrals"] });
+      void queryClient.invalidateQueries({ queryKey: ["referrals-home"] });
+      void queryClient.invalidateQueries({ queryKey: ["unread-count"] });
+    },
+    onError: (error: Error) => setReferMessage(error.message),
   });
 
   const policyDeadlineBySetup = useMemo(() => {
@@ -225,6 +233,7 @@ export function Home() {
   }, [openSheets, sheets, isReviewer]);
 
   const displayName = session?.displayName ?? "there";
+  const referralCount = myReferrals.data?.length ?? 0;
 
   if (!session?.tenantSlug) {
     return (
@@ -238,28 +247,6 @@ export function Home() {
         </Link>
       </section>
     );
-  }
-
-  function submitReferral(event: FormEvent) {
-    event.preventDefault();
-    if (!candidateName.trim() || !candidateEmail.trim()) return;
-    const next: Referral = {
-      id: crypto.randomUUID(),
-      candidateName: candidateName.trim(),
-      candidateEmail: candidateEmail.trim(),
-      roleInterest: roleInterest.trim() || "General",
-      notes: referNotes.trim(),
-      createdAt: new Date().toISOString(),
-    };
-    const rows = [next, ...referrals];
-    setReferrals(rows);
-    saveReferrals(rows);
-    setCandidateName("");
-    setCandidateEmail("");
-    setRoleInterest("");
-    setReferNotes("");
-    setReferSaved(`Saved referral for ${next.candidateName}`);
-    setReferMode("list");
   }
 
   function submitLeave(event: FormEvent) {
@@ -279,6 +266,11 @@ export function Home() {
     window.location.href = `mailto:hr@gftconnect.com?subject=${subject}&body=${body}`;
     setLeaveSent(`Drafted leave request ${leaveFrom} → ${leaveTo}`);
     setLeaveOpen(false);
+  }
+
+  function submitReferral(event: FormEvent) {
+    event.preventDefault();
+    createRefer.mutate();
   }
 
   return (
@@ -350,20 +342,24 @@ export function Home() {
             complete onboarding. Share openings with your network and track every referral here.
           </p>
           <div className="refer-strip-actions">
-            <button type="button" className="staff-cta" onClick={() => setReferMode("form")}>
+            <button type="button" className="staff-cta" onClick={() => setReferOpen(true)}>
               Click here to Refer
             </button>
-            <button type="button" className="staff-cta ghost-cta" onClick={() => setReferMode("list")}>
-              View referrals ({referrals.length})
+            <button
+              type="button"
+              className="staff-cta ghost-cta"
+              onClick={() => navigate("/referrals")}
+            >
+              View referrals ({referralCount})
             </button>
           </div>
         </div>
-        {referSaved && referMode !== "form" && (
+        {referMessage && (
           <p className="staff-inline-note" role="status">
-            {referSaved}
+            {referMessage}
           </p>
         )}
-        {referMode === "form" && (
+        {referOpen && (
           <form className="refer-panel staff-inline-form" onSubmit={submitReferral}>
             <h3>New referral</h3>
             <div className="staff-inline-grid">
@@ -390,6 +386,7 @@ export function Home() {
             <label>
               Role interest
               <input
+                required
                 value={roleInterest}
                 onChange={(e) => setRoleInterest(e.target.value)}
                 placeholder="e.g. React engineer"
@@ -400,38 +397,14 @@ export function Home() {
               <textarea rows={2} value={referNotes} onChange={(e) => setReferNotes(e.target.value)} />
             </label>
             <div className="refer-strip-actions">
-              <button type="submit" className="staff-cta">
-                Save referral
+              <button type="submit" className="staff-cta" disabled={createRefer.isPending}>
+                {createRefer.isPending ? "Submitting…" : "Submit referral"}
               </button>
-              <button type="button" className="staff-cta ghost-cta" onClick={() => setReferMode("closed")}>
+              <button type="button" className="staff-cta ghost-cta" onClick={() => setReferOpen(false)}>
                 Cancel
               </button>
             </div>
           </form>
-        )}
-        {referMode === "list" && (
-          <div className="refer-panel">
-            {referrals.length === 0 ? (
-              <p className="muted">No referrals yet. Click “Click here to Refer” to add one.</p>
-            ) : (
-              <ul className="announce-list">
-                {referrals.map((row) => (
-                  <li key={row.id}>
-                    <strong>
-                      {row.candidateName} · {row.roleInterest}
-                    </strong>
-                    <span>
-                      {row.candidateEmail}
-                      {row.notes ? ` — ${row.notes}` : ""}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <button type="button" className="ghost-ink" onClick={() => setReferMode("closed")}>
-              Close
-            </button>
-          </div>
         )}
       </section>
 

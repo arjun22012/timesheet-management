@@ -5,7 +5,13 @@ from sqlalchemy import engine_from_config, pool
 
 from app import (
     models,  # noqa: F401
+    referral_models,  # noqa: F401
     workforce_models,  # noqa: F401
+)
+from app import (  # noqa: F401
+    billing_models,
+    notifications_models,
+    timesheet_models,
 )
 from app.config import get_settings
 from app.database import Base
