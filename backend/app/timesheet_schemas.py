@@ -212,6 +212,8 @@ class TimesheetRead(BaseModel):
     employee_number: str | None = None
     department: str | None = None
     total_minutes: int | None = None
+    client_name: str | None = None
+    project_name: str | None = None
 
 
 class TimesheetDetail(TimesheetRead):

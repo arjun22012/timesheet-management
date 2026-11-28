@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 
 import {
   adminTimesheetDecision,
@@ -365,7 +366,9 @@ export function Timesheets() {
     role === "CLIENT_REVIEWER" ||
     role === "TIMESHEET_APPROVER";
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const sheetFromUrl = searchParams.get("sheet");
+  const [selectedId, setSelectedId] = useState<string | null>(sheetFromUrl);
   const [reviewComment, setReviewComment] = useState("");
   const [periodDate, setPeriodDate] = useState(() => new Date().toISOString().slice(0, 10));
   const now = new Date();
@@ -383,6 +386,18 @@ export function Timesheets() {
   const [generateNotice, setGenerateNotice] = useState<string | null>(null);
 
   const enabled = Boolean(userEmail && session?.tenantSlug);
+
+  useEffect(() => {
+    setSelectedId(sheetFromUrl);
+  }, [sheetFromUrl]);
+
+  const selectSheet = (id: string | null) => {
+    setSelectedId(id);
+    const next = new URLSearchParams(searchParams);
+    if (id) next.set("sheet", id);
+    else next.delete("sheet");
+    setSearchParams(next, { replace: true });
+  };
 
   const dashboard = useQuery({
     queryKey: ["timesheet-dashboard", userEmail, session?.tenantSlug],
@@ -467,7 +482,7 @@ export function Timesheets() {
   const refresh = (detail?: TimesheetDetail) => {
     if (detail) {
       queryClient.setQueryData(["timesheet", detail.id, userEmail], detail);
-      setSelectedId(detail.id);
+      selectSheet(detail.id);
     }
     queryClient.invalidateQueries({ queryKey: ["timesheets"] });
     queryClient.invalidateQueries({ queryKey: ["timesheet-dashboard"] });
@@ -891,7 +906,7 @@ export function Timesheets() {
                       <button
                         type="button"
                         className="ghost-ink"
-                        onClick={() => setSelectedId(sheet.id)}
+                        onClick={() => selectSheet(sheet.id)}
                       >
                         {selectedId === sheet.id ? "Selected" : "Open"}
                       </button>
@@ -917,7 +932,7 @@ export function Timesheets() {
                     {sheet.department ? ` · ${sheet.department}` : ""}
                   </p>
                 </div>
-                <button type="button" className="ghost-ink" onClick={() => setSelectedId(sheet.id)}>
+                <button type="button" className="ghost-ink" onClick={() => selectSheet(sheet.id)}>
                   {selectedId === sheet.id ? "Selected" : "Open"}
                 </button>
               </article>

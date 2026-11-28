@@ -1,12 +1,10 @@
-import { useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 
 import {
   getTimesheetDashboard,
-  listClients,
   listInboxNotifications,
-  listProjects,
   listTimesheetPolicies,
   listTimesheetSetups,
   listTimesheets,
@@ -20,6 +18,43 @@ const OPEN_STATUSES = new Set([
   "REJECTED",
   "REVISION_REQUESTED",
 ]);
+
+const REVIEW_STATUSES = new Set(["SUBMITTED", "IN_REVIEW"]);
+
+const REFERRAL_KEY = "gftconnect.referrals";
+
+type Referral = {
+  id: string;
+  candidateName: string;
+  candidateEmail: string;
+  roleInterest: string;
+  notes: string;
+  createdAt: string;
+};
+
+type HomeTask = {
+  id: string;
+  projectName: string;
+  document: string;
+  status: string;
+  actionTo: string;
+  actionLabel: string;
+};
+
+function loadReferrals(): Referral[] {
+  try {
+    const raw = localStorage.getItem(REFERRAL_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Referral[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveReferrals(rows: Referral[]) {
+  localStorage.setItem(REFERRAL_KEY, JSON.stringify(rows));
+}
 
 function formatPeriod(start: string, end: string): string {
   const fmt = (iso: string) => {
@@ -71,18 +106,40 @@ function EmptyIllustration({ label }: { label: string }) {
 
 export function Home() {
   const { session } = useAuth();
+  const location = useLocation();
   const email = session?.email ?? "";
-  const [leaveNote, setLeaveNote] = useState(false);
-  const [referOpen, setReferOpen] = useState(false);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [leaveFrom, setLeaveFrom] = useState("");
+  const [leaveTo, setLeaveTo] = useState("");
+  const [leaveReason, setLeaveReason] = useState("");
+  const [leaveSent, setLeaveSent] = useState<string | null>(null);
+  const [referMode, setReferMode] = useState<"closed" | "form" | "list">("closed");
+  const [referrals, setReferrals] = useState<Referral[]>(() => loadReferrals());
+  const [candidateName, setCandidateName] = useState("");
+  const [candidateEmail, setCandidateEmail] = useState("");
+  const [roleInterest, setRoleInterest] = useState("");
+  const [referNotes, setReferNotes] = useState("");
+  const [referSaved, setReferSaved] = useState<string | null>(null);
+
   const today = useMemo(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
     return d;
   }, []);
 
-  const canCatalog = ["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"].includes(
-    session?.membershipRole ?? "",
-  );
+  const role = (session?.membershipRole ?? "").toUpperCase();
+  const isReviewer =
+    role === "CLIENT_REVIEWER" ||
+    role === "TIMESHEET_APPROVER" ||
+    role === "COMPANY_ADMIN" ||
+    role === "OPERATIONS_MANAGER";
+
+  useEffect(() => {
+    if (location.hash === "#refer-a-friend") {
+      document.getElementById("refer-a-friend")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      setReferMode((mode) => (mode === "closed" ? "list" : mode));
+    }
+  }, [location.hash]);
 
   const dashboard = useQuery({
     queryKey: ["timesheet-dashboard-home", email, session?.tenantSlug],
@@ -108,35 +165,11 @@ export function Home() {
     enabled: Boolean(email && session?.tenantSlug),
   });
 
-  const projects = useQuery({
-    queryKey: ["home-projects", session?.tenantSlug],
-    queryFn: listProjects,
-    enabled: Boolean(session?.tenantSlug && canCatalog),
-    retry: false,
-  });
-
-  const clients = useQuery({
-    queryKey: ["home-clients", session?.tenantSlug],
-    queryFn: listClients,
-    enabled: Boolean(session?.tenantSlug && canCatalog),
-    retry: false,
-  });
-
   const announcements = useQuery({
     queryKey: ["home-announcements", email, session?.tenantSlug],
     queryFn: () => listInboxNotifications(email, "UNREAD"),
     enabled: Boolean(email && session?.tenantSlug),
   });
-
-  const setupById = useMemo(() => new Map((setups.data ?? []).map((row) => [row.id, row])), [setups.data]);
-  const projectById = useMemo(
-    () => new Map((projects.data ?? []).map((row) => [row.id, row])),
-    [projects.data],
-  );
-  const clientById = useMemo(
-    () => new Map((clients.data ?? []).map((row) => [row.id, row])),
-    [clients.data],
-  );
 
   const policyDeadlineBySetup = useMemo(() => {
     const policyMap = new Map((policies.data ?? []).map((row) => [row.id, row.submission_deadline_days]));
@@ -147,20 +180,106 @@ export function Home() {
     return out;
   }, [policies.data, setups.data]);
 
-  const openSheets = useMemo(() => {
-    const source =
-      allSheets.data ??
-      [
-        ...(dashboard.data?.pending_timesheets ?? []),
-        ...(dashboard.data?.review_queue ?? []),
-      ];
-    return source
-      .filter((sheet) => OPEN_STATUSES.has(sheet.status))
-      .slice()
-      .sort((a, b) => a.period_start.localeCompare(b.period_start));
+  const sheets = useMemo(() => {
+    if (allSheets.data) return allSheets.data;
+    return [
+      ...(dashboard.data?.pending_timesheets ?? []),
+      ...(dashboard.data?.review_queue ?? []),
+    ];
   }, [allSheets.data, dashboard.data]);
 
+  const openSheets = useMemo(
+    () =>
+      sheets
+        .filter((sheet) => OPEN_STATUSES.has(sheet.status))
+        .slice()
+        .sort((a, b) => a.period_start.localeCompare(b.period_start)),
+    [sheets],
+  );
+
+  const tasks = useMemo(() => {
+    const rows: HomeTask[] = [];
+    for (const sheet of openSheets.slice(0, 8)) {
+      rows.push({
+        id: `ts-${sheet.id}`,
+        projectName: sheet.project_name ?? sheet.department ?? "Timesheet",
+        document: `Timesheet ${formatPeriod(sheet.period_start, sheet.period_end)}`,
+        status: statusLabel(sheet.status),
+        actionTo: `/timesheets?sheet=${sheet.id}`,
+        actionLabel: "Open",
+      });
+    }
+    if (isReviewer) {
+      for (const sheet of sheets.filter((row) => REVIEW_STATUSES.has(row.status)).slice(0, 5)) {
+        rows.push({
+          id: `rv-${sheet.id}`,
+          projectName: sheet.project_name ?? sheet.department ?? "Review",
+          document: `Review ${formatPeriod(sheet.period_start, sheet.period_end)}`,
+          status: "Awaiting review",
+          actionTo: `/timesheets?sheet=${sheet.id}`,
+          actionLabel: "Review",
+        });
+      }
+    }
+    return rows;
+  }, [openSheets, sheets, isReviewer]);
+
   const displayName = session?.displayName ?? "there";
+
+  if (!session?.tenantSlug) {
+    return (
+      <section className="staff-home">
+        <header className="staff-welcome">
+          <h1>Welcome {displayName},</h1>
+          <p>Select a company from the top bar to open your workforce home.</p>
+        </header>
+        <Link className="staff-cta" to="/platform">
+          Open platform console
+        </Link>
+      </section>
+    );
+  }
+
+  function submitReferral(event: FormEvent) {
+    event.preventDefault();
+    if (!candidateName.trim() || !candidateEmail.trim()) return;
+    const next: Referral = {
+      id: crypto.randomUUID(),
+      candidateName: candidateName.trim(),
+      candidateEmail: candidateEmail.trim(),
+      roleInterest: roleInterest.trim() || "General",
+      notes: referNotes.trim(),
+      createdAt: new Date().toISOString(),
+    };
+    const rows = [next, ...referrals];
+    setReferrals(rows);
+    saveReferrals(rows);
+    setCandidateName("");
+    setCandidateEmail("");
+    setRoleInterest("");
+    setReferNotes("");
+    setReferSaved(`Saved referral for ${next.candidateName}`);
+    setReferMode("list");
+  }
+
+  function submitLeave(event: FormEvent) {
+    event.preventDefault();
+    if (!leaveFrom || !leaveTo) return;
+    const subject = encodeURIComponent(`Vacation request · ${displayName}`);
+    const body = encodeURIComponent(
+      [
+        `Employee: ${displayName} <${email}>`,
+        `From: ${leaveFrom}`,
+        `To: ${leaveTo}`,
+        `Reason: ${leaveReason.trim() || "(none)"}`,
+        "",
+        "Sent from GFT Connect home.",
+      ].join("\n"),
+    );
+    window.location.href = `mailto:hr@gftconnect.com?subject=${subject}&body=${body}`;
+    setLeaveSent(`Drafted leave request ${leaveFrom} → ${leaveTo}`);
+    setLeaveOpen(false);
+  }
 
   return (
     <section className="staff-home">
@@ -170,16 +289,48 @@ export function Home() {
             <span aria-hidden="true">⌂</span> Home
           </Link>
         </nav>
-        <button type="button" className="staff-cta" onClick={() => setLeaveNote((v) => !v)}>
+        <button type="button" className="staff-cta" onClick={() => setLeaveOpen((v) => !v)}>
           Vacation Request
         </button>
       </div>
 
-      {leaveNote && (
+      {leaveSent && (
         <p className="staff-inline-note" role="status">
-          Leave requests are coordinated with your manager. Use Timesheets for hours and Alerts for
-          follow-ups — a dedicated vacation workflow is next.
+          {leaveSent}
         </p>
+      )}
+
+      {leaveOpen && (
+        <form className="staff-inline-form" onSubmit={submitLeave}>
+          <h3>Vacation request</h3>
+          <div className="staff-inline-grid">
+            <label>
+              From
+              <input type="date" required value={leaveFrom} onChange={(e) => setLeaveFrom(e.target.value)} />
+            </label>
+            <label>
+              To
+              <input type="date" required value={leaveTo} onChange={(e) => setLeaveTo(e.target.value)} />
+            </label>
+          </div>
+          <label>
+            Reason
+            <textarea
+              rows={2}
+              value={leaveReason}
+              onChange={(e) => setLeaveReason(e.target.value)}
+              placeholder="Optional notes for your manager"
+            />
+          </label>
+          <div className="refer-strip-actions">
+            <button type="submit" className="staff-cta">
+              Email request
+            </button>
+            <button type="button" className="staff-cta ghost-cta" onClick={() => setLeaveOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
       )}
 
       <header className="staff-welcome">
@@ -196,27 +347,88 @@ export function Home() {
         <div className="refer-strip-body">
           <p>
             Know someone who would thrive at GFT? Refer a friend and earn a bonus when they join and
-            complete onboarding. Share openings with your network and track every referral in one
-            place.
+            complete onboarding. Share openings with your network and track every referral here.
           </p>
           <div className="refer-strip-actions">
-            <button type="button" className="staff-cta" onClick={() => setReferOpen(true)}>
+            <button type="button" className="staff-cta" onClick={() => setReferMode("form")}>
               Click here to Refer
             </button>
-            <button type="button" className="staff-cta ghost-cta" onClick={() => setReferOpen(true)}>
-              View referrals
+            <button type="button" className="staff-cta ghost-cta" onClick={() => setReferMode("list")}>
+              View referrals ({referrals.length})
             </button>
           </div>
         </div>
-        {referOpen && (
-          <div className="refer-panel" role="dialog" aria-label="Referral program">
-            <p>
-              Referral capture is available as a pilot UI. Email{" "}
-              <a href="mailto:talent@gftconnect.com">talent@gftconnect.com</a> with your candidate’s
-              name and role interest — your submissions will appear here once the referral API is
-              enabled.
-            </p>
-            <button type="button" className="ghost-ink" onClick={() => setReferOpen(false)}>
+        {referSaved && referMode !== "form" && (
+          <p className="staff-inline-note" role="status">
+            {referSaved}
+          </p>
+        )}
+        {referMode === "form" && (
+          <form className="refer-panel staff-inline-form" onSubmit={submitReferral}>
+            <h3>New referral</h3>
+            <div className="staff-inline-grid">
+              <label>
+                Candidate name
+                <input
+                  required
+                  value={candidateName}
+                  onChange={(e) => setCandidateName(e.target.value)}
+                  placeholder="Full name"
+                />
+              </label>
+              <label>
+                Candidate email
+                <input
+                  required
+                  type="email"
+                  value={candidateEmail}
+                  onChange={(e) => setCandidateEmail(e.target.value)}
+                  placeholder="name@example.com"
+                />
+              </label>
+            </div>
+            <label>
+              Role interest
+              <input
+                value={roleInterest}
+                onChange={(e) => setRoleInterest(e.target.value)}
+                placeholder="e.g. React engineer"
+              />
+            </label>
+            <label>
+              Notes
+              <textarea rows={2} value={referNotes} onChange={(e) => setReferNotes(e.target.value)} />
+            </label>
+            <div className="refer-strip-actions">
+              <button type="submit" className="staff-cta">
+                Save referral
+              </button>
+              <button type="button" className="staff-cta ghost-cta" onClick={() => setReferMode("closed")}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+        {referMode === "list" && (
+          <div className="refer-panel">
+            {referrals.length === 0 ? (
+              <p className="muted">No referrals yet. Click “Click here to Refer” to add one.</p>
+            ) : (
+              <ul className="announce-list">
+                {referrals.map((row) => (
+                  <li key={row.id}>
+                    <strong>
+                      {row.candidateName} · {row.roleInterest}
+                    </strong>
+                    <span>
+                      {row.candidateEmail}
+                      {row.notes ? ` — ${row.notes}` : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button type="button" className="ghost-ink" onClick={() => setReferMode("closed")}>
               Close
             </button>
           </div>
@@ -236,17 +448,17 @@ export function Home() {
             time period to open the sheet and complete it.
           </p>
           {(allSheets.isLoading || dashboard.isLoading) && (
-            <p className="muted">Loading timesheets…</p>
+            <p className="muted home-panel-pad">Loading timesheets…</p>
           )}
           {(allSheets.error || dashboard.error) && (
-            <p className="error">
+            <p className="error home-panel-pad">
               {(allSheets.error as Error | undefined)?.message ||
                 (dashboard.error as Error | undefined)?.message}
             </p>
           )}
           {!allSheets.isLoading && !dashboard.isLoading && openSheets.length === 0 ? (
             <EmptyIllustration label="No open or rejected timesheets." />
-          ) : (
+          ) : openSheets.length > 0 ? (
             <div className="home-table-wrap">
               <table className="home-table">
                 <thead>
@@ -260,15 +472,12 @@ export function Home() {
                 </thead>
                 <tbody>
                   {openSheets.map((sheet) => {
-                    const setup = setupById.get(sheet.setup_id);
-                    const project = setup ? projectById.get(setup.project_id) : undefined;
-                    const client = setup ? clientById.get(setup.client_id) : undefined;
                     const deadline = policyDeadlineBySetup.get(sheet.setup_id) ?? 2;
                     const due = dueDaysFor(sheet, deadline, today);
                     return (
                       <tr key={sheet.id}>
-                        <td>{client?.display_name ?? client?.legal_name ?? "—"}</td>
-                        <td>{project?.name ?? project?.code ?? "—"}</td>
+                        <td>{sheet.client_name ?? "—"}</td>
+                        <td>{sheet.project_name ?? sheet.department ?? "—"}</td>
                         <td>
                           <Link className="period-link" to={`/timesheets?sheet=${sheet.id}`}>
                             {formatPeriod(sheet.period_start, sheet.period_end)}
@@ -286,7 +495,7 @@ export function Home() {
                 </tbody>
               </table>
             </div>
-          )}
+          ) : null}
           <div className="home-panel-foot">
             <Link className="view-all" to="/timesheets">
               View All
@@ -302,31 +511,48 @@ export function Home() {
               </span>
               <h2>Tasks</h2>
             </header>
-            <div className="home-table-wrap">
-              <table className="home-table">
-                <thead>
-                  <tr>
-                    <th>ProjectName</th>
-                    <th>Document</th>
-                    <th>Status</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-              </table>
-            </div>
-            <EmptyIllustration label="No Data to display." />
+            {tasks.length === 0 ? (
+              <EmptyIllustration label="No Data to display." />
+            ) : (
+              <div className="home-table-wrap">
+                <table className="home-table">
+                  <thead>
+                    <tr>
+                      <th>ProjectName</th>
+                      <th>Document</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tasks.map((task) => (
+                      <tr key={task.id}>
+                        <td>{task.projectName}</td>
+                        <td>{task.document}</td>
+                        <td>{task.status}</td>
+                        <td>
+                          <Link className="period-link" to={task.actionTo}>
+                            {task.actionLabel}
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
 
           <section className="home-panel announcements-panel">
             <header className="home-panel-head accent-muted">
               <h2>Announcements</h2>
             </header>
-            {announcements.isLoading && <p className="muted">Loading announcements…</p>}
+            {announcements.isLoading && <p className="muted home-panel-pad">Loading announcements…</p>}
             {announcements.data && announcements.data.length > 0 ? (
               <ul className="announce-list">
                 {announcements.data.slice(0, 5).map((item) => (
                   <li key={item.id}>
-                    <Link to="/notifications">
+                    <Link to={item.link_path || "/notifications"}>
                       <strong>{item.title}</strong>
                       <span>{item.body}</span>
                     </Link>
@@ -334,7 +560,9 @@ export function Home() {
                 ))}
               </ul>
             ) : (
-              <p className="announce-empty">No Announcements to Display.</p>
+              !announcements.isLoading && (
+                <p className="announce-empty">No Announcements to Display.</p>
+              )
             )}
           </section>
         </div>

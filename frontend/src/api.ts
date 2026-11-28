@@ -639,6 +639,8 @@ export interface Timesheet {
   employee_number?: string | null;
   department?: string | null;
   total_minutes?: number | null;
+  client_name?: string | null;
+  project_name?: string | null;
 }
 
 export interface GenerateTimesheetsResult {

@@ -17,6 +17,7 @@ from app.document_storage import discard_stored, resolve_document_path, validate
 from app.mail import Mail, Mailer
 from app.models import (
     AuditEvent,
+    Client,
     Invitation,
     Membership,
     MembershipStatus,
@@ -180,6 +181,8 @@ def enrich_timesheet_read(
     worker: Worker | None = None,
     department: str | None = None,
     total_minutes: int | None = None,
+    client_name: str | None = None,
+    project_name: str | None = None,
 ) -> TimesheetRead:
     if worker is None:
         worker = db.scalar(
@@ -193,6 +196,32 @@ def enrich_timesheet_read(
             )
         )
         total_minutes = version.total_minutes if version else 0
+    if client_name is None or project_name is None:
+        setup = db.scalar(
+            select(TimesheetSetup).where(
+                TimesheetSetup.id == sheet.setup_id,
+                TimesheetSetup.tenant_id == sheet.tenant_id,
+            )
+        )
+        if setup is not None:
+            if project_name is None:
+                project = db.scalar(
+                    select(Project).where(
+                        Project.id == setup.project_id,
+                        Project.tenant_id == sheet.tenant_id,
+                    )
+                )
+                project_name = project.name if project else None
+            if client_name is None:
+                client = db.scalar(
+                    select(Client).where(
+                        Client.id == setup.client_id,
+                        Client.tenant_id == sheet.tenant_id,
+                    )
+                )
+                client_name = (client.display_name or client.legal_name) if client else None
+            if department is None:
+                department = project_name
     return TimesheetRead(
         id=sheet.id,
         setup_id=sheet.setup_id,
@@ -209,6 +238,8 @@ def enrich_timesheet_read(
         employee_number=worker.employee_number if worker else None,
         department=department,
         total_minutes=total_minutes,
+        client_name=client_name,
+        project_name=project_name,
     )
 
 
@@ -813,12 +844,16 @@ def list_timesheets(
 ) -> list[TimesheetRead]:
     context = resolve_tenant(tenant_slug, actor, db)
     statement = (
-        select(Timesheet, TimesheetSetup, Worker, Project)
+        select(Timesheet, TimesheetSetup, Worker, Project, Client)
         .join(TimesheetSetup, Timesheet.setup_id == TimesheetSetup.id)
         .join(Worker, Worker.id == Timesheet.worker_id)
         .outerjoin(
             Project,
             (Project.id == TimesheetSetup.project_id) & (Project.tenant_id == Timesheet.tenant_id),
+        )
+        .outerjoin(
+            Client,
+            (Client.id == TimesheetSetup.client_id) & (Client.tenant_id == Timesheet.tenant_id),
         )
         .where(Timesheet.tenant_id == context.tenant.id)
     )
@@ -843,8 +878,10 @@ def list_timesheets(
             sheet,
             worker=worker,
             department=project.name if project else None,
+            client_name=(client.display_name or client.legal_name) if client else None,
+            project_name=project.name if project else None,
         )
-        for sheet, _setup, worker, project in rows
+        for sheet, _setup, worker, project, client in rows
     ]
 
 

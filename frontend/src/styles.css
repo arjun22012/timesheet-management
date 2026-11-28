@@ -1172,6 +1172,40 @@ input.field-locked[type="date"] {
   gap: 0.75rem;
   padding: 0.85rem 1rem 1rem;
 }
+.staff-inline-form {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+}
+.staff-inline-form h3 {
+  font-size: 0.98rem;
+  margin: 0;
+}
+.staff-inline-form label {
+  display: grid;
+  font-size: 0.86rem;
+  font-weight: 700;
+  gap: 0.3rem;
+}
+.staff-inline-form input,
+.staff-inline-form textarea {
+  border: 1px solid var(--line-strong);
+  border-radius: 0.3rem;
+  font-weight: 500;
+  padding: 0.45rem 0.55rem;
+}
+.staff-inline-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.home-panel-pad { padding: 0.75rem 0.9rem; }
+@media (max-width: 720px) {
+  .staff-inline-grid { grid-template-columns: 1fr; }
+}
 
 .staff-home-grid {
   align-items: start;
