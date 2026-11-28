@@ -1,159 +1,344 @@
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 
-import { fetchInvoiceAging, fetchWorkspaceDashboard } from "./api";
+import {
+  getTimesheetDashboard,
+  listClients,
+  listInboxNotifications,
+  listProjects,
+  listTimesheetPolicies,
+  listTimesheetSetups,
+  listTimesheets,
+  type Timesheet,
+} from "./api";
 import { useAuth } from "./auth";
 
-function formatMoney(minor: number, currency = "GBP"): string {
-  return new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(minor / 100);
+const OPEN_STATUSES = new Set([
+  "DRAFT",
+  "PENDING_SUBMISSION",
+  "REJECTED",
+  "REVISION_REQUESTED",
+]);
+
+function formatPeriod(start: string, end: string): string {
+  const fmt = (iso: string) => {
+    const [y, m, d] = iso.split("-");
+    return `${m}/${d}/${y?.slice(2) ?? ""}`;
+  };
+  return `${fmt(start)} - ${fmt(end)}`;
+}
+
+function statusLabel(status: string): string {
+  switch (status) {
+    case "DRAFT":
+    case "PENDING_SUBMISSION":
+      return "Not Submitted";
+    case "REJECTED":
+      return "Rejected";
+    case "REVISION_REQUESTED":
+      return "Revision Requested";
+    default:
+      return status.replaceAll("_", " ");
+  }
+}
+
+function dueDaysFor(sheet: Timesheet, deadlineDays: number, today: Date): number {
+  const end = new Date(`${sheet.period_end}T00:00:00`);
+  end.setDate(end.getDate() + deadlineDays);
+  const ms = today.getTime() - end.getTime();
+  return Math.max(0, Math.floor(ms / 86_400_000));
+}
+
+function EmptyIllustration({ label }: { label: string }) {
+  return (
+    <div className="home-empty" role="status">
+      <svg viewBox="0 0 120 80" aria-hidden="true" className="home-empty-art">
+        <ellipse cx="60" cy="58" rx="34" ry="10" fill="#e4eef2" />
+        <path
+          d="M38 48c0-12 10-22 22-22s22 10 22 22v2H38v-2z"
+          fill="#d5e4ea"
+          stroke="#9aadb8"
+          strokeWidth="1.5"
+        />
+        <circle cx="78" cy="34" r="12" fill="#f7fafb" stroke="#1f7a63" strokeWidth="1.8" />
+        <path d="M86 42l8 8" stroke="#1f7a63" strokeWidth="2.2" strokeLinecap="round" />
+      </svg>
+      <p>{label}</p>
+    </div>
+  );
 }
 
 export function Home() {
   const { session } = useAuth();
   const email = session?.email ?? "";
-  const isFinance =
-    session?.membershipRole === "COMPANY_ADMIN" || session?.membershipRole === "FINANCE_MANAGER";
+  const [leaveNote, setLeaveNote] = useState(false);
+  const [referOpen, setReferOpen] = useState(false);
+  const today = useMemo(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }, []);
+
+  const canCatalog = ["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"].includes(
+    session?.membershipRole ?? "",
+  );
 
   const dashboard = useQuery({
-    queryKey: ["workspace-dashboard", email, session?.tenantSlug],
-    queryFn: () => fetchWorkspaceDashboard(email),
+    queryKey: ["timesheet-dashboard-home", email, session?.tenantSlug],
+    queryFn: () => getTimesheetDashboard(email),
     enabled: Boolean(email && session?.tenantSlug),
   });
 
-  const aging = useQuery({
-    queryKey: ["invoice-aging", email, session?.tenantSlug],
-    queryFn: () => fetchInvoiceAging(email),
-    enabled: Boolean(email && session?.tenantSlug && isFinance),
+  const allSheets = useQuery({
+    queryKey: ["home-timesheets", email, session?.tenantSlug],
+    queryFn: () => listTimesheets(email),
+    enabled: Boolean(email && session?.tenantSlug),
   });
 
-  const data = dashboard.data;
+  const setups = useQuery({
+    queryKey: ["home-setups", email, session?.tenantSlug],
+    queryFn: () => listTimesheetSetups(email),
+    enabled: Boolean(email && session?.tenantSlug),
+  });
+
+  const policies = useQuery({
+    queryKey: ["home-policies", email, session?.tenantSlug],
+    queryFn: () => listTimesheetPolicies(email),
+    enabled: Boolean(email && session?.tenantSlug),
+  });
+
+  const projects = useQuery({
+    queryKey: ["home-projects", session?.tenantSlug],
+    queryFn: listProjects,
+    enabled: Boolean(session?.tenantSlug && canCatalog),
+    retry: false,
+  });
+
+  const clients = useQuery({
+    queryKey: ["home-clients", session?.tenantSlug],
+    queryFn: listClients,
+    enabled: Boolean(session?.tenantSlug && canCatalog),
+    retry: false,
+  });
+
+  const announcements = useQuery({
+    queryKey: ["home-announcements", email, session?.tenantSlug],
+    queryFn: () => listInboxNotifications(email, "UNREAD"),
+    enabled: Boolean(email && session?.tenantSlug),
+  });
+
+  const setupById = useMemo(() => new Map((setups.data ?? []).map((row) => [row.id, row])), [setups.data]);
+  const projectById = useMemo(
+    () => new Map((projects.data ?? []).map((row) => [row.id, row])),
+    [projects.data],
+  );
+  const clientById = useMemo(
+    () => new Map((clients.data ?? []).map((row) => [row.id, row])),
+    [clients.data],
+  );
+
+  const policyDeadlineBySetup = useMemo(() => {
+    const policyMap = new Map((policies.data ?? []).map((row) => [row.id, row.submission_deadline_days]));
+    const out = new Map<string, number>();
+    for (const setup of setups.data ?? []) {
+      out.set(setup.id, policyMap.get(setup.policy_id) ?? 2);
+    }
+    return out;
+  }, [policies.data, setups.data]);
+
+  const openSheets = useMemo(() => {
+    const source =
+      allSheets.data ??
+      [
+        ...(dashboard.data?.pending_timesheets ?? []),
+        ...(dashboard.data?.review_queue ?? []),
+      ];
+    return source
+      .filter((sheet) => OPEN_STATUSES.has(sheet.status))
+      .slice()
+      .sort((a, b) => a.period_start.localeCompare(b.period_start));
+  }, [allSheets.data, dashboard.data]);
+
+  const displayName = session?.displayName ?? "there";
 
   return (
-    <section className="dashboard-page page-stack">
-      <div className="page-heading">
-        <p className="eyebrow">Workspace</p>
-        <h1>{data?.tenant_name ?? "Operations home"}</h1>
-        <p>
-          Role-aware summary for {session?.displayName}
-          {data ? ` · ${data.role.replaceAll("_", " ").toLowerCase()}` : ""}.
-        </p>
+    <section className="staff-home">
+      <div className="staff-home-toolbar">
+        <nav className="staff-breadcrumb" aria-label="Breadcrumb">
+          <Link to="/home">
+            <span aria-hidden="true">⌂</span> Home
+          </Link>
+        </nav>
+        <button type="button" className="staff-cta" onClick={() => setLeaveNote((v) => !v)}>
+          Vacation Request
+        </button>
       </div>
 
-      {dashboard.isLoading && <p className="muted">Loading workspace metrics…</p>}
-      {dashboard.error && <p className="error">{(dashboard.error as Error).message}</p>}
+      {leaveNote && (
+        <p className="staff-inline-note" role="status">
+          Leave requests are coordinated with your manager. Use Timesheets for hours and Alerts for
+          follow-ups — a dedicated vacation workflow is next.
+        </p>
+      )}
 
-      {data && (
-        <>
-          <div className="card form-section">
-            <div className="form-section-heading">
-              <h2>1. Operating metrics</h2>
-              <p className="muted">Current workload signals for your role.</p>
-            </div>
-          <div className="metric-grid">
-            <article className="metric-tile">
-              <p className="metric-label">Unread alerts</p>
-              <p className="metric-value">{data.unread_notifications}</p>
-              <Link to="/notifications">Open inbox</Link>
-            </article>
-            <article className="metric-tile">
-              <p className="metric-label">Pending timesheets</p>
-              <p className="metric-value">{data.pending_timesheets}</p>
-              <Link to="/timesheets">Open timesheets</Link>
-            </article>
-            <article className="metric-tile">
-              <p className="metric-label">Review queue</p>
-              <p className="metric-value">{data.review_queue}</p>
-              <Link to="/timesheets">Submitted items</Link>
-            </article>
-            <article className="metric-tile">
-              <p className="metric-label">Active setups</p>
-              <p className="metric-value">{data.active_timesheet_setups}</p>
-              <span className="muted">Assignment-linked policies</span>
-            </article>
-            {session?.membershipRole === "COMPANY_ADMIN" && (
-              <article className="metric-tile">
-                <p className="metric-label">Staff credentials</p>
-                <p className="metric-value">Invite</p>
-                <Link to="/staff">Manage hierarchy logins</Link>
-              </article>
-            )}
-            {["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"].includes(
-              session?.membershipRole ?? "",
-            ) && (
-              <>
-                <article className="metric-tile">
-                  <p className="metric-label">Docs expiring ≤30d</p>
-                  <p className="metric-value">{data.documents_expiring_30}</p>
-                  <Link to="/documents">Document vault</Link>
-                </article>
-                <article className="metric-tile">
-                  <p className="metric-label">Docs expiring ≤90d</p>
-                  <p className="metric-value">{data.documents_expiring_90}</p>
-                  <Link to="/documents">Plan renewals</Link>
-                </article>
-              </>
-            )}
-          </div>
-          </div>
+      <header className="staff-welcome">
+        <h1>Welcome {displayName},</h1>
+        <p>
+          GFT Connect is your workforce hub for timesheets, documents, referrals, and day-to-day
+          operations. Open items below need your attention — start with any overdue timesheet
+          period.
+        </p>
+      </header>
 
-          {isFinance && (
-            <div className="card form-section aging-panel">
-              <div className="panel-header">
-                <div className="form-section-heading">
-                  <h2>2. Accounts receivable aging</h2>
-                  <p className="muted">
-                    Outstanding invoices by due-date bucket
-                    {aging.data
-                      ? ` · total ${formatMoney(aging.data.total_outstanding_minor, aging.data.currency)}`
-                      : ""}
-                  </p>
-                </div>
-                <Link className="text-link" to="/accounts">
-                  Open accounts
-                </Link>
-              </div>
-              {aging.isLoading && <p className="muted">Calculating aging…</p>}
-              {aging.error && <p className="error">{(aging.error as Error).message}</p>}
-              {aging.data && (
-                <div className="aging-grid">
-                  {aging.data.buckets.map((bucket) => (
-                    <article key={bucket.label} className="aging-bucket">
-                      <p className="metric-label">{bucket.label}</p>
-                      <p className="metric-value">{bucket.count}</p>
-                      <p>{formatMoney(bucket.outstanding_minor, aging.data.currency)}</p>
-                    </article>
-                  ))}
-                </div>
-              )}
-              {!aging.data && data.invoice_aging.length > 0 && (
-                <div className="aging-grid">
-                  {data.invoice_aging.map((bucket) => (
-                    <article key={bucket.label} className="aging-bucket">
-                      <p className="metric-label">{bucket.label}</p>
-                      <p className="metric-value">{bucket.count}</p>
-                      <p>{formatMoney(bucket.outstanding_minor)}</p>
-                    </article>
-                  ))}
-                </div>
-              )}
+      <section id="refer-a-friend" className="refer-strip">
+        <div className="refer-strip-tab">Refer a Friend and Earn</div>
+        <div className="refer-strip-body">
+          <p>
+            Know someone who would thrive at GFT? Refer a friend and earn a bonus when they join and
+            complete onboarding. Share openings with your network and track every referral in one
+            place.
+          </p>
+          <div className="refer-strip-actions">
+            <button type="button" className="staff-cta" onClick={() => setReferOpen(true)}>
+              Click here to Refer
+            </button>
+            <button type="button" className="staff-cta ghost-cta" onClick={() => setReferOpen(true)}>
+              View referrals
+            </button>
+          </div>
+        </div>
+        {referOpen && (
+          <div className="refer-panel" role="dialog" aria-label="Referral program">
+            <p>
+              Referral capture is available as a pilot UI. Email{" "}
+              <a href="mailto:talent@gftconnect.com">talent@gftconnect.com</a> with your candidate’s
+              name and role interest — your submissions will appear here once the referral API is
+              enabled.
+            </p>
+            <button type="button" className="ghost-ink" onClick={() => setReferOpen(false)}>
+              Close
+            </button>
+          </div>
+        )}
+      </section>
+
+      <div className="staff-home-grid">
+        <section className="home-panel timesheet-panel">
+          <header className="home-panel-head accent-green">
+            <span className="home-panel-icon" aria-hidden="true">
+              ⏱
+            </span>
+            <h2>Timesheet</h2>
+          </header>
+          <p className="home-panel-lead">
+            This section lists open and rejected timesheets that still need to be submitted. Click a
+            time period to open the sheet and complete it.
+          </p>
+          {(allSheets.isLoading || dashboard.isLoading) && (
+            <p className="muted">Loading timesheets…</p>
+          )}
+          {(allSheets.error || dashboard.error) && (
+            <p className="error">
+              {(allSheets.error as Error | undefined)?.message ||
+                (dashboard.error as Error | undefined)?.message}
+            </p>
+          )}
+          {!allSheets.isLoading && !dashboard.isLoading && openSheets.length === 0 ? (
+            <EmptyIllustration label="No open or rejected timesheets." />
+          ) : (
+            <div className="home-table-wrap">
+              <table className="home-table">
+                <thead>
+                  <tr>
+                    <th>Client</th>
+                    <th>Project</th>
+                    <th>Timesheet Period</th>
+                    <th>Status</th>
+                    <th>Due Days</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {openSheets.map((sheet) => {
+                    const setup = setupById.get(sheet.setup_id);
+                    const project = setup ? projectById.get(setup.project_id) : undefined;
+                    const client = setup ? clientById.get(setup.client_id) : undefined;
+                    const deadline = policyDeadlineBySetup.get(sheet.setup_id) ?? 2;
+                    const due = dueDaysFor(sheet, deadline, today);
+                    return (
+                      <tr key={sheet.id}>
+                        <td>{client?.display_name ?? client?.legal_name ?? "—"}</td>
+                        <td>{project?.name ?? project?.code ?? "—"}</td>
+                        <td>
+                          <Link className="period-link" to={`/timesheets?sheet=${sheet.id}`}>
+                            {formatPeriod(sheet.period_start, sheet.period_end)}
+                          </Link>
+                        </td>
+                        <td>{statusLabel(sheet.status)}</td>
+                        <td>
+                          <span className={`due-pill${due > 0 ? " overdue" : ""}`}>
+                            Due Days ({due})
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
-
-          <div className="card form-section">
-            <div className="form-section-heading">
-              <h2>{isFinance ? "3. Quick navigation" : "2. Quick navigation"}</h2>
-              <p className="muted">Jump to the next operational workspace.</p>
-            </div>
-            <div className="quick-link-row">
-              {data.quick_links.map((link) => (
-                <Link key={link.to} className="quick-link" to={link.to}>
-                  {link.label}
-                </Link>
-              ))}
-            </div>
+          <div className="home-panel-foot">
+            <Link className="view-all" to="/timesheets">
+              View All
+            </Link>
           </div>
-        </>
-      )}
+        </section>
+
+        <div className="staff-home-side">
+          <section className="home-panel tasks-panel">
+            <header className="home-panel-head accent-green">
+              <span className="home-panel-icon" aria-hidden="true">
+                ☰
+              </span>
+              <h2>Tasks</h2>
+            </header>
+            <div className="home-table-wrap">
+              <table className="home-table">
+                <thead>
+                  <tr>
+                    <th>ProjectName</th>
+                    <th>Document</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+              </table>
+            </div>
+            <EmptyIllustration label="No Data to display." />
+          </section>
+
+          <section className="home-panel announcements-panel">
+            <header className="home-panel-head accent-muted">
+              <h2>Announcements</h2>
+            </header>
+            {announcements.isLoading && <p className="muted">Loading announcements…</p>}
+            {announcements.data && announcements.data.length > 0 ? (
+              <ul className="announce-list">
+                {announcements.data.slice(0, 5).map((item) => (
+                  <li key={item.id}>
+                    <Link to="/notifications">
+                      <strong>{item.title}</strong>
+                      <span>{item.body}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="announce-empty">No Announcements to Display.</p>
+            )}
+          </section>
+        </div>
+      </div>
     </section>
   );
 }

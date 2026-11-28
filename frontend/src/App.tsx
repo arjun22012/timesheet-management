@@ -44,6 +44,7 @@ import { Timesheets } from "./Timesheets";
 import { Notifications } from "./Notifications";
 import { Audit } from "./Audit";
 import { PlatformCredentials } from "./PlatformCredentials";
+import { StaffChrome } from "./StaffChrome";
 
 const countryCode = z.string().regex(/^[A-Za-z]{2}$/, "Use a two-letter country code");
 
@@ -453,15 +454,148 @@ function InvitationAcceptance() {
   );
 }
 
+function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<CompanyOnboarding />} />
+      <Route path="/login" element={<LoginHub />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
+      <Route path="/login/platform" element={<PlatformLogin />} />
+      <Route path="/login/company" element={<CompanyLogin />} />
+      <Route path="/login/employee" element={<EmployeeLogin />} />
+      <Route path="/login/reviewer" element={<ReviewerLogin />} />
+      <Route path="/login/accounts" element={<AccountsLogin />} />
+      <Route
+        path="/home"
+        element={
+          <RequireAuth
+            personas={["company_admin", "employee", "timesheet_reviewer", "accounts"]}
+          >
+            <Home />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/platform"
+        element={
+          <RequireAuth personas={["platform_admin"]}>
+            <PlatformAdmin />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/staff"
+        element={
+          <RequireAuth personas={["company_admin"]} roles={["COMPANY_ADMIN"]}>
+            <Staff />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/operations/*"
+        element={
+          <RequireAuth
+            personas={["company_admin"]}
+            roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER"]}
+          >
+            <Operations />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/workforce/*"
+        element={
+          <RequireAuth
+            personas={["company_admin"]}
+            roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"]}
+          >
+            <Workforce />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/documents"
+        element={
+          <RequireAuth
+            personas={["company_admin"]}
+            roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"]}
+          >
+            <Documents />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/timesheets"
+        element={
+          <RequireAuth
+            personas={["company_admin", "employee", "timesheet_reviewer"]}
+            roles={[
+              "COMPANY_ADMIN",
+              "OPERATIONS_MANAGER",
+              "WORKER",
+              "CLIENT_REVIEWER",
+              "TIMESHEET_APPROVER",
+            ]}
+          >
+            <Timesheets />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/accounts/*"
+        element={
+          <RequireAuth
+            personas={["company_admin", "accounts"]}
+            roles={["COMPANY_ADMIN", "FINANCE_MANAGER"]}
+          >
+            <Accounts />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/notifications"
+        element={
+          <RequireAuth
+            personas={["company_admin", "employee", "timesheet_reviewer", "accounts"]}
+          >
+            <Notifications />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/audit"
+        element={
+          <RequireAuth
+            personas={["company_admin"]}
+            roles={["COMPANY_ADMIN", "COMPLIANCE_MANAGER"]}
+          >
+            <Audit />
+          </RequireAuth>
+        }
+      />
+      <Route path="/invitations/:token" element={<InvitationAcceptance />} />
+    </Routes>
+  );
+}
+
 function App() {
   const { session } = useAuth();
   const navItems = navItemsForSession(session);
+
+  if (session) {
+    return (
+      <StaffChrome>
+        <AppRoutes />
+      </StaffChrome>
+    );
+  }
 
   return (
     <div className="app-shell">
       <header className="app-header">
         <div className="header-brand-block">
-          <NavLink to={session ? navItems[0]?.to ?? "/" : "/"} className="brand">
+          <NavLink to="/" className="brand">
             GFT <span>Connect</span>
           </NavLink>
           <p className="brand-tagline">Workforce operations platform</p>
@@ -476,126 +610,7 @@ function App() {
         <SessionBadge />
       </header>
       <main>
-        <Routes>
-          <Route path="/" element={<CompanyOnboarding />} />
-          <Route path="/login" element={<LoginHub />} />
-          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-          <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
-          <Route path="/login/platform" element={<PlatformLogin />} />
-          <Route path="/login/company" element={<CompanyLogin />} />
-          <Route path="/login/employee" element={<EmployeeLogin />} />
-          <Route path="/login/reviewer" element={<ReviewerLogin />} />
-          <Route path="/login/accounts" element={<AccountsLogin />} />
-          <Route
-            path="/home"
-            element={
-              <RequireAuth
-                personas={["company_admin", "employee", "timesheet_reviewer", "accounts"]}
-              >
-                <Home />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/platform"
-            element={
-              <RequireAuth personas={["platform_admin"]}>
-                <PlatformAdmin />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/staff"
-            element={
-              <RequireAuth personas={["company_admin"]} roles={["COMPANY_ADMIN"]}>
-                <Staff />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/operations/*"
-            element={
-              <RequireAuth
-                personas={["company_admin"]}
-                roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER"]}
-              >
-                <Operations />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/workforce/*"
-            element={
-              <RequireAuth
-                personas={["company_admin"]}
-                roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"]}
-              >
-                <Workforce />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/documents"
-            element={
-              <RequireAuth
-                personas={["company_admin"]}
-                roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"]}
-              >
-                <Documents />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/timesheets"
-            element={
-              <RequireAuth
-                personas={["company_admin", "employee", "timesheet_reviewer"]}
-                roles={[
-                  "COMPANY_ADMIN",
-                  "OPERATIONS_MANAGER",
-                  "WORKER",
-                  "CLIENT_REVIEWER",
-                  "TIMESHEET_APPROVER",
-                ]}
-              >
-                <Timesheets />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/accounts/*"
-            element={
-              <RequireAuth
-                personas={["company_admin", "accounts"]}
-                roles={["COMPANY_ADMIN", "FINANCE_MANAGER"]}
-              >
-                <Accounts />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/notifications"
-            element={
-              <RequireAuth
-                personas={["company_admin", "employee", "timesheet_reviewer", "accounts"]}
-              >
-                <Notifications />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/audit"
-            element={
-              <RequireAuth
-                personas={["company_admin"]}
-                roles={["COMPANY_ADMIN", "COMPLIANCE_MANAGER"]}
-              >
-                <Audit />
-              </RequireAuth>
-            }
-          />
-          <Route path="/invitations/:token" element={<InvitationAcceptance />} />
-        </Routes>
+        <AppRoutes />
       </main>
       <footer>
         <span>GFT Connect</span>
