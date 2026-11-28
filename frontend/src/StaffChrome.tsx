@@ -18,11 +18,6 @@ const RAIL_ICONS: Record<string, { label: string; tone: string; path: string }> 
     tone: "rail-docs",
     path: "M4 5a2 2 0 0 1 2-2h7l5 5v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5zm9-1v5h5",
   },
-  "/referrals": {
-    label: "Refer a Friend",
-    tone: "rail-gift",
-    path: "M12 8v13m0-13H8.5A2.5 2.5 0 1 1 11 5.5L12 8zm0 0h3.5A2.5 2.5 0 1 0 13 5.5L12 8zM5 11h14v10H5V11z",
-  },
 };
 
 function Icon({ d }: { d: string }) {
@@ -61,12 +56,12 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
     moreRef.current?.removeAttribute("open");
   }, [location.pathname, location.hash]);
 
-  const railKeys = ["/home", "/timesheets", "/documents", "/referrals"] as const;
+  const railKeys = ["/home", "/timesheets", "/documents"] as const;
   const canDocuments = navItems.some((item) => item.to.startsWith("/documents"));
   const canTimesheets = navItems.some((item) => item.to.startsWith("/timesheets"));
   const moreItems = navItems.filter(
     (item) =>
-      !["/home", "/timesheets", "/documents", "/notifications", "/referrals"].includes(item.to) &&
+      !["/home", "/timesheets", "/documents", "/notifications"].includes(item.to) &&
       !item.to.startsWith("/documents"),
   );
 
@@ -137,12 +132,7 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
             if (key === "/documents" && !canDocuments) return null;
             if (key === "/timesheets" && !canTimesheets) return null;
             const meta = RAIL_ICONS[key];
-            const to =
-              key === "/home"
-                ? homeTarget
-                : key === "/referrals" && !session?.tenantSlug
-                  ? "/platform"
-                  : key;
+            const to = key === "/home" ? homeTarget : key;
             const active =
               key === "/home"
                 ? location.pathname === "/home"

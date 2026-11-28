@@ -84,7 +84,11 @@ function datesBetween(start: string, end: string): string[] {
   return values;
 }
 
-function weekdayEntries(periodStart: string, periodEnd: string): TimesheetEntry[] {
+function weekdayEntries(
+  periodStart: string,
+  periodEnd: string,
+  defaultProjectCode = "",
+): TimesheetEntry[] {
   return datesBetween(periodStart, periodEnd)
     .filter((value) => {
       const day = new Date(`${value}T00:00:00Z`).getUTCDay();
@@ -100,9 +104,18 @@ function weekdayEntries(periodStart: string, periodEnd: string): TimesheetEntry[
       check_out: "17:00",
       break_minutes: 60,
       description: "",
-      project_code: "",
+      project_code: defaultProjectCode,
       task_name: "",
     }));
+}
+
+function weekdayLabel(iso: string): string {
+  return new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 function Editor({
@@ -114,21 +127,40 @@ function Editor({
   userEmail: string;
   onChanged: (sheet: TimesheetDetail) => void;
 }) {
-  const [entries, setEntries] = useState<TimesheetEntry[]>(() =>
-    sheet.entries.length ? sheet.entries : weekdayEntries(sheet.period_start, sheet.period_end),
-  );
+  const fillProjects = sheet.fill_projects ?? [];
+  const defaultProjectCode =
+    sheet.default_project_code || fillProjects[0]?.code || sheet.project_name || "";
+
+  const seedEntries = () => {
+    if (sheet.entries.length) {
+      return sheet.entries.map((entry) => ({
+        ...entry,
+        project_code: entry.project_code || defaultProjectCode,
+      }));
+    }
+    return weekdayEntries(sheet.period_start, sheet.period_end, defaultProjectCode);
+  };
+
+  const [entries, setEntries] = useState<TimesheetEntry[]>(seedEntries);
   const [anchorEtag, setAnchorEtag] = useState(sheet.etag);
   const [draftReady, setDraftReady] = useState(sheet.version.total_minutes > 0);
 
   useEffect(() => {
-    setEntries(
-      sheet.entries.length ? sheet.entries : weekdayEntries(sheet.period_start, sheet.period_end),
-    );
+    setEntries(seedEntries());
     setAnchorEtag(sheet.etag);
     setDraftReady(sheet.version.total_minutes > 0 || sheet.entries.length > 0);
-  }, [sheet.version.id, sheet.etag, sheet.period_start, sheet.period_end, sheet.entries, sheet.version.total_minutes]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reseed when sheet version changes
+  }, [sheet.version.id, sheet.etag, sheet.period_start, sheet.period_end, sheet.default_project_code]);
 
   const workingSheet = sheet.etag === anchorEtag ? sheet : { ...sheet, etag: anchorEtag };
+
+  const updateEntry = (index: number, patch: Partial<TimesheetEntry>) => {
+    setEntries((prev) => {
+      const next = [...prev];
+      next[index] = { ...next[index], ...patch };
+      return next;
+    });
+  };
 
   const save = useMutation({
     mutationFn: () =>
@@ -149,7 +181,7 @@ function Editor({
             check_out: checkOut,
             break_minutes: breakMinutes,
             description: entry.description,
-            project_code: entry.project_code,
+            project_code: entry.project_code || defaultProjectCode || null,
             task_name: entry.task_name || null,
           };
         }),
@@ -181,6 +213,12 @@ function Editor({
     return sum + regular + entry.overtime_minutes + entry.other_minutes;
   }, 0);
 
+  const projectLabel = (code: string | null | undefined) => {
+    if (!code) return "—";
+    const match = fillProjects.find((row) => row.code === code);
+    return match ? `${match.code} · ${match.name}` : code;
+  };
+
   return (
     <div className="timesheet-editor">
       <div className="panel-header">
@@ -190,114 +228,161 @@ function Editor({
           </h3>
           <p className="muted">
             {(liveTotal / 60).toFixed(2)} hours calculated
-            {editable ? " · enter check-in/out, break, and work details, then save" : ""}
+            {editable
+              ? " · fill the weekday grid from your active projects, then save and submit"
+              : ""}
           </p>
+          {fillProjects.length > 0 && (
+            <p className="muted">
+              Active projects: {fillProjects.map((row) => `${row.code} (${row.name})`).join(" · ")}
+            </p>
+          )}
         </div>
       </div>
 
-      {editable ? (
+      <div className="entry-fill-wrap">
+        <table className="entry-fill-grid">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Project</th>
+              <th>Check-in</th>
+              <th>Check-out</th>
+              <th>Break</th>
+              <th>Hours</th>
+              <th>OT</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(editable ? entries : sheet.entries.length ? sheet.entries : entries).map(
+              (entry, index) => {
+                const computed =
+                  entry.check_in && entry.check_out
+                    ? clockMinutes(entry.check_in, entry.check_out, entry.break_minutes ?? 0)
+                    : entry.regular_minutes;
+                return (
+                  <tr key={entry.work_date}>
+                    <td>
+                      <div className="entry-date-cell">
+                        <strong>{weekdayLabel(entry.work_date)}</strong>
+                        <span className="muted">{entry.work_date}</span>
+                      </div>
+                    </td>
+                    <td>
+                      {editable ? (
+                        fillProjects.length > 0 ? (
+                          <select
+                            value={entry.project_code || defaultProjectCode}
+                            onChange={(event) =>
+                              updateEntry(index, {
+                                project_code: event.target.value,
+                                task_name: event.target.value,
+                              })
+                            }
+                          >
+                            {fillProjects.map((project) => (
+                              <option key={project.id} value={project.code}>
+                                {project.code} · {project.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            value={entry.project_code ?? ""}
+                            onChange={(event) =>
+                              updateEntry(index, {
+                                project_code: event.target.value,
+                                task_name: event.target.value,
+                              })
+                            }
+                            placeholder="Project code"
+                          />
+                        )
+                      ) : (
+                        projectLabel(entry.project_code)
+                      )}
+                    </td>
+                    <td>
+                      {editable ? (
+                        <input
+                          type="time"
+                          value={entry.check_in ?? ""}
+                          onChange={(event) => updateEntry(index, { check_in: event.target.value })}
+                        />
+                      ) : (
+                        entry.check_in || "—"
+                      )}
+                    </td>
+                    <td>
+                      {editable ? (
+                        <input
+                          type="time"
+                          value={entry.check_out ?? ""}
+                          onChange={(event) => updateEntry(index, { check_out: event.target.value })}
+                        />
+                      ) : (
+                        entry.check_out || "—"
+                      )}
+                    </td>
+                    <td>
+                      {editable ? (
+                        <input
+                          type="number"
+                          min={0}
+                          step={5}
+                          value={entry.break_minutes ?? 0}
+                          onChange={(event) =>
+                            updateEntry(index, {
+                              break_minutes: Math.max(0, Number(event.target.value) || 0),
+                            })
+                          }
+                        />
+                      ) : (
+                        `${entry.break_minutes ?? 0}m`
+                      )}
+                    </td>
+                    <td>{(computed / 60).toFixed(2)}</td>
+                    <td>
+                      {editable ? (
+                        <input
+                          type="number"
+                          min={0}
+                          step={0.25}
+                          value={entry.overtime_minutes / 60}
+                          onChange={(event) =>
+                            updateEntry(index, {
+                              overtime_minutes: Math.round(Number(event.target.value) * 60),
+                            })
+                          }
+                        />
+                      ) : (
+                        (entry.overtime_minutes / 60).toFixed(2)
+                      )}
+                    </td>
+                    <td>
+                      {editable ? (
+                        <input
+                          value={entry.description ?? ""}
+                          onChange={(event) =>
+                            updateEntry(index, { description: event.target.value })
+                          }
+                          placeholder="Work performed"
+                        />
+                      ) : (
+                        entry.description || "—"
+                      )}
+                    </td>
+                  </tr>
+                );
+              },
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {editable && (
         <>
-          <div className="entry-grid">
-            {entries.map((entry, index) => {
-              const computed =
-                entry.check_in && entry.check_out
-                  ? clockMinutes(entry.check_in, entry.check_out, entry.break_minutes ?? 0)
-                  : entry.regular_minutes;
-              return (
-                <article className="entry-card" key={entry.work_date}>
-                  <strong>{entry.work_date}</strong>
-                  <label className="field">
-                    <span>Check-in</span>
-                    <input
-                      type="time"
-                      value={entry.check_in ?? ""}
-                      onChange={(event) => {
-                        const next = [...entries];
-                        next[index] = { ...entry, check_in: event.target.value };
-                        setEntries(next);
-                      }}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Check-out</span>
-                    <input
-                      type="time"
-                      value={entry.check_out ?? ""}
-                      onChange={(event) => {
-                        const next = [...entries];
-                        next[index] = { ...entry, check_out: event.target.value };
-                        setEntries(next);
-                      }}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Break (minutes)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      step={5}
-                      value={entry.break_minutes ?? 0}
-                      onChange={(event) => {
-                        const next = [...entries];
-                        next[index] = {
-                          ...entry,
-                          break_minutes: Math.max(0, Number(event.target.value) || 0),
-                        };
-                        setEntries(next);
-                      }}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Working hours (auto)</span>
-                    <input type="text" readOnly value={(computed / 60).toFixed(2)} />
-                  </label>
-                  <label className="field">
-                    <span>Overtime hours</span>
-                    <input
-                      type="number"
-                      min={0}
-                      step={0.25}
-                      value={entry.overtime_minutes / 60}
-                      onChange={(event) => {
-                        const next = [...entries];
-                        next[index] = {
-                          ...entry,
-                          overtime_minutes: Math.round(Number(event.target.value) * 60),
-                        };
-                        setEntries(next);
-                      }}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Project / task</span>
-                    <input
-                      value={entry.task_name ?? entry.project_code ?? ""}
-                      onChange={(event) => {
-                        const next = [...entries];
-                        next[index] = {
-                          ...entry,
-                          task_name: event.target.value,
-                          project_code: event.target.value,
-                        };
-                        setEntries(next);
-                      }}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Work description</span>
-                    <input
-                      value={entry.description ?? ""}
-                      onChange={(event) => {
-                        const next = [...entries];
-                        next[index] = { ...entry, description: event.target.value };
-                        setEntries(next);
-                      }}
-                    />
-                  </label>
-                </article>
-              );
-            })}
-          </div>
           <label className="field">
             <span>Supporting PDF or image</span>
             <input
@@ -324,21 +409,6 @@ function Editor({
           </div>
           {upload.isSuccess && <p className="success-note">Supporting document uploaded.</p>}
         </>
-      ) : (
-        <div className="entry-grid">
-          {(sheet.entries.length ? sheet.entries : entries).map((entry) => (
-            <article className="entry-card" key={entry.work_date}>
-              <strong>{entry.work_date}</strong>
-              <p className="muted">
-                {(entry.check_in || "—")} – {(entry.check_out || "—")} · break{" "}
-                {entry.break_minutes ?? 0}m
-              </p>
-              <p>{((entry.regular_minutes + entry.overtime_minutes) / 60).toFixed(2)} hours</p>
-              <p className="muted">{entry.task_name || entry.project_code || "No task"}</p>
-              <p>{entry.description || "No description"}</p>
-            </article>
-          ))}
-        </div>
       )}
 
       {(save.error || submit.error || upload.error) && (

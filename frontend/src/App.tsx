@@ -44,7 +44,6 @@ import { Timesheets } from "./Timesheets";
 import { Notifications } from "./Notifications";
 import { Audit } from "./Audit";
 import { PlatformCredentials } from "./PlatformCredentials";
-import { Referrals } from "./Referrals";
 import { StaffChrome } from "./StaffChrome";
 
 const countryCode = z.string().regex(/^[A-Za-z]{2}$/, "Use a two-letter country code");
@@ -561,16 +560,6 @@ function AppRoutes() {
             personas={["company_admin", "employee", "timesheet_reviewer", "accounts"]}
           >
             <Notifications />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/referrals"
-        element={
-          <RequireAuth
-            personas={["company_admin", "employee", "timesheet_reviewer", "accounts"]}
-          >
-            <Referrals />
           </RequireAuth>
         }
       />

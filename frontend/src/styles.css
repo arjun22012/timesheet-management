@@ -548,6 +548,59 @@ input.field-locked[type="date"] {
   gap: 0.55rem;
   padding: 0.85rem;
 }
+.entry-fill-wrap {
+  margin: 0.75rem 0 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+.entry-fill-grid {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 920px;
+  font-size: 0.92rem;
+}
+.entry-fill-grid th,
+.entry-fill-grid td {
+  border-bottom: 1px solid var(--line);
+  padding: 0.55rem 0.65rem;
+  text-align: left;
+  vertical-align: middle;
+}
+.entry-fill-grid thead th {
+  background: #f3f7f6;
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.entry-fill-grid tbody tr:hover {
+  background: #f8fbfa;
+}
+.entry-fill-grid input,
+.entry-fill-grid select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  padding: 0.35rem 0.45rem;
+  font: inherit;
+}
+.entry-fill-grid input[type="time"],
+.entry-fill-grid input[type="number"] {
+  min-width: 5.5rem;
+}
+.entry-date-cell {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 7rem;
+}
+.entry-date-cell strong {
+  font-size: 0.92rem;
+}
 .timesheet-editor { display: grid; gap: 0.85rem; }
 .compact-metrics { margin-top: 0.75rem; }
 .panel-header {
@@ -1165,7 +1218,8 @@ input.field-locked[type="date"] {
   line-height: 1.5;
   margin: 0;
 }
-.refer-strip-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; }
+.refer-strip-actions,
+.staff-inline-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; }
 .refer-panel {
   border-top: 1px solid var(--line);
   display: grid;

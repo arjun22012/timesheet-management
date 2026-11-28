@@ -40,6 +40,7 @@ from app.timesheet_schemas import (
     AdminDecisionCommand,
     Dashboard,
     EntriesSave,
+    FillProjectOption,
     GenerateTimesheetsRequest,
     GenerateTimesheetsResult,
     NotificationRead,
@@ -268,6 +269,7 @@ def detail(db: Session, sheet: Timesheet) -> TimesheetDetail:
             )
         )
         department = project.name if project else None
+    fill_projects, default_project_code = fill_projects_for_sheet(db, sheet, setup)
     return TimesheetDetail(
         **enrich_timesheet_read(
             db,
@@ -277,6 +279,8 @@ def detail(db: Session, sheet: Timesheet) -> TimesheetDetail:
         ).model_dump(),
         version=VersionRead.model_validate(version),
         entries=version_entries(db, sheet.tenant_id, version.id),
+        fill_projects=fill_projects,
+        default_project_code=default_project_code,
     )
 
 
@@ -363,6 +367,113 @@ def approval_steps(policy: TimesheetPolicy) -> list[str]:
 
 def required_reviewer(setup: TimesheetSetup, step: str) -> uuid.UUID | None:
     return setup.client_reviewer_user_id if step == "CLIENT" else setup.employer_reviewer_user_id
+
+
+def resolve_employee_user_id(
+    db: Session,
+    setup: TimesheetSetup,
+    sheet: Timesheet,
+) -> uuid.UUID | None:
+    if setup.employee_user_id is not None:
+        return setup.employee_user_id
+    worker = db.scalar(
+        select(Worker).where(Worker.id == sheet.worker_id, Worker.tenant_id == sheet.tenant_id)
+    )
+    if worker is None or not worker.work_email:
+        return None
+    user = db.scalar(select(User).where(User.email == worker.work_email.lower()))
+    return user.id if user else None
+
+
+def decision_email_copy(
+    sheet: Timesheet,
+    *,
+    decision: str,
+    project_name: str | None,
+    comment: str | None,
+) -> tuple[str, str]:
+    period = f"{sheet.period_start.isoformat()} to {sheet.period_end.isoformat()}"
+    project = project_name or "your assignment"
+    if decision == "APPROVE":
+        return (
+            "Timesheet accepted",
+            (
+                f"Your timesheet for {project} ({period}) has been validated and accepted successfully.\n\n"
+                f"You can review it any time in GFT Connect under Timesheets."
+            ),
+        )
+    if decision == "REQUEST_REVISION":
+        reason = (comment or "").strip() or "Please review and resubmit."
+        return (
+            "Timesheet revision requested",
+            (
+                f"Your timesheet for {project} ({period}) needs revision before it can be accepted.\n\n"
+                f"Reason: {reason}\n\n"
+                f"Open Timesheets in GFT Connect to update and resubmit."
+            ),
+        )
+    reason = (comment or "").strip() or "No additional reason was provided."
+    return (
+        "Timesheet rejected",
+        (
+            f"Your timesheet for {project} ({period}) has been rejected.\n\n"
+            f"Reason: {reason}\n\n"
+            f"Open Timesheets in GFT Connect if you need to submit a correction."
+        ),
+    )
+
+
+def fill_projects_for_sheet(
+    db: Session,
+    sheet: Timesheet,
+    setup: TimesheetSetup | None,
+) -> tuple[list[FillProjectOption], str | None]:
+    project_ids: set[uuid.UUID] = set()
+    if setup is not None:
+        project_ids.add(setup.project_id)
+        sibling_ids = db.scalars(
+            select(TimesheetSetup.project_id).where(
+                TimesheetSetup.tenant_id == sheet.tenant_id,
+                TimesheetSetup.worker_id == setup.worker_id,
+                TimesheetSetup.active.is_(True),
+            )
+        ).all()
+        project_ids.update(sibling_ids)
+    if not project_ids:
+        return [], None
+    projects = list(
+        db.scalars(
+            select(Project)
+            .where(
+                Project.tenant_id == sheet.tenant_id,
+                Project.id.in_(project_ids),
+                Project.status == "ACTIVE",
+            )
+            .order_by(Project.name)
+        ).all()
+    )
+    if not projects and setup is not None:
+        fallback = db.scalar(
+            select(Project).where(
+                Project.id == setup.project_id,
+                Project.tenant_id == sheet.tenant_id,
+            )
+        )
+        if fallback is not None:
+            projects = [fallback]
+    options = [
+        FillProjectOption(id=row.id, code=row.code, name=row.name, status=row.status)
+        for row in projects
+    ]
+    default_code = None
+    if setup is not None:
+        for row in projects:
+            if row.id == setup.project_id:
+                default_code = row.code
+                break
+    if default_code is None and options:
+        default_code = options[0].code
+    return options, default_code
 
 
 def send_notification(
@@ -1206,20 +1317,27 @@ def review_timesheet(
     )
     db.commit()
     set_tenant_context(db, str(context.tenant.id))
+    employee_id = resolve_employee_user_id(db, setup, sheet)
+    project = db.scalar(
+        select(Project).where(Project.id == setup.project_id, Project.tenant_id == context.tenant.id)
+    )
+    project_name = project.name if project else None
     if payload.decision in {"REJECT", "REQUEST_REVISION"}:
+        subject, body = decision_email_copy(
+            sheet,
+            decision=payload.decision,
+            project_name=project_name,
+            comment=payload.comment,
+        )
         send_notification(
             db,
             settings,
             sheet,
-            setup.employee_user_id,
+            employee_id,
             decision_value,
             f"timesheet-{decision_value.lower()}:{version.id}",
-            (
-                "Timesheet revision requested"
-                if payload.decision == "REQUEST_REVISION"
-                else "Timesheet returned for correction"
-            ),
-            f"Timesheet {sheet.id} was returned. Reason: {payload.comment}",
+            subject,
+            body,
         )
     elif sheet.status == "IN_REVIEW":
         next_step = next(step for step in steps if step not in completed | {pending_step})
@@ -1231,18 +1349,28 @@ def review_timesheet(
             "IN_REVIEW",
             f"timesheet-review:{version.id}:{next_step}",
             "Timesheet awaiting your approval",
-            f"Timesheet {sheet.id} advanced to your review step.",
+            (
+                f"A timesheet for {project_name or 'an assignment'} "
+                f"({sheet.period_start.isoformat()} to {sheet.period_end.isoformat()}) "
+                f"is ready for your review in GFT Connect."
+            ),
         )
     else:
+        subject, body = decision_email_copy(
+            sheet,
+            decision="APPROVE",
+            project_name=project_name,
+            comment=payload.comment,
+        )
         send_notification(
             db,
             settings,
             sheet,
-            setup.employee_user_id,
+            employee_id,
             "APPROVED",
             f"timesheet-approved:{version.id}",
-            "Timesheet approved",
-            f"Timesheet {sheet.id} was approved.",
+            subject,
+            body,
         )
     db.refresh(sheet)
     return detail(db, sheet)
@@ -1315,27 +1443,25 @@ def admin_timesheet_decision(
     )
     db.commit()
     set_tenant_context(db, str(context.tenant.id))
+    employee_id = resolve_employee_user_id(db, setup, sheet)
+    project = db.scalar(
+        select(Project).where(Project.id == setup.project_id, Project.tenant_id == context.tenant.id)
+    )
+    subject, body = decision_email_copy(
+        sheet,
+        decision=payload.decision,
+        project_name=project.name if project else None,
+        comment=payload.comment,
+    )
     send_notification(
         db,
         settings,
         sheet,
-        setup.employee_user_id,
+        employee_id,
         decision_value,
         f"timesheet-admin-{decision_value.lower()}:{version.id}",
-        (
-            "Timesheet approved"
-            if payload.decision == "APPROVE"
-            else (
-                "Timesheet revision requested"
-                if payload.decision == "REQUEST_REVISION"
-                else "Timesheet rejected"
-            )
-        ),
-        (
-            f"Timesheet {sheet.id} was approved by admin."
-            if payload.decision == "APPROVE"
-            else f"Timesheet {sheet.id} needs attention. Reason: {payload.comment}"
-        ),
+        subject,
+        body,
     )
     db.refresh(sheet)
     return detail(db, sheet)

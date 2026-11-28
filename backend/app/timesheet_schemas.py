@@ -216,9 +216,18 @@ class TimesheetRead(BaseModel):
     project_name: str | None = None
 
 
+class FillProjectOption(BaseModel):
+    id: uuid.UUID
+    code: str
+    name: str
+    status: str
+
+
 class TimesheetDetail(TimesheetRead):
     version: VersionRead
     entries: list[EntryRead]
+    fill_projects: list[FillProjectOption] = Field(default_factory=list)
+    default_project_code: str | None = None
 
 
 class ReviewCommand(TimesheetBase):
