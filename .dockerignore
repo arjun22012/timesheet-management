@@ -1,0 +1,14 @@
+.git
+frontend
+var
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/*.pyc
+backend/.venv
+backend/dev.db
+backend/var
+**/.env
+**/.env.*
