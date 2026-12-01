@@ -1683,13 +1683,22 @@ input.field-locked[type="date"] {
   font-size: 0.84rem;
   font-weight: 700;
 }
-.staff-chrome input,
+.staff-chrome input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 .staff-chrome select,
 .staff-chrome textarea {
   min-height: 2.45rem;
   width: 100%;
 }
 .staff-chrome textarea { min-height: 5rem; }
+.staff-chrome input[type="checkbox"],
+.staff-chrome input[type="radio"] {
+  accent-color: var(--action);
+  flex: 0 0 auto;
+  height: 1.05rem;
+  margin: 0.2rem 0 0;
+  min-height: 0;
+  width: 1.05rem;
+}
 .staff-chrome .form-span,
 .staff-chrome .checkbox,
 .staff-chrome .field.checkbox,
@@ -1802,29 +1811,27 @@ input.field-locked[type="date"] {
   color: var(--action);
 }
 
-/* Primary action buttons — exclude nav tabs / chrome controls */
-.staff-chrome button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle) {
+/* Primary actions — skip sidebar/chrome controls and section tabs */
+.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle) {
   background: var(--action);
   border-radius: var(--radius-sm);
   color: #fff;
 }
-.staff-chrome button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):hover {
+.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):hover {
   background: var(--action-hover);
   filter: none;
 }
-.staff-chrome .section-nav button,
-.staff-chrome .section-nav button:hover,
-.staff-chrome .section-nav button.active {
+.staff-chrome .section-nav > button {
   background: transparent;
   color: var(--ink-muted);
   filter: none;
   transform: none;
 }
-.staff-chrome .section-nav button:hover {
+.staff-chrome .section-nav > button:hover {
   background: var(--surface-muted);
   color: var(--ink);
 }
-.staff-chrome .section-nav button.active {
+.staff-chrome .section-nav > button.active {
   background: var(--action-soft);
   color: var(--action);
 }
