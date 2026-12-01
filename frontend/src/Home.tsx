@@ -70,8 +70,8 @@ function EmptyIllustration({ label }: { label: string }) {
           stroke="#9aadb8"
           strokeWidth="1.5"
         />
-        <circle cx="78" cy="34" r="12" fill="#f7fafb" stroke="#1f7a63" strokeWidth="1.8" />
-        <path d="M86 42l8 8" stroke="#1f7a63" strokeWidth="2.2" strokeLinecap="round" />
+        <circle cx="78" cy="34" r="12" fill="#f7fafb" stroke="#2563a8" strokeWidth="1.8" />
+        <path d="M86 42l8 8" stroke="#2563a8" strokeWidth="2.2" strokeLinecap="round" />
       </svg>
       <p>{label}</p>
     </div>
@@ -222,9 +222,7 @@ export function Home() {
     <section className="staff-home">
       <div className="staff-home-toolbar">
         <nav className="staff-breadcrumb" aria-label="Breadcrumb">
-          <Link to="/home">
-            <span aria-hidden="true">⌂</span> Home
-          </Link>
+          <Link to="/home">Home</Link>
         </nav>
         <button type="button" className="staff-cta" onClick={() => setLeaveOpen((v) => !v)}>
           Vacation Request
@@ -280,10 +278,7 @@ export function Home() {
 
       <div className="staff-home-grid">
         <section className="home-panel timesheet-panel">
-          <header className="home-panel-head accent-green">
-            <span className="home-panel-icon" aria-hidden="true">
-              ⏱
-            </span>
+          <header className="home-panel-head">
             <h2>Timesheet</h2>
           </header>
           <p className="home-panel-lead">
@@ -348,10 +343,7 @@ export function Home() {
 
         <div className="staff-home-side">
           <section className="home-panel tasks-panel">
-            <header className="home-panel-head accent-green">
-              <span className="home-panel-icon" aria-hidden="true">
-                ☰
-              </span>
+            <header className="home-panel-head">
               <h2>Tasks</h2>
             </header>
             {tasks.length === 0 ? (
@@ -387,7 +379,7 @@ export function Home() {
           </section>
 
           <section className="home-panel announcements-panel">
-            <header className="home-panel-head accent-muted">
+            <header className="home-panel-head">
               <h2>Announcements</h2>
             </header>
             {announcements.isLoading && <p className="muted home-panel-pad">Loading announcements…</p>}
