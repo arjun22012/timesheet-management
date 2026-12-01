@@ -153,12 +153,19 @@ export function navItemsForSession(
 
   const role = (session.membershipRole ?? "").toUpperCase();
   // Super admin in a tenant inherits company-admin navigation, plus platform console.
+  const operationsNav = [
+    { to: "/operations/clients", label: "Clients" },
+    { to: "/operations/vendors", label: "Vendors" },
+    { to: "/operations/implementations", label: "Implementations" },
+    { to: "/operations/mapping", label: "Mapping" },
+  ] as const;
+
   if (session.isPlatformAdmin && session.tenantSlug && role === "COMPANY_ADMIN") {
     return [
       { to: "/platform", label: "Platform" },
       { to: "/home", label: "Home" },
       { to: "/staff", label: "Users" },
-      { to: "/operations", label: "Operations" },
+      ...operationsNav,
       { to: "/workforce", label: "Workforce" },
       { to: "/documents/upload", label: "Upload docs" },
       { to: "/documents", label: "Repository" },
@@ -175,7 +182,7 @@ export function navItemsForSession(
       return [
         { to: "/home", label: "Home" },
         { to: "/staff", label: "Users" },
-        { to: "/operations", label: "Operations" },
+        ...operationsNav,
         { to: "/workforce", label: "Workforce" },
         { to: "/documents/upload", label: "Upload docs" },
         { to: "/documents", label: "Repository" },
@@ -188,7 +195,7 @@ export function navItemsForSession(
     case "OPERATIONS_MANAGER":
       return [
         { to: "/home", label: "Home" },
-        { to: "/operations", label: "Operations" },
+        ...operationsNav,
         { to: "/workforce", label: "Workforce" },
         { to: "/documents/upload", label: "Upload docs" },
         { to: "/documents", label: "Repository" },
@@ -197,6 +204,7 @@ export function navItemsForSession(
         { to: "/notifications", label: "Alerts" },
       ];
     case "COMPLIANCE_MANAGER":
+      // Operations APIs stay manager-only; compliance keeps workforce + documents + audit.
       return [
         { to: "/home", label: "Home" },
         { to: "/workforce", label: "Workforce" },

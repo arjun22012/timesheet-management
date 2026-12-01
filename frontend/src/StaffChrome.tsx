@@ -21,6 +21,22 @@ const NAV_ICONS: Record<string, { tone: string; path: string }> = {
     tone: "rail-users",
     path: "M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1m13.5-9a3 3 0 1 0-6 0 3 3 0 0 0 6 0zm5.5 9v-1a3.5 3.5 0 0 0-2.6-3.4M16.5 7.2a2.5 2.5 0 0 1 0 4.6",
   },
+  "/operations/clients": {
+    tone: "rail-ops",
+    path: "M3 21h18M5 21V8l7-4 7 4v13M9 21v-6h6v6",
+  },
+  "/operations/vendors": {
+    tone: "rail-ops",
+    path: "M4 7h16v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7zm4-4h8l2 4H6l2-4zm4 8v5m-3-2.5h6",
+  },
+  "/operations/implementations": {
+    tone: "rail-ops",
+    path: "M4 19h16M7 19V9l5-4 5 4v10M10 19v-4h4v4",
+  },
+  "/operations/mapping": {
+    tone: "rail-ops",
+    path: "M12 3v3m0 12v3M3 12h3m12 0h3M6.2 6.2l2.1 2.1m7.4 7.4 2.1 2.1m0-11.6-2.1 2.1M8.3 15.7l-2.1 2.1M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8z",
+  },
   "/operations": {
     tone: "rail-ops",
     path: "M12 3v3m0 12v3M3 12h3m12 0h3M6.2 6.2l2.1 2.1m7.4 7.4 2.1 2.1m0-11.6-2.1 2.1M8.3 15.7l-2.1 2.1M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8z",
@@ -133,7 +149,16 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
   const resolvedActive = (to: string) => {
     if (to === "/home") return location.pathname === "/home";
     if (to === "/documents") return location.pathname === "/documents";
-    if (to === "/documents/upload" || to === "/documents/settings") return location.pathname === to;
+    if (
+      to === "/documents/upload" ||
+      to === "/documents/settings" ||
+      to === "/operations/clients" ||
+      to === "/operations/vendors" ||
+      to === "/operations/implementations" ||
+      to === "/operations/mapping"
+    ) {
+      return location.pathname === to;
+    }
     return location.pathname === to || location.pathname.startsWith(`${to}/`);
   };
 
@@ -212,7 +237,11 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
                 <NavLink
                   key={item.to}
                   to={to}
-                  end={item.to === "/home" || item.to === "/documents"}
+                  end={
+                    item.to === "/home" ||
+                    item.to === "/documents" ||
+                    item.to.startsWith("/operations/")
+                  }
                   className={`sidebar-link ${meta.tone}${active ? " active" : ""}`}
                   title={item.label}
                   aria-label={item.label}

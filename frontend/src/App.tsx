@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
-import { NavLink, Route, Routes, useParams } from "react-router";
+import { NavLink, Navigate, Route, Routes, useParams } from "react-router";
 import { z } from "zod";
 
 import {
@@ -36,7 +36,12 @@ import {
   TIMEZONE_OPTIONS,
   US_STATE_OPTIONS,
 } from "./localeOptions";
-import { Operations } from "./Operations";
+import {
+  ClientsPage,
+  ImplementationsPage,
+  MappingPage,
+  VendorsPage,
+} from "./Operations";
 import { DocumentRepository, DocumentSettings, DocumentUpload } from "./Documents";
 import { Accounts } from "./Accounts";
 import { Workforce } from "./Workforce";
@@ -555,13 +560,68 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/operations"
+        element={
+          <RequireAuth
+            personas={["company_admin"]}
+            roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER"]}
+          >
+            <Navigate to="/operations/clients" replace />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/operations/clients"
+        element={
+          <RequireAuth
+            personas={["company_admin"]}
+            roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER"]}
+          >
+            <ClientsPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/operations/vendors"
+        element={
+          <RequireAuth
+            personas={["company_admin"]}
+            roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER"]}
+          >
+            <VendorsPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/operations/implementations"
+        element={
+          <RequireAuth
+            personas={["company_admin"]}
+            roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER"]}
+          >
+            <ImplementationsPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/operations/mapping"
+        element={
+          <RequireAuth
+            personas={["company_admin"]}
+            roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER"]}
+          >
+            <MappingPage />
+          </RequireAuth>
+        }
+      />
+      <Route
         path="/operations/*"
         element={
           <RequireAuth
             personas={["company_admin"]}
             roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER"]}
           >
-            <Operations />
+            <Navigate to="/operations/clients" replace />
           </RequireAuth>
         }
       />
