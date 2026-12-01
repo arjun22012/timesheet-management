@@ -437,6 +437,7 @@ function PlatformAdmin() {
         <button
           type="button"
           className={tab === "credentials" ? "active" : ""}
+          aria-pressed={tab === "credentials"}
           onClick={() => setTab("credentials")}
         >
           Credentials
@@ -444,6 +445,7 @@ function PlatformAdmin() {
         <button
           type="button"
           className={tab === "applications" ? "active" : ""}
+          aria-pressed={tab === "applications"}
           onClick={() => setTab("applications")}
         >
           Company applications
@@ -466,9 +468,13 @@ function PlatformAdmin() {
             </p>
           )}
           {applications.data?.length === 0 && <p className="muted">No applications have been submitted.</p>}
-          {applications.data?.map((application) => (
-            <ApplicationCard key={application.id} application={application} />
-          ))}
+          {Boolean(applications.data?.length) && (
+            <div className="application-queue">
+              {applications.data?.map((application) => (
+                <ApplicationCard key={application.id} application={application} />
+              ))}
+            </div>
+          )}
         </div>
       )}
     </section>

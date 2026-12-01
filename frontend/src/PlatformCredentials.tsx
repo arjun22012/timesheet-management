@@ -181,7 +181,7 @@ export function PlatformCredentials() {
               placeholder="Leave blank to invite"
             />
           </label>
-          <label className="field checkbox">
+          <label className="checkbox form-span">
             <input
               type="checkbox"
               checked={sendInvite}
@@ -204,7 +204,7 @@ export function PlatformCredentials() {
           <h2>2. All company credentials</h2>
           <p className="muted">Every membership across tenants. Edit role, status, or password.</p>
         </div>
-        <label className="field" style={{ maxWidth: "28rem" }}>
+        <label className="field filter-field">
           <span>Filter</span>
           <input
             value={filter}

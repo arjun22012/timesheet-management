@@ -185,10 +185,22 @@ small, .error { color: var(--danger); }
 .checkbox {
   align-items: flex-start;
   display: flex;
+  flex-direction: row;
   gap: 0.65rem;
   grid-column: 1 / -1;
 }
-.checkbox input { margin-top: 0.25rem; }
+.checkbox input {
+  flex: 0 0 auto;
+  height: 1.05rem;
+  margin-top: 0.15rem;
+  width: 1.05rem;
+}
+.checkbox > span {
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
 
 button {
   background: var(--action);
@@ -226,12 +238,23 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   display: grid;
   gap: 1rem;
   grid-template-columns: 1fr minmax(240px, 0.7fr);
-  padding: 1.35rem 0;
+  padding: 1.1rem 0;
 }
-.application:first-child { padding-top: 0; }
-.application:last-child { border: 0; padding-bottom: 0; }
-.application h3 { margin-bottom: 0.3rem; }
-.application p { color: var(--ink-muted); margin: 0.35rem 0; }
+.application:first-child { padding-top: 0.15rem; }
+.application:last-child { border: 0; padding-bottom: 0.15rem; }
+.application h3 {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 700;
+  margin: 0.45rem 0 0.25rem;
+}
+.application p { color: var(--ink-muted); margin: 0.3rem 0; }
+.application-queue {
+  display: grid;
+  gap: 0;
+}
+.application-queue .application:first-child { padding-top: 0.85rem; }
+.application-queue .application:last-child { padding-bottom: 0.35rem; }
 
 .badge {
   border-radius: 0.3rem;
@@ -249,6 +272,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .badge.revision_requested { background: #f7e8d8; color: #8a4b12; }
 .badge.approved { background: var(--success-soft); color: var(--success); }
 .badge.active { background: var(--success-soft); color: var(--success); }
+.badge.invited { background: var(--action-soft); color: var(--action); }
 .badge.rejected { background: var(--danger-soft); color: var(--danger); }
 .badge.success { background: var(--success-soft); color: var(--success); }
 
@@ -361,28 +385,34 @@ footer span:first-child {
 }
 
 .section-nav {
-  background: #e4ecef;
-  border-radius: 0.5rem;
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
-  margin-bottom: 1.75rem;
+  gap: 0.25rem;
+  margin-bottom: 1.25rem;
   padding: 0.35rem;
 }
 .section-nav a,
 .section-nav button {
   background: transparent;
   border: 0;
-  border-radius: 0.35rem;
-  color: #2d4650;
+  border-radius: var(--radius-sm);
+  color: var(--ink-muted);
   font-weight: 700;
-  padding: 0.55rem 0.8rem;
+  padding: 0.5rem 0.85rem;
   text-decoration: none;
+}
+.section-nav a:hover,
+.section-nav button:hover {
+  background: var(--surface-muted);
+  color: var(--ink);
 }
 .section-nav a.active,
 .section-nav button.active {
-  background: white;
-  color: var(--brand);
+  background: var(--action-soft);
+  color: var(--action);
 }
 .page-stack { display: grid; gap: 1.25rem; }
 .table-wrap { overflow-x: auto; }
@@ -1662,8 +1692,56 @@ input.field-locked[type="date"] {
 .staff-chrome textarea { min-height: 5rem; }
 .staff-chrome .form-span,
 .staff-chrome .checkbox,
+.staff-chrome .field.checkbox,
 .staff-chrome .form-grid > button {
   grid-column: 1 / -1;
+}
+.staff-chrome .field.checkbox,
+.staff-chrome label.checkbox {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: row;
+  gap: 0.65rem;
+  padding: 0.15rem 0 0.25rem;
+}
+.staff-chrome .field.checkbox > span,
+.staff-chrome label.checkbox > span {
+  color: var(--ink-muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.staff-chrome .form-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  justify-content: flex-start;
+  padding-top: 0.15rem;
+}
+.staff-chrome .form-actions > button {
+  justify-self: start;
+  min-width: 10rem;
+}
+.staff-chrome .table-wrap {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  margin-bottom: 0.15rem;
+  overflow-x: auto;
+}
+.staff-chrome .data-table th {
+  background: var(--surface-muted);
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.staff-chrome .data-table th,
+.staff-chrome .data-table td {
+  padding: 0.65rem 0.7rem;
+}
+.staff-chrome .filter-field {
+  max-width: 28rem;
 }
 
 .staff-chrome .page-stack { gap: 1rem; }
@@ -1700,39 +1778,55 @@ input.field-locked[type="date"] {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem;
-  padding: 0.35rem;
+  margin-bottom: 0.15rem;
+  padding: 0.3rem;
 }
-.staff-chrome .section-nav button {
-  background: transparent;
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  font-weight: 700;
-  padding: 0.45rem 0.75rem;
-}
-.staff-chrome .section-nav button.active,
-.staff-chrome .section-nav button:hover {
-  background: var(--action-soft);
-  color: var(--action);
-}
+.staff-chrome .section-nav button,
 .staff-chrome .section-nav a {
+  background: transparent;
+  border: 0;
   border-radius: var(--radius-sm);
-  color: var(--ink);
+  color: var(--ink-muted);
   font-weight: 700;
-  padding: 0.45rem 0.75rem;
+  padding: 0.5rem 0.9rem;
   text-decoration: none;
 }
+.staff-chrome .section-nav button:hover,
+.staff-chrome .section-nav a:hover {
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+.staff-chrome .section-nav button.active,
 .staff-chrome .section-nav a.active {
   background: var(--action-soft);
   color: var(--action);
 }
 
+/* Primary action buttons — exclude nav tabs / chrome controls */
 .staff-chrome button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle) {
   background: var(--action);
   border-radius: var(--radius-sm);
+  color: #fff;
 }
 .staff-chrome button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):hover {
   background: var(--action-hover);
   filter: none;
+}
+.staff-chrome .section-nav button,
+.staff-chrome .section-nav button:hover,
+.staff-chrome .section-nav button.active {
+  background: transparent;
+  color: var(--ink-muted);
+  filter: none;
+  transform: none;
+}
+.staff-chrome .section-nav button:hover {
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+.staff-chrome .section-nav button.active {
+  background: var(--action-soft);
+  color: var(--action);
 }
 
 .status-chip {
