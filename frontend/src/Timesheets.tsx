@@ -33,6 +33,7 @@ import {
   withdrawTimesheet,
 } from "./api";
 import { useAuth } from "./auth";
+import { APP_LOCALE, formatIsoDateLabel } from "./format";
 
 const STATUS_LABELS: Record<string, string> = {
   PENDING_SUBMISSION: "Pending Submission",
@@ -110,12 +111,7 @@ function weekdayEntries(
 }
 
 function weekdayLabel(iso: string): string {
-  return new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
+  return formatIsoDateLabel(iso);
 }
 
 function Editor({
@@ -788,7 +784,7 @@ export function Timesheets() {
                   >
                     {Array.from({ length: 12 }, (_, index) => (
                       <option key={index + 1} value={index + 1}>
-                        {new Date(2000, index, 1).toLocaleString("en", { month: "long" })}
+                        {new Date(2000, index, 1).toLocaleString(APP_LOCALE, { month: "long" })}
                       </option>
                     ))}
                   </select>
@@ -1146,7 +1142,7 @@ export function Timesheets() {
                 {
                   name: data.get("name"),
                   cadence: data.get("cadence"),
-                  timezone: "Europe/London",
+                  timezone: "America/New_York",
                   week_start: 0,
                   increment_minutes: 15,
                   standard_weekly_minutes: 2400,

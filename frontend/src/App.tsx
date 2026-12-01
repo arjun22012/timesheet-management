@@ -34,6 +34,7 @@ import {
   CURRENCY_OPTIONS,
   LOCALE_OPTIONS,
   TIMEZONE_OPTIONS,
+  US_STATE_OPTIONS,
 } from "./localeOptions";
 import { Operations } from "./Operations";
 import { Documents } from "./Documents";
@@ -48,27 +49,59 @@ import { StaffChrome } from "./StaffChrome";
 
 const countryCode = z.string().regex(/^[A-Za-z]{2}$/, "Use a two-letter country code");
 
-const applicationSchema = z.object({
-  legal_name: z.string().trim().min(2, "Enter the registered legal name").max(200),
-  trading_name: z.string().trim().max(200).optional(),
-  registration_number: z.string().trim().min(2, "Enter the registration number").max(100),
-  jurisdiction: countryCode,
-  admin_name: z.string().trim().min(2, "Enter the primary admin name").max(160),
-  admin_email: z.email("Enter a valid email"),
-  address_line1: z.string().trim().min(3, "Enter the registered address").max(200),
-  city: z.string().trim().min(2, "Enter the city").max(120),
-  postal_code: z.string().trim().min(2, "Enter the postal code").max(30),
-  country: countryCode,
-  timezone: z.string().min(3),
-  locale: z.string().regex(/^[a-z]{2}(?:-[A-Z]{2})?$/, "Use a locale such as en-GB"),
-  currency: z.string().regex(/^[A-Za-z]{3}$/, "Use a three-letter currency code"),
-  operating_countries: z
-    .array(countryCode)
-    .min(1, "Add at least one operating country")
-    .max(20),
-  terms_version: z.literal("2026-01"),
-  accept_terms: z.literal(true, { error: "You must accept the terms and privacy notice" }),
-});
+const einSchema = z
+  .string()
+  .trim()
+  .transform((value) => {
+    const digits = value.replace(/\D/g, "");
+    if (digits.length === 9) return `${digits.slice(0, 2)}-${digits.slice(2)}`;
+    return value;
+  })
+  .refine((value) => /^\d{2}-\d{7}$/.test(value), "Enter EIN as XX-XXXXXXX");
+
+const applicationSchema = z
+  .object({
+    legal_name: z.string().trim().min(2, "Enter the registered legal name").max(200),
+    trading_name: z.string().trim().max(200).optional(),
+    registration_number: z.string().trim().min(2, "Enter the EIN").max(100),
+    jurisdiction: countryCode,
+    admin_name: z.string().trim().min(2, "Enter the primary admin name").max(160),
+    admin_email: z.email("Enter a valid email"),
+    address_line1: z.string().trim().min(3, "Enter the registered address").max(200),
+    city: z.string().trim().min(2, "Enter the city").max(120),
+    region: z.string().trim().max(120).optional(),
+    postal_code: z.string().trim().min(2, "Enter the ZIP code").max(30),
+    country: countryCode,
+    timezone: z.string().min(3),
+    locale: z.string().regex(/^[a-z]{2}(?:-[A-Z]{2})?$/, "Use a locale such as en-US"),
+    currency: z.string().regex(/^[A-Za-z]{3}$/, "Use a three-letter currency code"),
+    operating_countries: z
+      .array(countryCode)
+      .min(1, "Add at least one operating country")
+      .max(20),
+    terms_version: z.literal("2026-01"),
+    accept_terms: z.literal(true, { error: "You must accept the terms and privacy notice" }),
+  })
+  .superRefine((values, context) => {
+    const us = values.jurisdiction.toUpperCase() === "US" || values.country.toUpperCase() === "US";
+    if (us) {
+      const ein = einSchema.safeParse(values.registration_number);
+      if (!ein.success) {
+        context.addIssue({
+          code: "custom",
+          path: ["registration_number"],
+          message: "Enter EIN as XX-XXXXXXX",
+        });
+      }
+      if (!values.region || !/^[A-Za-z]{2}$/.test(values.region)) {
+        context.addIssue({
+          code: "custom",
+          path: ["region"],
+          message: "Select a US state",
+        });
+      }
+    }
+  });
 
 type ApplicationForm = z.infer<typeof applicationSchema>;
 
@@ -82,21 +115,28 @@ function CompanyOnboarding() {
   } = useForm<ApplicationForm>({
     resolver: zodResolver(applicationSchema),
     defaultValues: {
-      jurisdiction: "GB",
-      country: "GB",
-      timezone: "Europe/London",
-      locale: "en-GB",
-      currency: "GBP",
-      operating_countries: ["GB"],
+      jurisdiction: "US",
+      country: "US",
+      region: "NY",
+      timezone: "America/New_York",
+      locale: "en-US",
+      currency: "USD",
+      operating_countries: ["US"],
       terms_version: "2026-01",
     },
   });
   const mutation = useMutation({
-    mutationFn: (values: ApplicationForm) =>
-      submitApplication({
+    mutationFn: (values: ApplicationForm) => {
+      const digits = values.registration_number.replace(/\D/g, "");
+      const registration_number =
+        digits.length === 9 ? `${digits.slice(0, 2)}-${digits.slice(2)}` : values.registration_number;
+      return submitApplication({
         ...values,
+        registration_number,
+        region: values.region?.toUpperCase() || undefined,
         operating_countries: values.operating_countries.map((code) => code.toUpperCase()),
-      }),
+      });
+    },
     onSuccess: setSubmitted,
   });
 
@@ -131,8 +171,13 @@ function CompanyOnboarding() {
         <Field label="Trading name (optional)" error={errors.trading_name?.message}>
           <input {...register("trading_name")} aria-label="Trading name (optional)" />
         </Field>
-        <Field label="Registration number" error={errors.registration_number?.message}>
-          <input {...register("registration_number")} aria-label="Registration number" />
+        <Field label="EIN" error={errors.registration_number?.message}>
+          <input
+            {...register("registration_number")}
+            aria-label="EIN"
+            placeholder="XX-XXXXXXX"
+            inputMode="numeric"
+          />
         </Field>
         <Field label="Jurisdiction" error={errors.jurisdiction?.message}>
           <Controller
@@ -167,8 +212,25 @@ function CompanyOnboarding() {
         <Field label="City" error={errors.city?.message}>
           <input {...register("city")} aria-label="City" autoComplete="address-level2" />
         </Field>
-        <Field label="Postal code" error={errors.postal_code?.message}>
-          <input {...register("postal_code")} aria-label="Postal code" autoComplete="postal-code" />
+        <Field label="State" error={errors.region?.message}>
+          <Controller
+            name="region"
+            control={control}
+            render={({ field }) => (
+              <SearchableSelect
+                label="State"
+                options={US_STATE_OPTIONS}
+                value={field.value ?? ""}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                name={field.name}
+                placeholder="Select state…"
+              />
+            )}
+          />
+        </Field>
+        <Field label="ZIP code" error={errors.postal_code?.message}>
+          <input {...register("postal_code")} aria-label="ZIP code" autoComplete="postal-code" />
         </Field>
         <Field label="Country" error={errors.country?.message}>
           <Controller

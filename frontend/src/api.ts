@@ -1175,6 +1175,8 @@ export type StaffMember = {
   email: string;
   display_name: string;
   role: string;
+  role_code: string;
+  role_label: string;
   status: string;
   invited_at: string;
   accepted_at: string | null;
@@ -1184,12 +1186,65 @@ export type StaffInviteResult = {
   membership_id: string;
   email: string;
   role: string;
+  role_code: string;
+  role_label: string;
   status: string;
   invitation_preview: string | null;
   invite_url?: string | null;
   email_sent?: boolean;
   email_error?: string | null;
 };
+
+export type TenantRole = {
+  id: string;
+  code: string;
+  display_name: string;
+  description: string | null;
+  base_role: string;
+  is_system: boolean;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export function listTenantRoles(email: string): Promise<TenantRole[]> {
+  return request(`/t/${activeTenantSlug()}/roles`, {
+    headers: { "X-User-Email": email },
+  });
+}
+
+export function createTenantRole(
+  email: string,
+  payload: {
+    code: string;
+    display_name: string;
+    description?: string;
+    base_role: string;
+  },
+): Promise<TenantRole> {
+  return request(`/t/${activeTenantSlug()}/roles`, {
+    method: "POST",
+    headers: { "X-User-Email": email },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateTenantRole(
+  email: string,
+  roleId: string,
+  payload: {
+    display_name?: string;
+    description?: string;
+    base_role?: string;
+    is_active?: boolean;
+  },
+): Promise<TenantRole> {
+  return request(`/t/${activeTenantSlug()}/roles/${roleId}`, {
+    method: "PATCH",
+    headers: { "X-User-Email": email },
+    body: JSON.stringify(payload),
+  });
+}
 
 export function listStaff(email: string): Promise<StaffMember[]> {
   return request(`/t/${activeTenantSlug()}/staff`, {

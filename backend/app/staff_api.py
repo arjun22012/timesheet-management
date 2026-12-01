@@ -21,9 +21,11 @@ from app.models import (
     Membership,
     MembershipStatus,
     OutboxEvent,
+    TenantRole,
     User,
 )
 from app.passwords import hash_password
+from app.roles import ensure_system_roles, resolve_tenant_role
 from app.security import Actor, get_actor, resolve_tenant
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}/staff", tags=["staff credentials"])
@@ -31,15 +33,6 @@ router = APIRouter(prefix="/api/v1/t/{tenant_slug}/staff", tags=["staff credenti
 STAFF_MANAGER_ROLES = {"COMPANY_ADMIN"}
 # Operations managers need a read-only directory to pick timesheet reviewers.
 STAFF_DIRECTORY_ROLES = {"COMPANY_ADMIN", "OPERATIONS_MANAGER"}
-INVITABLE_ROLES = {
-    "COMPANY_ADMIN",
-    "OPERATIONS_MANAGER",
-    "FINANCE_MANAGER",
-    "TIMESHEET_APPROVER",
-    "CLIENT_REVIEWER",
-    "COMPLIANCE_MANAGER",
-    "WORKER",
-}
 
 
 class StaffInviteRequest(BaseModel):
@@ -60,13 +53,7 @@ class StaffInviteRequest(BaseModel):
     @field_validator("role", mode="after")
     @classmethod
     def normalize_role(cls, value: str) -> str:
-        role = value.strip().upper()
-        if role not in INVITABLE_ROLES:
-            raise ValueError(
-                "role must be one of: "
-                + ", ".join(sorted(INVITABLE_ROLES))
-            )
-        return role
+        return value.strip().upper().replace(" ", "_").replace("-", "_")
 
 
 class StaffMemberRead(BaseModel):
@@ -74,6 +61,8 @@ class StaffMemberRead(BaseModel):
     email: str
     display_name: str
     role: str
+    role_code: str
+    role_label: str
     status: str
     invited_at: datetime
     accepted_at: datetime | None
@@ -83,6 +72,8 @@ class StaffInviteResult(BaseModel):
     membership_id: uuid.UUID
     email: str
     role: str
+    role_code: str
+    role_label: str
     status: str
     invitation_preview: str | None = None
     invite_url: str | None = None
@@ -108,10 +99,7 @@ class StaffUpdateRequest(BaseModel):
     def normalize_role(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        role = value.strip().upper()
-        if role not in INVITABLE_ROLES:
-            raise ValueError("role must be one of: " + ", ".join(sorted(INVITABLE_ROLES)))
-        return role
+        return value.strip().upper().replace(" ", "_").replace("-", "_")
 
     @field_validator("status", mode="after")
     @classmethod
@@ -141,6 +129,42 @@ def _require_staff_directory(role: str) -> None:
         )
 
 
+def _role_labels(db: Session, tenant_id: uuid.UUID) -> dict[uuid.UUID, TenantRole]:
+    ensure_system_roles(db, tenant_id)
+    return {
+        row.id: row
+        for row in db.scalars(select(TenantRole).where(TenantRole.tenant_id == tenant_id)).all()
+    }
+
+
+def _member_read(
+    membership: Membership,
+    user: User,
+    roles: dict[uuid.UUID, TenantRole],
+) -> StaffMemberRead:
+    custom = roles.get(membership.custom_role_id) if membership.custom_role_id else None
+    role_code = custom.code if custom else membership.role
+    role_label = custom.display_name if custom else membership.role.replace("_", " ").title()
+    return StaffMemberRead(
+        membership_id=membership.id,
+        email=user.email,
+        display_name=user.display_name,
+        role=membership.role,
+        role_code=role_code,
+        role_label=role_label,
+        status=membership.status.value,
+        invited_at=membership.invited_at,
+        accepted_at=membership.accepted_at,
+    )
+
+
+def _assign_role(db: Session, tenant_id: uuid.UUID, role_code: str) -> TenantRole:
+    try:
+        return resolve_tenant_role(db, tenant_id, role_code, require_active=True)
+    except LookupError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
 @router.get("", response_model=list[StaffMemberRead])
 def list_staff(
     tenant_slug: str,
@@ -150,24 +174,15 @@ def list_staff(
     context = resolve_tenant(tenant_slug, actor, db)
     _require_staff_directory(context.membership.role)
     set_tenant_context(db, str(context.tenant.id))
+    roles = _role_labels(db, context.tenant.id)
+    db.commit()
     rows = db.execute(
         select(Membership, User)
         .join(User, User.id == Membership.user_id)
         .where(Membership.tenant_id == context.tenant.id)
         .order_by(Membership.invited_at.desc())
     ).all()
-    return [
-        StaffMemberRead(
-            membership_id=membership.id,
-            email=user.email,
-            display_name=user.display_name,
-            role=membership.role,
-            status=membership.status.value,
-            invited_at=membership.invited_at,
-            accepted_at=membership.accepted_at,
-        )
-        for membership, user in rows
-    ]
+    return [_member_read(membership, user, roles) for membership, user in rows]
 
 
 @router.post("/invitations", response_model=StaffInviteResult, status_code=status.HTTP_201_CREATED)
@@ -181,6 +196,7 @@ def invite_staff(
     context = resolve_tenant(tenant_slug, actor, db)
     _require_staff_manager(context.membership.role)
     set_tenant_context(db, str(context.tenant.id))
+    tenant_role = _assign_role(db, context.tenant.id, payload.role)
 
     if payload.email == actor.user.email.lower():
         raise HTTPException(
@@ -211,7 +227,7 @@ def invite_staff(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This email already has an active membership in the company",
             )
-        if membership.role != payload.role:
+        if membership.role != tenant_role.base_role or membership.custom_role_id != tenant_role.id:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Pending invite already exists with role {membership.role}",
@@ -220,7 +236,8 @@ def invite_staff(
         membership = Membership(
             tenant_id=context.tenant.id,
             user_id=user.id,
-            role=payload.role,
+            role=tenant_role.base_role,
+            custom_role_id=tenant_role.id,
             status=MembershipStatus.INVITED,
         )
         db.add(membership)
@@ -242,7 +259,7 @@ def invite_staff(
             payload={
                 "email": user.email,
                 "tenant_slug": context.tenant.slug,
-                "role": payload.role,
+                "role": tenant_role.code,
                 "token": raw_token,
             },
             deduplication_key=f"staff-invite:{invitation.id}",
@@ -255,7 +272,7 @@ def invite_staff(
             action="staff.invite",
             resource_type="membership",
             resource_id=str(membership.id),
-            reason=payload.role,
+            reason=tenant_role.code,
         )
     )
     db.commit()
@@ -266,7 +283,7 @@ def invite_staff(
             recipient=user.email,
             subject=f"Join {context.tenant.display_name} on {settings.app_name}",
             text=(
-                f"You were invited as {payload.role.replace('_', ' ').title()} "
+                f"You were invited as {tenant_role.display_name} "
                 f"for {context.tenant.display_name}.\n\n"
                 f"Set your password using this one-time link "
                 f"(expires in {settings.invitation_ttl_hours} hours):\n\n"
@@ -287,6 +304,8 @@ def invite_staff(
         membership_id=membership.id,
         email=user.email,
         role=membership.role,
+        role_code=tenant_role.code,
+        role_label=tenant_role.display_name,
         status=membership.status.value,
         invitation_preview=delivery.preview_path,
         invite_url=invite_url,
@@ -322,7 +341,9 @@ def update_staff_member(
     if payload.display_name is not None:
         user.display_name = payload.display_name
     if payload.role is not None:
-        membership.role = payload.role
+        tenant_role = _assign_role(db, context.tenant.id, payload.role)
+        membership.role = tenant_role.base_role
+        membership.custom_role_id = tenant_role.id
     if payload.status is not None:
         membership.status = MembershipStatus(payload.status)
         if membership.status == MembershipStatus.ACTIVE and membership.accepted_at is None:
@@ -347,15 +368,8 @@ def update_staff_member(
     db.commit()
     db.refresh(membership)
     db.refresh(user)
-    return StaffMemberRead(
-        membership_id=membership.id,
-        email=user.email,
-        display_name=user.display_name,
-        role=membership.role,
-        status=membership.status.value,
-        invited_at=membership.invited_at,
-        accepted_at=membership.accepted_at,
-    )
+    roles = _role_labels(db, context.tenant.id)
+    return _member_read(membership, user, roles)
 
 
 @router.post("/{membership_id}/resend", response_model=StaffInviteResult)
@@ -387,6 +401,11 @@ def resend_staff_invite(
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
 
+    roles = _role_labels(db, context.tenant.id)
+    custom = roles.get(membership.custom_role_id) if membership.custom_role_id else None
+    role_code = custom.code if custom else membership.role
+    role_label = custom.display_name if custom else membership.role.replace("_", " ").title()
+
     raw_token = secrets.token_urlsafe(32)
     invitation = Invitation(
         tenant_id=context.tenant.id,
@@ -403,7 +422,7 @@ def resend_staff_invite(
             payload={
                 "email": user.email,
                 "tenant_slug": context.tenant.slug,
-                "role": membership.role,
+                "role": role_code,
                 "token": raw_token,
             },
             deduplication_key=f"staff-invite-resend:{invitation.id}",
@@ -416,7 +435,7 @@ def resend_staff_invite(
             action="staff.invite.resend",
             resource_type="membership",
             resource_id=str(membership.id),
-            reason=membership.role,
+            reason=role_code,
         )
     )
     db.commit()
@@ -427,7 +446,7 @@ def resend_staff_invite(
             recipient=user.email,
             subject=f"Reminder: join {context.tenant.display_name} on {settings.app_name}",
             text=(
-                f"This is a reminder invitation as {membership.role.replace('_', ' ').title()} "
+                f"This is a reminder invitation as {role_label} "
                 f"for {context.tenant.display_name}.\n\n"
                 f"Set your password using this one-time link "
                 f"(expires in {settings.invitation_ttl_hours} hours):\n\n"
@@ -449,6 +468,8 @@ def resend_staff_invite(
         membership_id=membership.id,
         email=user.email,
         role=membership.role,
+        role_code=role_code,
+        role_label=role_label,
         status=membership.status.value,
         invitation_preview=delivery.preview_path,
         invite_url=invite_url,

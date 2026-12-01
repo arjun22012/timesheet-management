@@ -26,8 +26,8 @@ from app.models import (
     User,
 )
 from app.passwords import hash_password
+from app.roles import BASE_ROLE_CODES, ensure_system_roles, resolve_tenant_role
 from app.security import Actor, require_platform_admin
-from app.staff_api import INVITABLE_ROLES
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform credentials"])
 
@@ -80,10 +80,7 @@ class PlatformCredentialCreate(BaseModel):
     @field_validator("role", mode="after")
     @classmethod
     def normalize_role(cls, value: str) -> str:
-        role = value.strip().upper()
-        if role not in INVITABLE_ROLES:
-            raise ValueError("role must be one of: " + ", ".join(sorted(INVITABLE_ROLES)))
-        return role
+        return value.strip().upper().replace(" ", "_").replace("-", "_")
 
 
 class PlatformCredentialUpdate(BaseModel):
@@ -104,10 +101,7 @@ class PlatformCredentialUpdate(BaseModel):
     def normalize_role(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        role = value.strip().upper()
-        if role not in INVITABLE_ROLES:
-            raise ValueError("role must be one of: " + ", ".join(sorted(INVITABLE_ROLES)))
-        return role
+        return value.strip().upper().replace(" ", "_").replace("-", "_")
 
     @field_validator("status", mode="after")
     @classmethod
@@ -197,6 +191,17 @@ def create_platform_credential(
         raise HTTPException(status_code=409, detail="Tenant is suspended")
 
     set_tenant_context(db, str(tenant.id))
+    ensure_system_roles(db, tenant.id)
+    try:
+        tenant_role = resolve_tenant_role(db, tenant.id, payload.role, require_active=True)
+    except LookupError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error)
+            if payload.role not in BASE_ROLE_CODES
+            else f"Unknown role {payload.role}",
+        ) from error
+
     user = db.scalar(select(User).where(User.email == payload.email))
     if user is None:
         user = User(email=payload.email, display_name=payload.display_name)
@@ -224,7 +229,8 @@ def create_platform_credential(
         membership = Membership(
             tenant_id=tenant.id,
             user_id=user.id,
-            role=payload.role,
+            role=tenant_role.base_role,
+            custom_role_id=tenant_role.id,
             status=MembershipStatus.ACTIVE if payload.password else MembershipStatus.INVITED,
         )
         if payload.password:
@@ -232,7 +238,8 @@ def create_platform_credential(
         db.add(membership)
         db.flush()
     else:
-        membership.role = payload.role
+        membership.role = tenant_role.base_role
+        membership.custom_role_id = tenant_role.id
         if payload.password:
             membership.status = MembershipStatus.ACTIVE
             membership.accepted_at = datetime.now(UTC)
@@ -324,7 +331,13 @@ def update_platform_credential(
     if payload.display_name is not None:
         user.display_name = payload.display_name
     if payload.role is not None:
-        membership.role = payload.role
+        ensure_system_roles(db, tenant.id)
+        try:
+            tenant_role = resolve_tenant_role(db, tenant.id, payload.role, require_active=True)
+        except LookupError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        membership.role = tenant_role.base_role
+        membership.custom_role_id = tenant_role.id
     if payload.status is not None:
         membership.status = MembershipStatus(payload.status)
         if membership.status == MembershipStatus.ACTIVE and membership.accepted_at is None:

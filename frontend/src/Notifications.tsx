@@ -12,6 +12,7 @@ import {
   type NotificationPreference,
 } from "./api";
 import { useAuth } from "./auth";
+import { formatDateTime } from "./format";
 
 export function Notifications() {
   const { session } = useAuth();
@@ -155,7 +156,7 @@ function NotificationRow({
         <p className="eyebrow">{item.event_type}</p>
         <h3>{item.title}</h3>
         <p>{item.body}</p>
-        <small>{new Date(item.created_at).toLocaleString()}</small>
+        <small>{formatDateTime(item.created_at)}</small>
         {item.link_path && (
           <p>
             <Link to={item.link_path}>Open related workspace</Link>

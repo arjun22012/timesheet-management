@@ -65,6 +65,7 @@ class CompanyApplication(Base):
     admin_email: Mapped[str] = mapped_column(String(320), index=True)
     address_line1: Mapped[str] = mapped_column(String(200))
     city: Mapped[str] = mapped_column(String(120))
+    region: Mapped[str | None] = mapped_column(String(120))
     postal_code: Mapped[str] = mapped_column(String(30))
     country: Mapped[str] = mapped_column(String(2))
     timezone: Mapped[str] = mapped_column(String(64))
@@ -99,6 +100,22 @@ class Tenant(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class TenantRole(Base):
+    __tablename__ = "tenant_roles"
+    __table_args__ = (UniqueConstraint("tenant_id", "code", name="uq_tenant_roles_tenant_code"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    code: Mapped[str] = mapped_column(String(40))
+    display_name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str | None] = mapped_column(Text)
+    base_role: Mapped[str] = mapped_column(String(40))
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Membership(Base):
     __tablename__ = "memberships"
     __table_args__ = (UniqueConstraint("tenant_id", "user_id", name="uq_membership_tenant_user"),)
@@ -107,6 +124,9 @@ class Membership(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
     role: Mapped[str] = mapped_column(String(40), default="COMPANY_ADMIN")
+    custom_role_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tenant_roles.id"), index=True
+    )
     status: Mapped[MembershipStatus] = mapped_column(
         Enum(MembershipStatus, native_enum=False), default=MembershipStatus.INVITED
     )
@@ -114,6 +134,7 @@ class Membership(Base):
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     tenant: Mapped[Tenant] = relationship()
     user: Mapped[User] = relationship()
+    custom_role: Mapped[TenantRole | None] = relationship()
 
 
 class Invitation(Base):

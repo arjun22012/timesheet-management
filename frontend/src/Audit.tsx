@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 
 import { downloadAuditExport, listAuditEvents, type AuditEvent } from "./api";
 import { useAuth } from "./auth";
+import { formatDateTime } from "./format";
 
 export function Audit() {
   const { session } = useAuth();
@@ -137,7 +138,7 @@ export function Audit() {
 function AuditRow({ row }: { row: AuditEvent }) {
   return (
     <tr>
-      <td>{new Date(row.created_at).toLocaleString()}</td>
+      <td>{formatDateTime(row.created_at)}</td>
       <td>
         <code>{row.action}</code>
       </td>

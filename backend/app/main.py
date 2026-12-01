@@ -15,6 +15,7 @@ from app.operations_api import router as operations_router
 from app.repository_api import internal_router as repository_internal_router
 from app.repository_api import router as repository_router
 from app.platform_credentials_api import router as platform_credentials_router
+from app.roles_api import router as roles_router
 from app.staff_api import router as staff_router
 from app.timesheet_api import router as timesheet_router
 from app.workforce_api import router as workforce_router
@@ -46,6 +47,7 @@ app.include_router(notifications_router)
 app.include_router(audit_router)
 app.include_router(dashboard_router)
 app.include_router(staff_router)
+app.include_router(roles_router)
 app.include_router(platform_credentials_router)
 
 

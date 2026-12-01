@@ -120,7 +120,7 @@ def create_application(db: Session, data: CompanyApplicationCreate) -> CompanyAp
         if any(row.registration_number.strip().upper() == registration for row in clash):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="An open application already exists for this company registration",
+                detail="An open application already exists for this company EIN / registration",
             )
 
     application = CompanyApplication(
@@ -253,6 +253,10 @@ def activate_tenant(
         )
 
     set_tenant_context(db, str(tenant.id))
+    from app.roles import ensure_system_roles, resolve_tenant_role
+
+    ensure_system_roles(db, tenant.id)
+    admin_role = resolve_tenant_role(db, tenant.id, "COMPANY_ADMIN")
     user = db.scalar(select(User).where(User.email == application.admin_email))
     if user is None:
         user = User(email=application.admin_email, display_name=application.admin_name)
@@ -263,8 +267,16 @@ def activate_tenant(
         select(Membership).where(Membership.tenant_id == tenant.id, Membership.user_id == user.id)
     )
     if membership is None:
-        membership = Membership(tenant_id=tenant.id, user_id=user.id)
+        membership = Membership(
+            tenant_id=tenant.id,
+            user_id=user.id,
+            role=admin_role.base_role,
+            custom_role_id=admin_role.id,
+        )
         db.add(membership)
+    else:
+        membership.role = admin_role.base_role
+        membership.custom_role_id = admin_role.id
 
     raw_token = secrets.token_urlsafe(32)
     invitation = Invitation(

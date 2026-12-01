@@ -598,8 +598,8 @@ function EmployeeOnboarding() {
       phone: "",
       university: "",
       address_line2: "",
-      region: "",
-      country: "GB",
+      region: "NY",
+      country: "US",
       passport_number: "",
       passport_expiry_date: "",
       visa_status: "",
@@ -802,10 +802,10 @@ function EmployeeOnboarding() {
           <Field label="City">
             <input {...form.register("city")} />
           </Field>
-          <Field label="State / region">
-            <input {...form.register("region")} />
+          <Field label="State">
+            <input {...form.register("region")} placeholder="NY" maxLength={2} />
           </Field>
-          <Field label="Postal code">
+          <Field label="ZIP code">
             <input {...form.register("postal_code")} />
           </Field>
           <Field label="Country (ISO-2)">

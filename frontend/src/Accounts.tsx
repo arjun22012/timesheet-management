@@ -29,6 +29,7 @@ import {
   type InvoiceDetail,
 } from "./api";
 import { useAuth } from "./auth";
+import { formatMoney } from "./format";
 
 const identities = {
   finance: "finance@acme-demo.local",
@@ -36,8 +37,7 @@ const identities = {
   client: "client-reviewer@acme-demo.local",
 };
 
-const money = (minor: number, currency = "GBP") =>
-  new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(minor / 100);
+const money = (minor: number, currency = "USD") => formatMoney(minor, currency);
 
 export function Accounts() {
   const queryClient = useQueryClient();
@@ -144,15 +144,15 @@ export function Accounts() {
                 createLegalEntity(
                   {
                     code: `ENTITY${Date.now()}`,
-                    registered_name: "New Legal Entity Ltd",
-                    registration_number: `REG-${Date.now()}`,
-                    jurisdiction: "GB",
-                    tax_identifier: "GB-PENDING",
+                    registered_name: "New Legal Entity LLC",
+                    registration_number: "12-3456789",
+                    jurisdiction: "US",
+                    tax_identifier: "12-3456789",
                     address_line1: "1 Finance Square",
-                    city: "London",
-                    postal_code: "EC1A 1AA",
-                    country: "GB",
-                    base_currency: "GBP",
+                    city: "New York",
+                    postal_code: "10001",
+                    country: "US",
+                    base_currency: "USD",
                   },
                   email,
                 ).then((entity) => {
@@ -317,7 +317,7 @@ export function Accounts() {
             createPayment({
               client_id: data.get("client_id"),
               received_date: data.get("received_date"),
-              currency: "GBP",
+              currency: "USD",
               amount_minor: Number(data.get("amount_minor")),
               method: "BANK_TRANSFER",
               external_reference: data.get("reference"),
@@ -388,15 +388,15 @@ export function Accounts() {
           <p className="muted">{entities.data?.length ?? 0} legal entity record(s), {projects.data?.length ?? 0} project(s), {assignments.data?.length ?? 0} assignment(s).</p>
           <button onClick={() => createLegalEntity({
             code: `ENTITY${Date.now()}`,
-            registered_name: "New Legal Entity Ltd",
-            registration_number: `SYNTH-${Date.now()}`,
-            jurisdiction: "GB",
-            tax_identifier: "GB-SYNTHETIC",
+            registered_name: "New Legal Entity LLC",
+            registration_number: "98-7654321",
+            jurisdiction: "US",
+            tax_identifier: "98-7654321",
             address_line1: "1 Finance Square",
-            city: "London",
-            postal_code: "EC1A 1AA",
-            country: "GB",
-            base_currency: "GBP",
+            city: "New York",
+            postal_code: "10001",
+            country: "US",
+            base_currency: "USD",
           }, email).then((entity) => {
             createInvoiceSettings({
               legal_entity_id: entity.id,
@@ -414,9 +414,9 @@ export function Accounts() {
             createBillingTerms({
               project_id: project.id,
               legal_entity_id: entity.id,
-              currency: "GBP",
+              currency: "USD",
               payment_terms_days: 30,
-              tax_rate_basis_points: 2000,
+              tax_rate_basis_points: 0,
               purchase_order_reference: "PO-REFERENCE",
               billing_recipient_email: "billing@example.com",
             }, email);
@@ -432,7 +432,7 @@ export function Accounts() {
               worker_project_assignment_id: assignment.id,
               rate_type,
               amount_minor,
-              currency: "GBP",
+              currency: "USD",
               effective_start: assignment.start_date,
               effective_end: assignment.end_date,
             }, email)));

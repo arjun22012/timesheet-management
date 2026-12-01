@@ -154,9 +154,9 @@ function ClientOnboarding() {
     resolver: zodResolver(clientSchema),
     defaultValues: {
       status: "ACTIVE",
-      country: "GB",
+      country: "US",
       address_line2: "",
-      region: "",
+      region: "NY",
       website: "",
       tax_identifier: "",
       primary_contact_title: "",
@@ -187,19 +187,19 @@ function ClientOnboarding() {
         <Field label="Display name" error={form.formState.errors.display_name?.message}><input {...form.register("display_name")} /></Field>
         <Field label="Industry" error={form.formState.errors.industry?.message}><input {...form.register("industry")} /></Field>
         <Field label="Website" error={form.formState.errors.website?.message}><input {...form.register("website")} type="url" /></Field>
-        <Field label="Tax identifier"><input {...form.register("tax_identifier")} /></Field>
+        <Field label="EIN / tax ID"><input {...form.register("tax_identifier")} placeholder="XX-XXXXXXX" /></Field>
         <h2>Registered address</h2>
         <Field label="Address line 1" error={form.formState.errors.address_line1?.message}><input {...form.register("address_line1")} /></Field>
         <Field label="Address line 2"><input {...form.register("address_line2")} /></Field>
         <Field label="City" error={form.formState.errors.city?.message}><input {...form.register("city")} /></Field>
-        <Field label="State / region"><input {...form.register("region")} /></Field>
-        <Field label="Postal code" error={form.formState.errors.postal_code?.message}><input {...form.register("postal_code")} /></Field>
+        <Field label="State"><input {...form.register("region")} placeholder="NY" maxLength={2} /></Field>
+        <Field label="ZIP code" error={form.formState.errors.postal_code?.message}><input {...form.register("postal_code")} /></Field>
         <Field label="Country code" error={form.formState.errors.country?.message}><input {...form.register("country")} maxLength={2} /></Field>
         <h2>Contacts</h2>
         <Field label="Primary contact name" error={form.formState.errors.primary_contact_name?.message}><input {...form.register("primary_contact_name")} /></Field>
         <Field label="Primary contact title"><input {...form.register("primary_contact_title")} /></Field>
         <Field label="Primary contact email" error={form.formState.errors.primary_contact_email?.message}><input {...form.register("primary_contact_email")} type="email" /></Field>
-        <Field label="Primary contact phone" error={form.formState.errors.primary_contact_phone?.message}><input {...form.register("primary_contact_phone")} placeholder="+442071234567" /></Field>
+        <Field label="Primary contact phone" error={form.formState.errors.primary_contact_phone?.message}><input {...form.register("primary_contact_phone")} placeholder="+12025550100" /></Field>
         <Field label="Billing contact name"><input {...form.register("billing_contact_name")} /></Field>
         <Field label="Billing contact email" error={form.formState.errors.billing_contact_email?.message}><input {...form.register("billing_contact_email")} type="email" /></Field>
         <Field label="Notes"><textarea {...form.register("notes")} /></Field>
@@ -226,7 +226,7 @@ function ImplementationOnboarding() {
       hosting_model: "CLOUD",
       data_classification: "CONFIDENTIAL",
       support_model: "BUSINESS_HOURS",
-      support_timezone: "Europe/London",
+      support_timezone: "America/New_York",
       project_manager_phone: "",
       support_phone: "",
       escalation_contact_phone: "",
@@ -298,9 +298,9 @@ function VendorOnboarding() {
     resolver: zodResolver(vendorSchema),
     defaultValues: {
       status: "ACTIVE",
-      country: "GB",
+      country: "US",
       address_line2: "",
-      region: "",
+      region: "NY",
       website: "",
       trading_name: "",
       primary_contact_title: "",
@@ -309,7 +309,7 @@ function VendorOnboarding() {
       support_phone: "",
       support_portal_url: "",
       escalation_contact_phone: "",
-      support_timezone: "Europe/London",
+      support_timezone: "America/New_York",
       contract_start_date: "",
       contract_end_date: "",
       notes: "",
@@ -356,8 +356,8 @@ function VendorOnboarding() {
         <Field label="Address line 1"><input {...form.register("address_line1")} /></Field>
         <Field label="Address line 2"><input {...form.register("address_line2")} /></Field>
         <Field label="City"><input {...form.register("city")} /></Field>
-        <Field label="State / region"><input {...form.register("region")} /></Field>
-        <Field label="Postal code"><input {...form.register("postal_code")} /></Field>
+        <Field label="State"><input {...form.register("region")} placeholder="NY" maxLength={2} /></Field>
+        <Field label="ZIP code"><input {...form.register("postal_code")} /></Field>
         <Field label="Country code"><input {...form.register("country")} maxLength={2} /></Field>
         <h2>Contacts</h2>
         <Field label="Primary contact name"><input {...form.register("primary_contact_name")} /></Field>

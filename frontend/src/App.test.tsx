@@ -55,7 +55,9 @@ describe("company onboarding", () => {
 
     expect(screen.getByRole("heading", { name: "Apply to GFT Connect" })).toBeVisible();
     expect(screen.getByLabelText("Legal company name")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Jurisdiction: United Kingdom (GB)" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Jurisdiction: United States (US)" })).toBeVisible();
+    expect(screen.getByLabelText("EIN")).toBeVisible();
+    expect(screen.getByRole("button", { name: /State:.*NY/i })).toBeVisible();
     expect(screen.getByRole("button", { name: "Submit for review" })).toBeEnabled();
   });
 });

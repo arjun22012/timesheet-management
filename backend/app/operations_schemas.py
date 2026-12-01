@@ -32,7 +32,7 @@ class ContactFields(OperationalBase):
     @classmethod
     def validate_primary_phone(cls, value: str | None) -> str | None:
         if value and not PHONE_PATTERN.fullmatch(value):
-            raise ValueError("phone must use E.164 format, for example +442071234567")
+            raise ValueError("phone must use E.164 format, for example +12025550100")
         return value
 
 
