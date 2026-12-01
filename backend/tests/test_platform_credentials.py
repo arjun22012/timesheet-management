@@ -52,20 +52,77 @@ def test_platform_admin_lists_creates_and_updates_credentials(
         headers=headers,
         json={
             "display_name": "Ops Credential Updated",
-            "role": "FINANCE_MANAGER",
+            "email": "ops.cred.updated@example.com",
+            "role": "COMPANY_ADMIN",
             "password": "OpsCred-Updated-2026!!",
         },
     )
     assert patched.status_code == 200
-    assert patched.json()["role"] == "FINANCE_MANAGER"
+    assert patched.json()["email"] == "ops.cred.updated@example.com"
+    assert patched.json()["role"] == "COMPANY_ADMIN"
     assert patched.json()["status"] == "ACTIVE"
+
+    blocked = client.patch(
+        f"/api/v1/platform/credentials/{membership_id}",
+        headers=headers,
+        json={"status": "DISABLED"},
+    )
+    assert blocked.status_code == 200
+    assert blocked.json()["status"] == "DISABLED"
+
+    activated = client.patch(
+        f"/api/v1/platform/credentials/{membership_id}",
+        headers=headers,
+        json={"status": "ACTIVE"},
+    )
+    assert activated.status_code == 200
+    assert activated.json()["status"] == "ACTIVE"
 
     refreshed = client.get("/api/v1/platform/credentials", headers=headers)
     row = next(item for item in refreshed.json() if item["membership_id"] == membership_id)
     assert row["display_name"] == "Ops Credential Updated"
-    assert row["role"] == "FINANCE_MANAGER"
+    assert row["email"] == "ops.cred.updated@example.com"
+    assert row["role"] == "COMPANY_ADMIN"
     assert row["status"] == "ACTIVE"
     assert row["has_password"] is True
+
+
+def test_platform_admin_email_change_rejects_duplicates(client: TestClient) -> None:
+    slug, _ = _active_company(client, "Mail Co", "mail.owner@example.com")
+    headers = admin_headers("platform-cred-email")
+
+    first = client.post(
+        "/api/v1/platform/credentials",
+        headers=headers,
+        json={
+            "tenant_slug": slug,
+            "email": "first.mail@example.com",
+            "display_name": "First Mail",
+            "role": "COMPANY_ADMIN",
+            "password": "MailCred-Pass-2026!!",
+            "send_invite": False,
+        },
+    )
+    assert first.status_code == 201
+    second = client.post(
+        "/api/v1/platform/credentials",
+        headers=headers,
+        json={
+            "tenant_slug": slug,
+            "email": "second.mail@example.com",
+            "display_name": "Second Mail",
+            "role": "OPERATIONS_MANAGER",
+            "password": "MailCred-Pass-2026!!",
+            "send_invite": False,
+        },
+    )
+    assert second.status_code == 201
+    conflict = client.patch(
+        f"/api/v1/platform/credentials/{second.json()['membership_id']}",
+        headers=headers,
+        json={"email": "first.mail@example.com"},
+    )
+    assert conflict.status_code == 409
 
 
 def test_non_platform_admin_cannot_access_credentials(client: TestClient) -> None:

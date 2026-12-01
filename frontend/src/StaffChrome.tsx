@@ -147,6 +147,7 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
   };
 
   const resolvedActive = (to: string) => {
+    if (to === "/") return location.pathname === "/";
     if (to === "/home") return location.pathname === "/home";
     if (to === "/documents") return location.pathname === "/documents";
     if (
@@ -238,6 +239,7 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
                   key={item.to}
                   to={to}
                   end={
+                    item.to === "/" ||
                     item.to === "/home" ||
                     item.to === "/documents" ||
                     item.to.startsWith("/operations/")

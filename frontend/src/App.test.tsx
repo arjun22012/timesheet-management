@@ -8,11 +8,23 @@ import * as api from "./api";
 import { AuthProvider } from "./auth";
 import { clearAuthSession, setAuthSession } from "./authSession";
 
+function testAccessToken(hoursValid = 12): string {
+  const payload = btoa(
+    JSON.stringify({ email: "admin@gftconnect.com", exp: Math.floor(Date.now() / 1000) + hoursValid * 3600 }),
+  )
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+  return `${payload}.testdsig`;
+}
+
 vi.mock("./api", async () => {
   const actual = await vi.importActual<typeof import("./api")>("./api");
   return {
     ...actual,
     listApplications: vi.fn(),
+    listPlatformCredentials: vi.fn().mockResolvedValue([]),
+    listPlatformTenants: vi.fn().mockResolvedValue([]),
     activateTenant: vi.fn(),
     decideApplication: vi.fn(),
     login: vi.fn(),
@@ -36,7 +48,7 @@ function renderApp(path = "/") {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter key={path} initialEntries={[path]} initialIndex={0}>
         <AuthProvider>
           <App />
         </AuthProvider>
@@ -78,7 +90,7 @@ describe("password login", () => {
     });
   });
 
-  it("signs in the super admin and routes to the review queue", async () => {
+  it("signs in the super admin and routes to credentials", async () => {
     vi.mocked(api.login).mockResolvedValue({
       email: "admin@gftconnect.com",
       display_name: "GFT Connect Super Admin",
@@ -87,11 +99,13 @@ describe("password login", () => {
       tenant_slug: null,
       membership_role: null,
       memberships: [],
-      access_token: "test-token",
+      access_token: testAccessToken(),
       token_type: "bearer",
       app_name: "GFT Connect",
     });
     vi.mocked(api.listApplications).mockResolvedValue([]);
+    vi.mocked(api.listPlatformCredentials).mockResolvedValue([]);
+    vi.mocked(api.listPlatformTenants).mockResolvedValue([]);
 
     renderApp("/login");
     const emailInput = screen.getAllByLabelText("Work email")[0];
@@ -111,7 +125,7 @@ describe("password login", () => {
       });
     });
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Company review queue" })).toBeVisible();
+      expect(screen.getByRole("heading", { name: "User credentials" })).toBeVisible();
     });
   });
 
@@ -126,6 +140,8 @@ describe("password login", () => {
 describe("platform activate refresh", () => {
   beforeEach(() => {
     clearAuthSession();
+    vi.mocked(api.listPlatformCredentials).mockResolvedValue([]);
+    vi.mocked(api.listPlatformTenants).mockResolvedValue([]);
     setAuthSession({
       email: "admin@gftconnect.com",
       displayName: "GFT Connect Super Admin",
@@ -134,7 +150,7 @@ describe("platform activate refresh", () => {
       membershipRole: null,
       permissions: [],
       isPlatformAdmin: true,
-      accessToken: "test-token",
+      accessToken: testAccessToken(),
     });
   });
 
@@ -156,8 +172,12 @@ describe("platform activate refresh", () => {
     ]);
     renderApp("/platform");
     await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Company applications" })).toBeVisible();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Company applications" }));
+    await waitFor(() => {
       expect(screen.getByText("Example Ltd")).toBeVisible();
     });
-    expect(screen.getAllByRole("button", { name: /Activate/i }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /Activate and send invite/i }).length).toBeGreaterThan(0);
   });
 });

@@ -40,6 +40,7 @@ class TenantStatus(StrEnum):
 class MembershipStatus(StrEnum):
     INVITED = "INVITED"
     ACTIVE = "ACTIVE"
+    DISABLED = "DISABLED"
 
 
 class User(Base):

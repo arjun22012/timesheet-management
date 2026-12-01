@@ -427,10 +427,10 @@ function PlatformAdmin() {
     <section className="page-stack">
       <div className="page-heading">
         <p className="eyebrow">Platform administration</p>
-        <h1>Platform control</h1>
+        <h1>User credentials</h1>
         <p>
-          Review company applications and manage login credentials across every tenant from one
-          place.
+          Manage logins across tenants — name, email, password, and block/activate. Company
+          enrollment stays available; company ops data does not.
         </p>
       </div>
       <nav className="section-nav" aria-label="Platform sections">
@@ -456,9 +456,9 @@ function PlatformAdmin() {
       ) : (
         <div className="card form-section">
           <div className="form-section-heading">
-            <h2>Company review queue</h2>
+            <h2>Company applications</h2>
             <p className="muted">
-              Approval reserves an isolated tenant. Activation provisions its first administrator.
+              Approve enrollment and activate the first administrator. No tenant ops browsing.
             </p>
           </div>
           {applications.isLoading && <p className="muted">Loading applications…</p>}

@@ -423,7 +423,6 @@ export function Timesheets() {
   const persona = session?.persona;
   const role = (session?.membershipRole ?? "").toUpperCase();
   const isAdmin =
-    session?.isPlatformAdmin === true ||
     role === "COMPANY_ADMIN" ||
     role === "OPERATIONS_MANAGER";
   const isEmployee = persona === "employee" || role === "WORKER";

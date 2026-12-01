@@ -14,6 +14,8 @@ const ROLE_OPTIONS = [
   { value: "OPERATIONS_MANAGER", label: "Operations Manager" },
 ] as const;
 
+const ELEVATED_ROLES = new Set(ROLE_OPTIONS.map((option) => option.value));
+
 function formatRole(role: string): string {
   return ROLE_OPTIONS.find((option) => option.value === role)?.label
     ?? role
@@ -38,7 +40,8 @@ export function PlatformCredentials() {
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState<PlatformCredential | null>(null);
   const [editName, setEditName] = useState("");
-  const [editRole, setEditRole] = useState("WORKER");
+  const [editEmail, setEditEmail] = useState("");
+  const [editRole, setEditRole] = useState("COMPANY_ADMIN");
   const [editStatus, setEditStatus] = useState("ACTIVE");
   const [editPassword, setEditPassword] = useState("");
   const [filter, setFilter] = useState("");
@@ -52,7 +55,9 @@ export function PlatformCredentials() {
         row.email.toLowerCase().includes(q)
         || row.display_name.toLowerCase().includes(q)
         || row.tenant_slug.toLowerCase().includes(q)
-        || row.role.toLowerCase().includes(q),
+        || row.tenant_name.toLowerCase().includes(q)
+        || row.role.toLowerCase().includes(q)
+        || row.status.toLowerCase().includes(q),
     );
   }, [credentials.data, filter]);
 
@@ -82,17 +87,20 @@ export function PlatformCredentials() {
   });
 
   const update = useMutation({
-    mutationFn: () =>
-      updatePlatformCredential(editing!.membership_id, {
+    mutationFn: () => {
+      const elevated = ELEVATED_ROLES.has(editing!.role);
+      return updatePlatformCredential(editing!.membership_id, {
         display_name: editName,
-        role: editRole,
+        email: editEmail.trim().toLowerCase(),
+        role: elevated ? editRole : undefined,
         status: editStatus,
         password: editPassword.trim() || undefined,
-      }),
+      });
+    },
     onSuccess: (result) => {
       setEditing(null);
       setEditPassword("");
-      setNotice(`Updated ${result.email}.`);
+      setNotice(`Updated ${result.email} (${result.status}).`);
       queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
     },
   });
@@ -106,20 +114,37 @@ export function PlatformCredentials() {
   function startEdit(row: PlatformCredential) {
     setEditing(row);
     setEditName(row.display_name);
-    setEditRole(row.role);
-    setEditStatus(row.status);
+    setEditEmail(row.email);
+    setEditRole(ELEVATED_ROLES.has(row.role) ? row.role : "COMPANY_ADMIN");
+    setEditStatus(row.status === "DISABLED" ? "DISABLED" : row.status === "INVITED" ? "INVITED" : "ACTIVE");
     setEditPassword("");
     setNotice(null);
+  }
+
+  function quickStatus(row: PlatformCredential, status: "ACTIVE" | "DISABLED") {
+    setNotice(null);
+    updatePlatformCredential(row.membership_id, { status })
+      .then((result) => {
+        setNotice(
+          status === "DISABLED"
+            ? `Blocked ${result.email}.`
+            : `Activated ${result.email}.`,
+        );
+        queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
+      })
+      .catch((error: Error) => {
+        setNotice(error.message);
+      });
   }
 
   return (
     <div className="page-stack">
       <section className="card form-section">
         <div className="form-section-heading">
-          <h2>1. Create credential</h2>
+          <h2>Create credential</h2>
           <p className="muted">
-            Provision a login for any company. Set a temporary password to activate immediately, or
-            send an enrollment invitation.
+            Provision a company admin or operations login. Set a temporary password, or send an
+            enrollment email.
           </p>
         </div>
         <form className="form-grid" onSubmit={onCreate}>
@@ -196,15 +221,18 @@ export function PlatformCredentials() {
 
       <section className="card form-section">
         <div className="form-section-heading">
-          <h2>2. All company credentials</h2>
-          <p className="muted">Every membership across tenants. Edit role, status, or password.</p>
+          <h2>Directory</h2>
+          <p className="muted">
+            Name, email, company, role, and status across tenants. Block, activate, or update
+            login details — no company operational data.
+          </p>
         </div>
         <label className="field filter-field">
           <span>Filter</span>
           <input
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
-            placeholder="Search email, name, company, role"
+            placeholder="Search email, name, company, role, status"
           />
         </label>
         {notice && (
@@ -246,9 +274,28 @@ export function PlatformCredentials() {
                     </td>
                     <td>{row.has_password ? "Set" : "Not set"}</td>
                     <td>
-                      <button type="button" className="ghost-ink" onClick={() => startEdit(row)}>
-                        Edit
-                      </button>
+                      <div className="button-row">
+                        <button type="button" className="ghost-ink" onClick={() => startEdit(row)}>
+                          Edit
+                        </button>
+                        {row.status === "DISABLED" ? (
+                          <button
+                            type="button"
+                            className="ghost-ink"
+                            onClick={() => quickStatus(row, "ACTIVE")}
+                          >
+                            Activate
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="ghost-ink"
+                            onClick={() => quickStatus(row, "DISABLED")}
+                          >
+                            Block
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -261,7 +308,7 @@ export function PlatformCredentials() {
       {editing && (
         <section className="card form-section">
           <div className="form-section-heading">
-            <h2>3. Edit credential</h2>
+            <h2>Edit credential</h2>
             <p className="muted">
               {editing.email} · {editing.tenant_name}
             </p>
@@ -278,19 +325,36 @@ export function PlatformCredentials() {
               <input value={editName} onChange={(event) => setEditName(event.target.value)} required />
             </label>
             <label className="field">
-              <span>Role</span>
-              <select value={editRole} onChange={(event) => setEditRole(event.target.value)}>
-                {ROLE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+              <span>Email</span>
+              <input
+                type="email"
+                value={editEmail}
+                onChange={(event) => setEditEmail(event.target.value)}
+                required
+              />
             </label>
+            {ELEVATED_ROLES.has(editing.role) ? (
+              <label className="field">
+                <span>Role</span>
+                <select value={editRole} onChange={(event) => setEditRole(event.target.value)}>
+                  {ROLE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label className="field">
+                <span>Role</span>
+                <input value={formatRole(editing.role)} readOnly />
+              </label>
+            )}
             <label className="field">
               <span>Status</span>
               <select value={editStatus} onChange={(event) => setEditStatus(event.target.value)}>
                 <option value="ACTIVE">Active</option>
+                <option value="DISABLED">Blocked</option>
                 <option value="INVITED">Invited</option>
               </select>
             </label>

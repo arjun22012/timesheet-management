@@ -273,6 +273,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .badge.approved { background: var(--success-soft); color: var(--success); }
 .badge.active { background: var(--success-soft); color: var(--success); }
 .badge.invited { background: var(--action-soft); color: var(--action); }
+.badge.disabled { background: var(--danger-soft); color: var(--danger); }
 .badge.rejected { background: var(--danger-soft); color: var(--danger); }
 .badge.success { background: var(--success-soft); color: var(--success); }
 

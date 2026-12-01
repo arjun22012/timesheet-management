@@ -261,18 +261,12 @@ export function navItemsForSession(
     ];
   }
 
-  // Super admin is platform-only (credentials / enrollment). No day-to-day tenant ops.
+  // Super admin is credentials-only: user directory + company enrollment queue.
   if (session.isPlatformAdmin && !session.membershipRole) {
-    return [
-      { to: "/platform", label: "Credentials" },
-      { to: "/", label: "Apply" },
-    ];
+    return [{ to: "/platform", label: "Credentials" }];
   }
   if (session.persona === "platform_admin" && !session.tenantSlug) {
-    return [
-      { to: "/platform", label: "Credentials" },
-      { to: "/", label: "Apply" },
-    ];
+    return [{ to: "/platform", label: "Credentials" }];
   }
 
   const granted = permissionsForSession(session);

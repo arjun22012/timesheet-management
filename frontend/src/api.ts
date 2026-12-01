@@ -1383,6 +1383,7 @@ export function updatePlatformCredential(
   membershipId: string,
   payload: {
     display_name?: string;
+    email?: string;
     role?: string;
     status?: string;
     password?: string;

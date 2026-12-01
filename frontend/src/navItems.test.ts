@@ -88,7 +88,8 @@ describe("navItemsForSession role gates", () => {
       isPlatformAdmin: true,
       accessToken: "test.token",
     }).map((item) => item.to);
-    expect(paths).toEqual(["/platform", "/"]);
+    expect(paths).toEqual(["/platform"]);
+    expect(paths).not.toContain("/");
     expect(paths).not.toContain("/timesheets");
     expect(paths).not.toContain("/staff");
   });

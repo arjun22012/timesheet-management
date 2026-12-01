@@ -86,6 +86,7 @@ class PlatformCredentialCreate(BaseModel):
 
 class PlatformCredentialUpdate(BaseModel):
     display_name: str | None = Field(default=None, min_length=2, max_length=160)
+    email: EmailStr | None = None
     role: str | None = Field(default=None, min_length=2, max_length=40)
     status: str | None = Field(default=None, min_length=2, max_length=20)
     password: str | None = Field(default=None, min_length=8, max_length=200)
@@ -96,6 +97,13 @@ class PlatformCredentialUpdate(BaseModel):
         if value is None:
             return value
         return " ".join(str(value).split())
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: object) -> object:
+        if value is None:
+            return value
+        return str(value).strip().lower()
 
     @field_validator("role", mode="after")
     @classmethod
@@ -333,20 +341,37 @@ def update_platform_credential(
 
     if payload.display_name is not None:
         user.display_name = payload.display_name
+    if payload.email is not None and payload.email != user.email:
+        conflict = db.scalar(
+            select(User).where(User.email == payload.email, User.id != user.id)
+        )
+        if conflict is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Another login already uses that email address",
+            )
+        user.email = payload.email
+        user.email_verified = True
     if payload.role is not None:
         ensure_system_roles(db, tenant.id)
         role_code = payload.role.strip().upper()
-        if role_code not in ELEVATED_ROLE_CODES:
-            raise HTTPException(
-                status_code=422,
-                detail="Platform credentials may only assign Company Administrator or Operations Manager",
-            )
-        try:
-            tenant_role = resolve_tenant_role(db, tenant.id, role_code, require_active=True)
-        except LookupError as error:
-            raise HTTPException(status_code=422, detail=str(error)) from error
-        membership.role = effective_membership_role(tenant_role)
-        membership.custom_role_id = tenant_role.id
+        # Preserve non-elevated / custom roles when left unchanged; only elevated
+        # reassignment is allowed from the platform console.
+        if role_code != membership.role:
+            if role_code not in ELEVATED_ROLE_CODES:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "Platform credentials may only reassign Company Administrator "
+                        "or Operations Manager"
+                    ),
+                )
+            try:
+                tenant_role = resolve_tenant_role(db, tenant.id, role_code, require_active=True)
+            except LookupError as error:
+                raise HTTPException(status_code=422, detail=str(error)) from error
+            membership.role = effective_membership_role(tenant_role)
+            membership.custom_role_id = tenant_role.id
     if payload.status is not None:
         membership.status = MembershipStatus(payload.status)
         if membership.status == MembershipStatus.ACTIVE and membership.accepted_at is None:
