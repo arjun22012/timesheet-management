@@ -14,7 +14,7 @@ const ROLE_OPTIONS = [
   { value: "OPERATIONS_MANAGER", label: "Operations Manager" },
 ] as const;
 
-const ELEVATED_ROLES = new Set(ROLE_OPTIONS.map((option) => option.value));
+const ELEVATED_ROLES: ReadonlySet<string> = new Set(ROLE_OPTIONS.map((option) => option.value));
 
 function formatRole(role: string): string {
   return ROLE_OPTIONS.find((option) => option.value === role)?.label
