@@ -15,6 +15,8 @@ from app.security import Actor, get_actor, resolve_tenant
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["audit"])
 
+from app.permissions import require_permission
+
 AUDIT_ROLES = {"COMPANY_ADMIN", "COMPLIANCE_MANAGER"}
 
 
@@ -32,9 +34,8 @@ class AuditEventRead(BaseModel):
     created_at: datetime
 
 
-def require_audit_role(role: str) -> None:
-    if role not in AUDIT_ROLES:
-        raise HTTPException(status_code=403, detail="Audit read required")
+def require_audit_role(db, membership) -> None:
+    require_permission(db, membership, "audit.read", detail="Audit read required")
 
 
 def tenant_context(tenant_slug: str, actor: Actor = Depends(get_actor), db: Session = Depends(get_db)):
@@ -72,7 +73,7 @@ def list_audit_events(
     context=Depends(tenant_context),
     db: Session = Depends(get_db),
 ) -> list[AuditEventRead]:
-    require_audit_role(context.membership.role)
+    require_audit_role(db, context.membership)
     rows = _filtered_events(
         db,
         context.tenant.id,
@@ -105,7 +106,7 @@ def export_audit_events_csv(
     context=Depends(tenant_context),
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
-    require_audit_role(context.membership.role)
+    require_audit_role(db, context.membership)
     rows = _filtered_events(
         db,
         context.tenant.id,

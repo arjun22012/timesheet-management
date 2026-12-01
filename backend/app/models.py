@@ -109,7 +109,9 @@ class TenantRole(Base):
     code: Mapped[str] = mapped_column(String(40))
     display_name: Mapped[str] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(Text)
-    base_role: Mapped[str] = mapped_column(String(40))
+    # Legacy capability hint retained for older rows; custom roles use permissions.
+    base_role: Mapped[str] = mapped_column(String(40), default="CUSTOM")
+    permissions: Mapped[list] = mapped_column(JSON, default=list)
     is_system: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

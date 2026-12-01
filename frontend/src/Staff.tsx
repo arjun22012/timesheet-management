@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import {
   createTenantRole,
+  deleteTenantRole,
   inviteStaff,
+  listPermissionCatalog,
   listStaff,
   listTenantRoles,
   resendStaffInvite,
@@ -13,16 +15,6 @@ import {
   type TenantRole,
 } from "./api";
 import { useAuth } from "./auth";
-
-const BASE_ROLE_OPTIONS = [
-  { value: "COMPANY_ADMIN", label: "Company Administrator" },
-  { value: "OPERATIONS_MANAGER", label: "Operations Manager" },
-  { value: "FINANCE_MANAGER", label: "Finance Manager" },
-  { value: "TIMESHEET_APPROVER", label: "Timesheet Approver" },
-  { value: "CLIENT_REVIEWER", label: "Client Reviewer" },
-  { value: "COMPLIANCE_MANAGER", label: "Compliance Manager" },
-  { value: "WORKER", label: "Worker" },
-] as const;
 
 function formatStatus(status: string): string {
   const normalized = status.toUpperCase();
@@ -36,16 +28,24 @@ function formatStatus(status: string): string {
 }
 
 function roleOptions(roles: TenantRole[] | undefined) {
-  const active = (roles ?? []).filter((role) => role.is_active);
-  if (active.length > 0) {
-    return active.map((role) => ({
+  return (roles ?? [])
+    .filter((role) => role.is_active)
+    .map((role) => ({
       value: role.code,
-      label: role.is_system
-        ? role.display_name
-        : `${role.display_name} (${role.base_role.replace(/_/g, " ")})`,
+      label: role.is_elevated
+        ? `${role.display_name} (elevated)`
+        : `${role.display_name} (${role.permissions.length} permissions)`,
     }));
+}
+
+function groupByCategory(items: Array<{ code: string; category: string; label: string }>) {
+  const groups = new Map<string, Array<{ code: string; category: string; label: string }>>();
+  for (const item of items) {
+    const list = groups.get(item.category) ?? [];
+    list.push(item);
+    groups.set(item.category, list);
   }
-  return BASE_ROLE_OPTIONS.map((option) => ({ value: option.value, label: option.label }));
+  return [...groups.entries()];
 }
 
 export function Staff() {
@@ -54,19 +54,20 @@ export function Staff() {
   const queryClient = useQueryClient();
   const [displayName, setDisplayName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
-  const [role, setRole] = useState<string>("OPERATIONS_MANAGER");
+  const [role, setRole] = useState<string>("");
   const [notice, setNotice] = useState<string | null>(null);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [lastInviteEmail, setLastInviteEmail] = useState<string | null>(null);
   const [editing, setEditing] = useState<StaffMember | null>(null);
   const [editName, setEditName] = useState("");
-  const [editRole, setEditRole] = useState("WORKER");
+  const [editRole, setEditRole] = useState("");
   const [editStatus, setEditStatus] = useState("ACTIVE");
   const [editPassword, setEditPassword] = useState("");
   const [roleCode, setRoleCode] = useState("");
   const [roleName, setRoleName] = useState("");
   const [roleDescription, setRoleDescription] = useState("");
-  const [roleBase, setRoleBase] = useState("OPERATIONS_MANAGER");
+  const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
+  const [editingRole, setEditingRole] = useState<TenantRole | null>(null);
 
   const staff = useQuery({
     queryKey: ["staff", email, session?.tenantSlug],
@@ -80,7 +81,17 @@ export function Staff() {
     enabled: Boolean(email && session?.tenantSlug),
   });
 
+  const catalog = useQuery({
+    queryKey: ["permission-catalog", email, session?.tenantSlug],
+    queryFn: () => listPermissionCatalog(email),
+    enabled: Boolean(email && session?.tenantSlug),
+  });
+
   const options = roleOptions(roles.data);
+  const catalogGroups = useMemo(
+    () => groupByCategory(catalog.data ?? []),
+    [catalog.data],
+  );
 
   useEffect(() => {
     if (!options.some((option) => option.value === role) && options[0]) {
@@ -90,7 +101,7 @@ export function Staff() {
 
   const accessDenied =
     Boolean(staff.error) &&
-    /admin access required|forbidden|403/i.test((staff.error as Error).message);
+    /admin access required|forbidden|403|users\.manage/i.test((staff.error as Error).message);
 
   const invite = useMutation({
     mutationFn: () =>
@@ -153,14 +164,33 @@ export function Staff() {
         code: roleCode,
         display_name: roleName,
         description: roleDescription.trim() || undefined,
-        base_role: roleBase,
+        permissions: selectedPermissions,
       }),
     onSuccess: (result) => {
       setRoleCode("");
       setRoleName("");
       setRoleDescription("");
+      setSelectedPermissions([]);
       setRole(result.code);
       setNotice(`Created role ${result.display_name}.`);
+      queryClient.invalidateQueries({ queryKey: ["tenant-roles", email, session?.tenantSlug] });
+    },
+  });
+
+  const saveRole = useMutation({
+    mutationFn: () =>
+      updateTenantRole(email, editingRole!.id, {
+        display_name: roleName,
+        description: roleDescription.trim() || undefined,
+        permissions: selectedPermissions,
+      }),
+    onSuccess: (result) => {
+      setEditingRole(null);
+      setRoleCode("");
+      setRoleName("");
+      setRoleDescription("");
+      setSelectedPermissions([]);
+      setNotice(`Updated role ${result.display_name}.`);
       queryClient.invalidateQueries({ queryKey: ["tenant-roles", email, session?.tenantSlug] });
     },
   });
@@ -170,6 +200,14 @@ export function Staff() {
       updateTenantRole(email, item.id, { is_active: !item.is_active }),
     onSuccess: (result) => {
       setNotice(`${result.display_name} is now ${result.is_active ? "active" : "inactive"}.`);
+      queryClient.invalidateQueries({ queryKey: ["tenant-roles", email, session?.tenantSlug] });
+    },
+  });
+
+  const removeRole = useMutation({
+    mutationFn: (item: TenantRole) => deleteTenantRole(email, item.id),
+    onSuccess: () => {
+      setNotice("Custom role deleted.");
       queryClient.invalidateQueries({ queryKey: ["tenant-roles", email, session?.tenantSlug] });
     },
   });
@@ -206,14 +244,47 @@ export function Staff() {
     setNotice(null);
   }
 
+  function startEditRole(item: TenantRole) {
+    setEditingRole(item);
+    setRoleCode(item.code);
+    setRoleName(item.display_name);
+    setRoleDescription(item.description ?? "");
+    setSelectedPermissions([...item.permissions]);
+    setNotice(null);
+  }
+
+  function cancelRoleEdit() {
+    setEditingRole(null);
+    setRoleCode("");
+    setRoleName("");
+    setRoleDescription("");
+    setSelectedPermissions([]);
+  }
+
+  function togglePermission(code: string) {
+    setSelectedPermissions((current) =>
+      current.includes(code) ? current.filter((item) => item !== code) : [...current, code],
+    );
+  }
+
+  function selectCategory(codes: string[], enabled: boolean) {
+    setSelectedPermissions((current) => {
+      if (enabled) {
+        return [...new Set([...current, ...codes])];
+      }
+      return current.filter((code) => !codes.includes(code));
+    });
+  }
+
   return (
     <section className="page-stack">
       <div className="page-heading">
         <p className="eyebrow">Administration</p>
         <h1>User management</h1>
         <p>
-          Create company roles, invite authorized users, and assign memberships. Custom roles inherit
-          a built-in capability base so permissions stay consistent.
+          Create custom roles from granular permissions, then invite staff and assign those roles.
+          Company Administrator and Operations Manager remain elevated membership types with full
+          company access.
         </p>
       </div>
 
@@ -234,14 +305,18 @@ export function Staff() {
             onSubmit={(event) => {
               event.preventDefault();
               setNotice(null);
-              createRole.mutate();
+              if (editingRole) {
+                saveRole.mutate();
+              } else {
+                createRole.mutate();
+              }
             }}
           >
             <div className="form-section-heading">
-              <h2>1. Manage roles</h2>
+              <h2>{editingRole ? "1. Edit custom role" : "1. Create custom role"}</h2>
               <p className="muted">
-                Built-in roles ship with every company. Add custom roles that map onto those
-                capabilities, then assign them when inviting staff.
+                Roles are built from scratch by selecting permissions. Built-in templates such as
+                Finance Manager are not offered here.
               </p>
             </div>
             <div className="form-grid">
@@ -253,6 +328,7 @@ export function Staff() {
                   placeholder="SITE_LEAD"
                   required
                   minLength={2}
+                  disabled={Boolean(editingRole)}
                 />
               </label>
               <label className="field">
@@ -265,16 +341,6 @@ export function Staff() {
                   minLength={2}
                 />
               </label>
-              <label className="field">
-                <span>Capability base</span>
-                <select value={roleBase} onChange={(event) => setRoleBase(event.target.value)}>
-                  {BASE_ROLE_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
               <label className="field form-span">
                 <span>Description (optional)</span>
                 <input
@@ -283,17 +349,81 @@ export function Staff() {
                   placeholder="Coordinates a site and reviews timesheets"
                 />
               </label>
-              {createRole.error && (
-                <p className="error form-span" role="alert">
-                  {(createRole.error as Error).message}
-                </p>
-              )}
-              <div className="form-actions form-span">
-                <button type="submit" disabled={createRole.isPending || roleCode.trim().length < 2}>
-                  {createRole.isPending ? "Creating role…" : "Create role"}
-                </button>
-              </div>
             </div>
+
+            <div className="form-section-heading" style={{ marginTop: "1.25rem" }}>
+              <h3>Permissions</h3>
+              <p className="muted">Choose the operations this role may perform.</p>
+            </div>
+            {catalog.isLoading && <p className="muted">Loading permission catalog…</p>}
+            {catalogGroups.length > 0 && (
+              <div className="permission-catalog">
+                {catalogGroups.map(([category, items]) => {
+                  const codes = items.map((item) => item.code);
+                  const allSelected = codes.every((code) => selectedPermissions.includes(code));
+                  return (
+                    <div key={category} className="permission-group">
+                      <div className="permission-group-heading">
+                        <strong>{category}</strong>
+                        <button
+                          type="button"
+                          className="ghost-ink"
+                          onClick={() => selectCategory(codes, !allSelected)}
+                        >
+                          {allSelected ? "Clear" : "Select all"}
+                        </button>
+                      </div>
+                      <div className="permission-grid">
+                        {items.map((item) => (
+                          <label key={item.code} className="permission-option">
+                            <input
+                              type="checkbox"
+                              checked={selectedPermissions.includes(item.code)}
+                              onChange={() => togglePermission(item.code)}
+                            />
+                            <span>
+                              <span className="permission-label">{item.label}</span>
+                              <code className="permission-code">{item.code}</code>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {(createRole.error || saveRole.error) && (
+              <p className="error form-span" role="alert">
+                {((createRole.error || saveRole.error) as Error).message}
+              </p>
+            )}
+            <div className="form-actions form-span" style={{ marginTop: "1rem" }}>
+              <button
+                type="submit"
+                disabled={
+                  createRole.isPending ||
+                  saveRole.isPending ||
+                  roleCode.trim().length < 2 ||
+                  selectedPermissions.length === 0
+                }
+              >
+                {editingRole
+                  ? saveRole.isPending
+                    ? "Saving role…"
+                    : "Save role"
+                  : createRole.isPending
+                    ? "Creating role…"
+                    : "Create role"}
+              </button>
+              {editingRole && (
+                <button type="button" className="ghost-ink" onClick={cancelRoleEdit}>
+                  Cancel edit
+                </button>
+              )}
+            </div>
+
             {roles.data && roles.data.length > 0 && (
               <div className="table-wrap" style={{ marginTop: "1rem" }}>
                 <table className="data-table">
@@ -301,8 +431,9 @@ export function Staff() {
                     <tr>
                       <th scope="col">Name</th>
                       <th scope="col">Code</th>
-                      <th scope="col">Base</th>
+                      <th scope="col">Permissions</th>
                       <th scope="col">Type</th>
+                      <th scope="col">Assigned</th>
                       <th scope="col">Status</th>
                       <th scope="col">Actions</th>
                     </tr>
@@ -314,19 +445,54 @@ export function Staff() {
                         <td>
                           <code>{item.code}</code>
                         </td>
-                        <td>{item.base_role.replace(/_/g, " ")}</td>
-                        <td>{item.is_system ? "Built-in" : "Custom"}</td>
+                        <td>
+                          {item.is_elevated
+                            ? "Full company access"
+                            : `${item.permissions.length} selected`}
+                        </td>
+                        <td>{item.is_elevated ? "Elevated" : "Custom"}</td>
+                        <td>{item.assignment_count}</td>
                         <td>{item.is_active ? "Active" : "Inactive"}</td>
                         <td>
-                          {!item.is_system && (
-                            <button
-                              type="button"
-                              className="ghost-ink"
-                              disabled={toggleRole.isPending}
-                              onClick={() => toggleRole.mutate(item)}
-                            >
-                              {item.is_active ? "Deactivate" : "Activate"}
-                            </button>
+                          {!item.is_elevated && (
+                            <div className="row-actions">
+                              <button
+                                type="button"
+                                className="ghost-ink"
+                                onClick={() => startEditRole(item)}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="ghost-ink"
+                                disabled={toggleRole.isPending}
+                                onClick={() => toggleRole.mutate(item)}
+                              >
+                                {item.is_active ? "Deactivate" : "Activate"}
+                              </button>
+                              <button
+                                type="button"
+                                className="ghost-ink"
+                                disabled={removeRole.isPending || item.assignment_count > 0}
+                                title={
+                                  item.assignment_count > 0
+                                    ? "Reassign users before deleting"
+                                    : "Delete role"
+                                }
+                                onClick={() => {
+                                  if (
+                                    window.confirm(
+                                      `Delete role ${item.display_name}? This cannot be undone.`,
+                                    )
+                                  ) {
+                                    removeRole.mutate(item);
+                                  }
+                                }}
+                              >
+                                Delete
+                              </button>
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -341,8 +507,8 @@ export function Staff() {
             <div className="form-section-heading">
               <h2>2. Invite user</h2>
               <p className="muted">
-                Recipients complete enrollment through a secure link and sign in with their
-                corporate email.
+                Assign an elevated membership or a custom permission role. Recipients complete
+                enrollment through a secure link.
               </p>
             </div>
             <div className="form-grid">
@@ -366,7 +532,8 @@ export function Staff() {
               </label>
               <label className="field">
                 <span>Role</span>
-                <select value={role} onChange={(event) => setRole(event.target.value)}>
+                <select value={role} onChange={(event) => setRole(event.target.value)} required>
+                  {options.length === 0 && <option value="">No active roles</option>}
                   {options.map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
@@ -419,7 +586,10 @@ export function Staff() {
                 </div>
               )}
               <div className="form-actions form-span">
-                <button type="submit" disabled={invite.isPending || displayName.trim().length < 2}>
+                <button
+                  type="submit"
+                  disabled={invite.isPending || displayName.trim().length < 2 || !role}
+                >
                   {invite.isPending ? "Sending invitation…" : "Send invitation"}
                 </button>
               </div>

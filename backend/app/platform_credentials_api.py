@@ -26,7 +26,8 @@ from app.models import (
     User,
 )
 from app.passwords import hash_password
-from app.roles import BASE_ROLE_CODES, ensure_system_roles, resolve_tenant_role
+from app.permissions import ELEVATED_ROLE_CODES, effective_membership_role
+from app.roles import ensure_system_roles, resolve_tenant_role
 from app.security import Actor, require_platform_admin
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform credentials"])
@@ -192,15 +193,17 @@ def create_platform_credential(
 
     set_tenant_context(db, str(tenant.id))
     ensure_system_roles(db, tenant.id)
-    try:
-        tenant_role = resolve_tenant_role(db, tenant.id, payload.role, require_active=True)
-    except LookupError as error:
+    role_code = payload.role.strip().upper()
+    if role_code not in ELEVATED_ROLE_CODES:
         raise HTTPException(
             status_code=422,
-            detail=str(error)
-            if payload.role not in BASE_ROLE_CODES
-            else f"Unknown role {payload.role}",
-        ) from error
+            detail="Platform credentials may only assign Company Administrator or Operations Manager",
+        )
+    try:
+        tenant_role = resolve_tenant_role(db, tenant.id, role_code, require_active=True)
+    except LookupError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    membership_role = effective_membership_role(tenant_role)
 
     user = db.scalar(select(User).where(User.email == payload.email))
     if user is None:
@@ -229,7 +232,7 @@ def create_platform_credential(
         membership = Membership(
             tenant_id=tenant.id,
             user_id=user.id,
-            role=tenant_role.base_role,
+            role=membership_role,
             custom_role_id=tenant_role.id,
             status=MembershipStatus.ACTIVE if payload.password else MembershipStatus.INVITED,
         )
@@ -238,7 +241,7 @@ def create_platform_credential(
         db.add(membership)
         db.flush()
     else:
-        membership.role = tenant_role.base_role
+        membership.role = membership_role
         membership.custom_role_id = tenant_role.id
         if payload.password:
             membership.status = MembershipStatus.ACTIVE
@@ -332,11 +335,17 @@ def update_platform_credential(
         user.display_name = payload.display_name
     if payload.role is not None:
         ensure_system_roles(db, tenant.id)
+        role_code = payload.role.strip().upper()
+        if role_code not in ELEVATED_ROLE_CODES:
+            raise HTTPException(
+                status_code=422,
+                detail="Platform credentials may only assign Company Administrator or Operations Manager",
+            )
         try:
-            tenant_role = resolve_tenant_role(db, tenant.id, payload.role, require_active=True)
+            tenant_role = resolve_tenant_role(db, tenant.id, role_code, require_active=True)
         except LookupError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
-        membership.role = tenant_role.base_role
+        membership.role = effective_membership_role(tenant_role)
         membership.custom_role_id = tenant_role.id
     if payload.status is not None:
         membership.status = MembershipStatus(payload.status)

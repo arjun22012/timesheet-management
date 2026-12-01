@@ -270,12 +270,12 @@ def activate_tenant(
         membership = Membership(
             tenant_id=tenant.id,
             user_id=user.id,
-            role=admin_role.base_role,
+            role=admin_role.code,
             custom_role_id=admin_role.id,
         )
         db.add(membership)
     else:
-        membership.role = admin_role.base_role
+        membership.role = admin_role.code
         membership.custom_role_id = admin_role.id
 
     raw_token = secrets.token_urlsafe(32)

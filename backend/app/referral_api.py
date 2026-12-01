@@ -22,7 +22,8 @@ def tenant_context(tenant_slug: str, actor: Actor = Depends(get_actor), db: Sess
 
 
 def is_referral_admin(actor: Actor, role: str) -> bool:
-    return actor.is_platform_admin or role in ADMIN_ROLES
+    del actor
+    return role in ADMIN_ROLES or role in {"COMPANY_ADMIN", "OPERATIONS_MANAGER"}
 
 
 def to_read(row: Referral, referrer: User | None = None) -> ReferralRead:

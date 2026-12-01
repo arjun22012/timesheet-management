@@ -17,6 +17,7 @@ from app.schemas import (
     TenantContext,
     TenantRead,
 )
+from app.permissions import membership_permissions
 from app.security import Actor, get_actor, require_platform_admin, resolve_tenant
 from app.services import (
     accept_invitation,
@@ -28,17 +29,6 @@ from app.services import (
 
 router = APIRouter(prefix="/api/v1")
 
-ROLE_PERMISSIONS = {
-    "COMPANY_ADMIN": [
-        "company.read",
-        "company.configure",
-        "membership.manage",
-        "worker.read",
-        "worker.create",
-        "worker.update",
-        "audit.read",
-    ]
-}
 
 
 @router.get("/health", response_model=HealthResponse, tags=["system"])
@@ -253,5 +243,5 @@ def tenant_context(
         tenant=TenantRead.model_validate(resolved.tenant),
         membership_id=resolved.membership.id,
         role=resolved.membership.role,
-        permissions=ROLE_PERMISSIONS.get(resolved.membership.role, []),
+        permissions=sorted(membership_permissions(db, resolved.membership)),
     )

@@ -34,6 +34,7 @@ class MembershipSummary(BaseModel):
     tenant_slug: str
     tenant_name: str
     role: str
+    permissions: list[str] = []
 
 
 class LoginRequest(BaseModel):
@@ -56,6 +57,7 @@ class LoginResult(BaseModel):
     is_platform_admin: bool
     tenant_slug: str | None = None
     membership_role: str | None = None
+    permissions: list[str] = []
     memberships: list[MembershipSummary]
     access_token: str
     token_type: str = "bearer"
@@ -89,6 +91,8 @@ def _hash_reset_token(raw_token: str) -> str:
 
 
 def _memberships_for(user: User, db: Session) -> list[MembershipSummary]:
+    from app.permissions import membership_permissions
+
     rows = list(
         db.execute(
             select(Membership, Tenant)
@@ -106,6 +110,7 @@ def _memberships_for(user: User, db: Session) -> list[MembershipSummary]:
             tenant_slug=tenant.slug,
             tenant_name=tenant.display_name,
             role=membership.role,
+            permissions=sorted(membership_permissions(db, membership)),
         )
         for membership, tenant in rows
     ]
@@ -160,6 +165,7 @@ def _login_result(user: User, settings: Settings, db: Session) -> LoginResult:
         is_platform_admin=actor.is_platform_admin,
         tenant_slug=primary.tenant_slug if primary else None,
         membership_role=primary.role if primary else None,
+        permissions=list(primary.permissions) if primary else [],
         memberships=summaries,
         access_token=token,
         app_name=settings.app_name,

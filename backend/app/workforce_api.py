@@ -41,14 +41,15 @@ from app.workforce_schemas import (
 )
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["workforce and projects"])
-MANAGER_ROLES = {"COMPANY_ADMIN", "OPERATIONS_MANAGER"}
-PRIVATE_ROLES = {"COMPANY_ADMIN", "COMPLIANCE_MANAGER"}
-DOCUMENT_ROLES = MANAGER_ROLES | {"COMPLIANCE_MANAGER"}
+from app.permissions import require_any_permission, require_permission
 
 
-def require_role(role: str, allowed: set[str], detail: str) -> None:
-    if role not in allowed:
-        raise HTTPException(status_code=403, detail=detail)
+def require_role(db, membership, permission: str, detail: str) -> None:
+    require_permission(db, membership, permission, detail=detail)
+
+
+def require_roles(db, membership, permissions, detail: str) -> None:
+    require_any_permission(db, membership, permissions, detail=detail)
 
 
 def commit_or_conflict(db: Session, resource: object) -> None:
@@ -69,7 +70,7 @@ def list_workers(
     db: Session = Depends(get_db),
 ) -> list[Worker]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, MANAGER_ROLES | PRIVATE_ROLES, "Worker read required")
+    require_roles(db, context.membership, ("workforce.read", "workforce.manage"), "Worker read required")
     return list(
         db.scalars(
             select(Worker)
@@ -88,7 +89,7 @@ def create_worker(
     db: Session = Depends(get_db),
 ) -> Worker:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, MANAGER_ROLES, "Worker create required")
+    require_role(db, context.membership, "workforce.manage", "Worker create required")
     replay = claim_idempotency_key(
         db,
         actor=actor.user,
@@ -156,9 +157,10 @@ def read_worker_private(
     db: Session = Depends(get_db),
 ) -> WorkerPrivateDetails:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(
-        context.membership.role,
-        PRIVATE_ROLES,
+    require_roles(
+        db,
+        context.membership,
+        ("workforce.read", "workforce.manage", "documents.verify"),
         "worker.private.read permission required",
     )
     private = db.scalar(
@@ -190,7 +192,7 @@ def list_projects(
     db: Session = Depends(get_db),
 ) -> list[Project]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, MANAGER_ROLES, "Project read required")
+    require_roles(db, context.membership, ("workforce.read", "workforce.manage"), "Project read required")
     return list(
         db.scalars(
             select(Project).where(Project.tenant_id == context.tenant.id).order_by(Project.name)
@@ -207,7 +209,7 @@ def create_project(
     db: Session = Depends(get_db),
 ) -> Project:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, MANAGER_ROLES, "Project create required")
+    require_role(db, context.membership, "workforce.manage", "Project create required")
     chain = db.scalar(
         select(Vendor).where(
             Vendor.id == payload.vendor_id,
@@ -267,7 +269,7 @@ def assign_worker(
     db: Session = Depends(get_db),
 ) -> WorkerProjectAssignment:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, MANAGER_ROLES, "Worker assignment required")
+    require_role(db, context.membership, "workforce.manage", "Worker assignment required")
     worker = db.scalar(
         select(Worker).where(
             Worker.id == payload.worker_id,
@@ -512,7 +514,7 @@ def scan_identity_document(
 ) -> DocumentUploadResult:
     """Upload a passport/visa photo during onboarding before an employee exists."""
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, DOCUMENT_ROLES, "Identity scan required")
+    require_roles(db, context.membership, ("workforce.documents", "documents.upload"), "Identity scan required")
     document, extraction, _ = create_document(
         db=db,
         tenant_id=context.tenant.id,
@@ -544,7 +546,7 @@ def upload_worker_document(
     settings: Settings = Depends(get_settings),
 ) -> DocumentUploadResult:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, DOCUMENT_ROLES, "Worker document upload required")
+    require_role(db, context.membership, "workforce.documents", "Worker document upload required")
     worker = db.scalar(
         select(Worker).where(
             Worker.id == worker_id,
@@ -584,7 +586,7 @@ def upload_project_document(
     settings: Settings = Depends(get_settings),
 ) -> DocumentUploadResult:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, MANAGER_ROLES, "Project document upload required")
+    require_roles(db, context.membership, ("workforce.documents", "workforce.manage"), "Project document upload required")
     project = db.scalar(
         select(Project).where(
             Project.id == project_id,
@@ -618,7 +620,7 @@ def confirm_expiry(
     db: Session = Depends(get_db),
 ) -> DocumentExtraction:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, PRIVATE_ROLES, "document.verify permission required")
+    require_role(db, context.membership, "documents.verify", "document.verify permission required")
     extraction = db.scalar(
         select(DocumentExtraction).where(
             DocumentExtraction.document_id == document_id,
@@ -680,7 +682,7 @@ def attach_identity_document(
 ) -> Document:
     """Attach a draft identity scan (from /identity-scans) to a saved employee."""
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, DOCUMENT_ROLES, "Attach identity document required")
+    require_roles(db, context.membership, ("workforce.documents", "documents.upload"), "Attach identity document required")
     worker = db.scalar(
         select(Worker).where(Worker.id == worker_id, Worker.tenant_id == context.tenant.id)
     )
@@ -739,7 +741,7 @@ def download_document(
     settings: Settings = Depends(get_settings),
 ) -> FileResponse:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, DOCUMENT_ROLES, "Document read required")
+    require_roles(db, context.membership, ("workforce.documents", "documents.read"), "Document read required")
     document = db.scalar(
         select(Document).where(
             Document.id == document_id,

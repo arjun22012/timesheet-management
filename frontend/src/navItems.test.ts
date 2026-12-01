@@ -2,13 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import { navItemsForSession, type AuthSession } from "./authSession";
 
-function session(role: string, persona: AuthSession["persona"] = "company_admin"): AuthSession {
+function session(
+  role: string,
+  persona: AuthSession["persona"] = "company_admin",
+  permissions: string[] = [],
+): AuthSession {
   return {
     email: `${role.toLowerCase()}@example.com`,
     displayName: role,
     persona,
     tenantSlug: "gft",
     membershipRole: role,
+    permissions,
     isPlatformAdmin: false,
     accessToken: "test.token",
   };
@@ -22,10 +27,11 @@ describe("navItemsForSession role gates", () => {
     expect(paths).toContain("/audit");
   });
 
-  it("hides user management from operations managers", () => {
+  it("gives operations managers full company ops except user management", () => {
     const paths = navItemsForSession(session("OPERATIONS_MANAGER")).map((item) => item.to);
     expect(paths).not.toContain("/staff");
-    expect(paths).not.toContain("/accounts");
+    expect(paths).toContain("/accounts");
+    expect(paths).toContain("/audit");
     expect(paths).toContain("/operations/clients");
     expect(paths).toContain("/operations/vendors");
     expect(paths).toContain("/operations/implementations");
@@ -33,18 +39,20 @@ describe("navItemsForSession role gates", () => {
     expect(paths).toContain("/timesheets");
   });
 
-  it("limits compliance managers to workforce, documents, and audit", () => {
-    const paths = navItemsForSession(session("COMPLIANCE_MANAGER")).map((item) => item.to);
+  it("builds nav from custom role permissions", () => {
+    const paths = navItemsForSession(
+      session("SITE_LEAD", "company_admin", [
+        "workforce.read",
+        "documents.read",
+        "audit.read",
+        "notifications.read",
+      ]),
+    ).map((item) => item.to);
     expect(paths).not.toContain("/staff");
-    expect(paths).not.toContain("/operations");
     expect(paths).not.toContain("/operations/clients");
-    expect(paths).not.toContain("/operations/mapping");
     expect(paths).not.toContain("/accounts");
-    expect(paths).not.toContain("/timesheets");
     expect(paths).toContain("/workforce");
     expect(paths).toContain("/documents");
-    expect(paths).toContain("/documents/upload");
-    expect(paths).toContain("/documents/settings");
     expect(paths).toContain("/audit");
   });
 
@@ -64,18 +72,24 @@ describe("navItemsForSession role gates", () => {
     expect(paths).not.toContain("/operations");
   });
 
-  it("keeps finance managers on accounts", () => {
+  it("keeps finance managers on accounts via legacy permissions", () => {
     const paths = navItemsForSession(session("FINANCE_MANAGER", "accounts")).map((item) => item.to);
     expect(paths).toEqual(["/home", "/accounts", "/notifications"]);
   });
 
-  it("gives platform super admin company admin timesheet nav inside a tenant", () => {
+  it("keeps platform super admin on platform console only", () => {
     const paths = navItemsForSession({
-      ...session("COMPANY_ADMIN", "company_admin"),
+      email: "admin@platform.local",
+      displayName: "Platform Admin",
+      persona: "platform_admin",
+      tenantSlug: null,
+      membershipRole: null,
+      permissions: [],
       isPlatformAdmin: true,
+      accessToken: "test.token",
     }).map((item) => item.to);
-    expect(paths).toContain("/platform");
-    expect(paths).toContain("/timesheets");
-    expect(paths).toContain("/staff");
+    expect(paths).toEqual(["/platform", "/"]);
+    expect(paths).not.toContain("/timesheets");
+    expect(paths).not.toContain("/staff");
   });
 });

@@ -6,7 +6,8 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.billing_api import FINANCE_ROLES, invoice_amounts
+from app.billing_api import FINANCE_ROLES, invoice_amounts, membership_is_finance
+from app.permissions import has_any_permission, membership_permissions
 from app.billing_models import Invoice
 from app.database import get_db
 from app.models import Membership, MembershipStatus, Tenant, TenantStatus
@@ -24,6 +25,7 @@ class MembershipTenant(BaseModel):
     tenant_name: str
     role: str
     status: str
+    permissions: list[str] = []
 
 
 class AgingBucket(BaseModel):
@@ -93,10 +95,12 @@ def _quick_links(role: str) -> list[dict[str, str]]:
         ]
     if role == "OPERATIONS_MANAGER":
         return [
-            {"to": "/operations", "label": "Operations"},
+            {"to": "/operations/clients", "label": "Clients"},
             {"to": "/workforce", "label": "Workforce"},
             {"to": "/documents", "label": "Documents"},
             {"to": "/timesheets", "label": "Timesheets"},
+            {"to": "/accounts", "label": "Accounts"},
+            {"to": "/audit", "label": "Audit"},
             {"to": "/notifications", "label": "Notifications"},
         ]
     if role == "COMPLIANCE_MANAGER":
@@ -146,6 +150,7 @@ def list_memberships(
             tenant_name=tenant.display_name,
             role=membership.role,
             status=tenant.status.value if hasattr(tenant.status, "value") else str(tenant.status),
+            permissions=sorted(membership_permissions(db, membership)),
         )
         for membership, tenant in rows
     ]
@@ -218,7 +223,7 @@ def workspace_dashboard(
     ) or 0
 
     aging: list[AgingBucket] = []
-    if role in FINANCE_ROLES:
+    if role in FINANCE_ROLES or membership_is_finance(db, context.membership):
         aging = _aging_buckets(db, context.tenant.id)
 
     return DashboardSummary(
@@ -245,7 +250,7 @@ def invoice_aging_report(
     from app.billing_api import require_finance
 
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     buckets = _aging_buckets(db, context.tenant.id)
     return {
         "as_of": datetime.now(UTC).date().isoformat(),

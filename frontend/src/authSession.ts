@@ -11,6 +11,7 @@ export type AuthSession = {
   persona: AppPersona;
   tenantSlug: string | null;
   membershipRole: string | null;
+  permissions: string[];
   isPlatformAdmin: boolean;
   accessToken: string;
 };
@@ -52,6 +53,9 @@ function readStoredSession(): AuthSession | null {
     if (tokenExpired(parsed.accessToken)) {
       store?.removeItem(STORAGE_KEY);
       return null;
+    }
+    if (!Array.isArray(parsed.permissions)) {
+      parsed.permissions = [];
     }
     return parsed;
   } catch {
@@ -113,12 +117,113 @@ export const PERSONA_HOME: Record<AppPersona, string> = {
   accounts: "/home",
 };
 
+const ELEVATED = new Set(["COMPANY_ADMIN", "OPERATIONS_MANAGER"]);
+
+/** Full permission sets for reserved elevated membership types. */
+export const ELEVATED_PERMISSIONS: Record<string, string[]> = {
+  COMPANY_ADMIN: [
+    "users.manage",
+    "operations.clients",
+    "operations.vendors",
+    "operations.implementations",
+    "operations.mapping",
+    "workforce.read",
+    "workforce.manage",
+    "workforce.documents",
+    "documents.read",
+    "documents.upload",
+    "documents.governance",
+    "documents.verify",
+    "timesheets.read",
+    "timesheets.manage",
+    "timesheets.fill",
+    "timesheets.approve",
+    "accounts.read",
+    "accounts.manage",
+    "audit.read",
+    "notifications.read",
+    "company.read",
+    "company.configure",
+  ],
+  OPERATIONS_MANAGER: [
+    "operations.clients",
+    "operations.vendors",
+    "operations.implementations",
+    "operations.mapping",
+    "workforce.read",
+    "workforce.manage",
+    "workforce.documents",
+    "documents.read",
+    "documents.upload",
+    "documents.governance",
+    "documents.verify",
+    "timesheets.read",
+    "timesheets.manage",
+    "timesheets.fill",
+    "timesheets.approve",
+    "accounts.read",
+    "accounts.manage",
+    "audit.read",
+    "notifications.read",
+    "company.read",
+    "company.configure",
+  ],
+};
+
+const LEGACY_PERMISSIONS: Record<string, string[]> = {
+  FINANCE_MANAGER: ["accounts.read", "accounts.manage", "notifications.read", "company.read"],
+  COMPLIANCE_MANAGER: [
+    "workforce.read",
+    "workforce.documents",
+    "documents.read",
+    "documents.upload",
+    "documents.governance",
+    "documents.verify",
+    "audit.read",
+    "notifications.read",
+    "company.read",
+  ],
+  TIMESHEET_APPROVER: ["timesheets.read", "timesheets.approve", "notifications.read", "company.read"],
+  CLIENT_REVIEWER: ["timesheets.read", "timesheets.approve", "notifications.read", "company.read"],
+  WORKER: ["timesheets.read", "timesheets.fill", "notifications.read", "company.read"],
+};
+
+export function permissionsForSession(session: AuthSession | null): Set<string> {
+  if (!session) return new Set();
+  const role = (session.membershipRole ?? "").toUpperCase();
+  if (ELEVATED_PERMISSIONS[role]) {
+    return new Set(ELEVATED_PERMISSIONS[role]);
+  }
+  if (session.permissions?.length) {
+    return new Set(session.permissions.map((item) => item.toLowerCase()));
+  }
+  if (LEGACY_PERMISSIONS[role]) {
+    return new Set(LEGACY_PERMISSIONS[role]);
+  }
+  return new Set();
+}
+
+export function sessionHasPermission(session: AuthSession | null, permission: string): boolean {
+  return permissionsForSession(session).has(permission.toLowerCase());
+}
+
+export function sessionHasAnyPermission(
+  session: AuthSession | null,
+  permissions: string[],
+): boolean {
+  const granted = permissionsForSession(session);
+  return permissions.some((permission) => granted.has(permission.toLowerCase()));
+}
+
 export function personaFromMembership(
   isPlatformAdmin: boolean,
   membershipRole: string | null,
+  permissions: string[] = [],
 ): AppPersona {
   if (isPlatformAdmin && !membershipRole) return "platform_admin";
-  switch ((membershipRole || "").toUpperCase()) {
+  const role = (membershipRole || "").toUpperCase();
+  if (ELEVATED.has(role) || role === "COMPLIANCE_MANAGER") return "company_admin";
+  switch (role) {
     case "WORKER":
       return "employee";
     case "CLIENT_REVIEWER":
@@ -126,13 +231,24 @@ export function personaFromMembership(
       return "timesheet_reviewer";
     case "FINANCE_MANAGER":
       return "accounts";
-    case "OPERATIONS_MANAGER":
-    case "COMPLIANCE_MANAGER":
-    case "COMPANY_ADMIN":
-      return "company_admin";
     default:
-      return isPlatformAdmin ? "platform_admin" : "company_admin";
+      break;
   }
+  const granted = new Set(permissions.map((item) => item.toLowerCase()));
+  if (
+    granted.has("users.manage") ||
+    granted.has("workforce.manage") ||
+    granted.has("operations.clients") ||
+    granted.has("timesheets.manage")
+  ) {
+    return "company_admin";
+  }
+  if (granted.has("accounts.manage") || granted.has("accounts.read")) {
+    return "accounts";
+  }
+  if (granted.has("timesheets.approve")) return "timesheet_reviewer";
+  if (granted.has("timesheets.fill")) return "employee";
+  return isPlatformAdmin ? "platform_admin" : "company_admin";
 }
 
 export function navItemsForSession(
@@ -144,6 +260,14 @@ export function navItemsForSession(
       { to: "/login", label: "Sign in" },
     ];
   }
+
+  // Super admin is platform-only (credentials / enrollment). No day-to-day tenant ops.
+  if (session.isPlatformAdmin && !session.membershipRole) {
+    return [
+      { to: "/platform", label: "Credentials" },
+      { to: "/", label: "Apply" },
+    ];
+  }
   if (session.persona === "platform_admin" && !session.tenantSlug) {
     return [
       { to: "/platform", label: "Credentials" },
@@ -151,105 +275,73 @@ export function navItemsForSession(
     ];
   }
 
-  const role = (session.membershipRole ?? "").toUpperCase();
-  // Super admin in a tenant inherits company-admin navigation, plus platform console.
-  const operationsNav = [
-    { to: "/operations/clients", label: "Clients" },
-    { to: "/operations/vendors", label: "Vendors" },
-    { to: "/operations/implementations", label: "Implementations" },
-    { to: "/operations/mapping", label: "Mapping" },
-  ] as const;
+  const granted = permissionsForSession(session);
+  const items: Array<{ to: string; label: string }> = [{ to: "/home", label: "Home" }];
 
-  if (session.isPlatformAdmin && session.tenantSlug && role === "COMPANY_ADMIN") {
-    return [
-      { to: "/platform", label: "Platform" },
-      { to: "/home", label: "Home" },
-      { to: "/staff", label: "Users" },
-      ...operationsNav,
-      { to: "/workforce", label: "Workforce" },
-      { to: "/documents/upload", label: "Upload docs" },
-      { to: "/documents", label: "Repository" },
-      { to: "/documents/settings", label: "Doc settings" },
-      { to: "/timesheets", label: "Timesheets" },
-      { to: "/accounts", label: "Accounts" },
-      { to: "/notifications", label: "Alerts" },
-      { to: "/audit", label: "Audit" },
-    ];
+  if (granted.has("users.manage")) {
+    items.push({ to: "/staff", label: "Users" });
+  }
+  if (granted.has("operations.clients")) {
+    items.push({ to: "/operations/clients", label: "Clients" });
+  }
+  if (granted.has("operations.vendors")) {
+    items.push({ to: "/operations/vendors", label: "Vendors" });
+  }
+  if (granted.has("operations.implementations")) {
+    items.push({ to: "/operations/implementations", label: "Implementations" });
+  }
+  if (granted.has("operations.mapping")) {
+    items.push({ to: "/operations/mapping", label: "Mapping" });
+  }
+  if (granted.has("workforce.read") || granted.has("workforce.manage")) {
+    items.push({ to: "/workforce", label: "Workforce" });
+  }
+  if (granted.has("documents.upload") || granted.has("workforce.documents")) {
+    items.push({ to: "/documents/upload", label: "Upload docs" });
+  }
+  if (granted.has("documents.read")) {
+    items.push({ to: "/documents", label: "Repository" });
+  }
+  if (granted.has("documents.governance")) {
+    items.push({ to: "/documents/settings", label: "Doc settings" });
+  }
+  if (
+    granted.has("timesheets.read") ||
+    granted.has("timesheets.manage") ||
+    granted.has("timesheets.fill") ||
+    granted.has("timesheets.approve")
+  ) {
+    items.push({ to: "/timesheets", label: "Timesheets" });
+  }
+  if (granted.has("accounts.read") || granted.has("accounts.manage")) {
+    items.push({ to: "/accounts", label: "Accounts" });
+  }
+  if (granted.has("notifications.read") || granted.size > 0) {
+    items.push({ to: "/notifications", label: "Alerts" });
+  }
+  if (granted.has("audit.read")) {
+    items.push({ to: "/audit", label: "Audit" });
   }
 
-  switch (role) {
-    case "COMPANY_ADMIN":
-      return [
-        { to: "/home", label: "Home" },
-        { to: "/staff", label: "Users" },
-        ...operationsNav,
-        { to: "/workforce", label: "Workforce" },
-        { to: "/documents/upload", label: "Upload docs" },
-        { to: "/documents", label: "Repository" },
-        { to: "/documents/settings", label: "Doc settings" },
-        { to: "/timesheets", label: "Timesheets" },
-        { to: "/accounts", label: "Accounts" },
-        { to: "/notifications", label: "Alerts" },
-        { to: "/audit", label: "Audit" },
-      ];
-    case "OPERATIONS_MANAGER":
-      return [
-        { to: "/home", label: "Home" },
-        ...operationsNav,
-        { to: "/workforce", label: "Workforce" },
-        { to: "/documents/upload", label: "Upload docs" },
-        { to: "/documents", label: "Repository" },
-        { to: "/documents/settings", label: "Doc settings" },
-        { to: "/timesheets", label: "Timesheets" },
-        { to: "/notifications", label: "Alerts" },
-      ];
-    case "COMPLIANCE_MANAGER":
-      // Operations APIs stay manager-only; compliance keeps workforce + documents + audit.
-      return [
-        { to: "/home", label: "Home" },
-        { to: "/workforce", label: "Workforce" },
-        { to: "/documents/upload", label: "Upload docs" },
-        { to: "/documents", label: "Repository" },
-        { to: "/documents/settings", label: "Doc settings" },
-        { to: "/audit", label: "Audit" },
-        { to: "/notifications", label: "Alerts" },
-      ];
-    case "FINANCE_MANAGER":
-      return [
-        { to: "/home", label: "Home" },
-        { to: "/accounts", label: "Accounts" },
-        { to: "/notifications", label: "Alerts" },
-      ];
-    case "WORKER":
-    case "CLIENT_REVIEWER":
-    case "TIMESHEET_APPROVER":
-      return [
-        { to: "/home", label: "Home" },
-        { to: "/timesheets", label: "Timesheets" },
-        { to: "/notifications", label: "Alerts" },
-      ];
-    default:
-      switch (session.persona) {
-        case "employee":
-        case "timesheet_reviewer":
-          return [
-            { to: "/home", label: "Home" },
-            { to: "/timesheets", label: "Timesheets" },
-            { to: "/notifications", label: "Alerts" },
-          ];
-        case "accounts":
-          return [
-            { to: "/home", label: "Home" },
-            { to: "/accounts", label: "Accounts" },
-            { to: "/notifications", label: "Alerts" },
-          ];
-        case "company_admin":
-          return [
-            { to: "/home", label: "Home" },
-            { to: "/notifications", label: "Alerts" },
-          ];
-        default:
-          return [{ to: "/login", label: "Sign in" }];
-      }
+  if (items.length === 1) {
+    switch (session.persona) {
+      case "employee":
+      case "timesheet_reviewer":
+        return [
+          { to: "/home", label: "Home" },
+          { to: "/timesheets", label: "Timesheets" },
+          { to: "/notifications", label: "Alerts" },
+        ];
+      case "accounts":
+        return [
+          { to: "/home", label: "Home" },
+          { to: "/accounts", label: "Accounts" },
+          { to: "/notifications", label: "Alerts" },
+        ];
+      default:
+        return [{ to: "/home", label: "Home" }, { to: "/notifications", label: "Alerts" }];
+    }
   }
+
+  return items;
 }

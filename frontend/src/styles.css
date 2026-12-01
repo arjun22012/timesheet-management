@@ -1851,6 +1851,48 @@ input.field-locked[type="date"] {
 .status-chip.status-declined,
 .status-chip.status-withdrawn { background: var(--danger-soft); color: var(--danger); }
 
+.permission-catalog {
+  display: grid;
+  gap: 1rem;
+}
+.permission-group {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  padding: 0.85rem 1rem;
+}
+.permission-group-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.65rem;
+}
+.permission-grid {
+  display: grid;
+  gap: 0.55rem;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+.permission-option {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+.permission-option input {
+  margin-top: 0.2rem;
+}
+.permission-label {
+  display: block;
+}
+.permission-code {
+  display: block;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  margin-top: 0.15rem;
+}
+
 @media (max-width: 980px) {
   .staff-page-grid,
   .staff-chrome .workspace-grid {

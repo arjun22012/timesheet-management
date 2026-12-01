@@ -94,7 +94,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     invalidateSessionIfUnauthorized(response.status, problem?.detail);
     throw new Error(problemMessage(problem?.detail, response.status));
   }
-  return response.json() as Promise<T>;
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  const text = await response.text();
+  if (!text) {
+    return undefined as T;
+  }
+  return JSON.parse(text) as T;
 }
 
 export type LoginResult = {
@@ -104,7 +111,13 @@ export type LoginResult = {
   is_platform_admin: boolean;
   tenant_slug: string | null;
   membership_role: string | null;
-  memberships: Array<{ tenant_slug: string; tenant_name: string; role: string }>;
+  permissions?: string[];
+  memberships: Array<{
+    tenant_slug: string;
+    tenant_name: string;
+    role: string;
+    permissions?: string[];
+  }>;
   access_token: string;
   token_type: string;
   app_name: string;
@@ -1141,6 +1154,7 @@ export type MembershipTenant = {
   tenant_name: string;
   role: string;
   status: string;
+  permissions?: string[];
 };
 
 export type AgingBucket = {
@@ -1200,12 +1214,26 @@ export type TenantRole = {
   code: string;
   display_name: string;
   description: string | null;
-  base_role: string;
+  permissions: string[];
   is_system: boolean;
+  is_elevated: boolean;
   is_active: boolean;
+  assignment_count: number;
   created_at: string;
   updated_at: string;
 };
+
+export type PermissionCatalogItem = {
+  code: string;
+  category: string;
+  label: string;
+};
+
+export function listPermissionCatalog(email: string): Promise<PermissionCatalogItem[]> {
+  return request(`/t/${activeTenantSlug()}/roles/catalog`, {
+    headers: { "X-User-Email": email },
+  });
+}
 
 export function listTenantRoles(email: string): Promise<TenantRole[]> {
   return request(`/t/${activeTenantSlug()}/roles`, {
@@ -1219,7 +1247,7 @@ export function createTenantRole(
     code: string;
     display_name: string;
     description?: string;
-    base_role: string;
+    permissions: string[];
   },
 ): Promise<TenantRole> {
   return request(`/t/${activeTenantSlug()}/roles`, {
@@ -1235,7 +1263,7 @@ export function updateTenantRole(
   payload: {
     display_name?: string;
     description?: string;
-    base_role?: string;
+    permissions?: string[];
     is_active?: boolean;
   },
 ): Promise<TenantRole> {
@@ -1243,6 +1271,13 @@ export function updateTenantRole(
     method: "PATCH",
     headers: { "X-User-Email": email },
     body: JSON.stringify(payload),
+  });
+}
+
+export function deleteTenantRole(email: string, roleId: string): Promise<void> {
+  return request(`/t/${activeTenantSlug()}/roles/${roleId}`, {
+    method: "DELETE",
+    headers: { "X-User-Email": email },
   });
 }
 

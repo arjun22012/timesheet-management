@@ -14,7 +14,6 @@ import {
   fetchAuthStatus,
   forgotPassword,
   listMemberships,
-  listPlatformTenants,
   login,
   resetPassword,
 } from "./api";
@@ -61,12 +60,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       async loginWithPassword(email, password) {
         const result = await login({ email, password });
+        const permissions = result.permissions ?? [];
         const nextSession: AuthSession = {
           email: result.email,
           displayName: result.display_name,
-          persona: personaFromMembership(result.is_platform_admin, result.membership_role),
+          persona: personaFromMembership(
+            result.is_platform_admin,
+            result.membership_role,
+            permissions,
+          ),
           tenantSlug: result.tenant_slug,
           membershipRole: result.membership_role,
+          permissions,
           isPlatformAdmin: result.is_platform_admin,
           accessToken: result.access_token,
         };
@@ -104,28 +109,28 @@ export function RequireAuth({
     const next = encodeURIComponent(location.pathname + location.search);
     return <Navigate to={`/login?next=${next}`} replace />;
   }
-  // Platform / super admins inherit company-admin access when a tenant is selected.
-  const elevatedAdmin =
-    session.isPlatformAdmin &&
-    Boolean(session.tenantSlug) &&
-    (session.membershipRole ?? "").toUpperCase() === "COMPANY_ADMIN";
   if (personas && !personas.includes(session.persona)) {
-    // Super admin may keep company_admin persona while still opening /platform.
     const platformRoute =
       personas.length === 1 && personas[0] === "platform_admin" && session.isPlatformAdmin;
-    const companyOk = elevatedAdmin && personas.includes("company_admin");
-    if (!platformRoute && !companyOk) {
+    if (!platformRoute) {
       return <Navigate to={PERSONA_HOME[session.persona]} replace />;
     }
   }
   if (roles) {
     const membershipRole = (session.membershipRole ?? "").toUpperCase();
     const allowed = roles.map((role) => role.toUpperCase());
-    if (
-      !allowed.includes(membershipRole) &&
-      !(session.isPlatformAdmin && allowed.includes("COMPANY_ADMIN"))
-    ) {
-      return <Navigate to={PERSONA_HOME[session.persona]} replace />;
+    const elevated = membershipRole === "COMPANY_ADMIN" || membershipRole === "OPERATIONS_MANAGER";
+    // Elevated memberships retain full company route access; custom roles use permissions via nav.
+    if (!allowed.includes(membershipRole) && !(elevated && allowed.includes("COMPANY_ADMIN"))) {
+      // Custom permission roles: allow company_admin persona routes when any listed role maps to
+      // a permission the session holds (coarse gate; API still enforces bits).
+      const customOk =
+        session.persona === "company_admin" &&
+        (session.permissions?.length ?? 0) > 0 &&
+        !allowed.every((role) => role === "WORKER" || role === "CLIENT_REVIEWER" || role === "TIMESHEET_APPROVER");
+      if (!customOk) {
+        return <Navigate to={PERSONA_HOME[session.persona]} replace />;
+      }
     }
   }
   return children;
@@ -312,12 +317,18 @@ export function ResetPasswordPage() {
     setError(null);
     try {
       const result = await resetPassword({ token, password });
+      const permissions = result.permissions ?? [];
       const nextSession: AuthSession = {
         email: result.email,
         displayName: result.display_name,
-        persona: personaFromMembership(result.is_platform_admin, result.membership_role),
+        persona: personaFromMembership(
+          result.is_platform_admin,
+          result.membership_role,
+          permissions,
+        ),
         tenantSlug: result.tenant_slug,
         membershipRole: result.membership_role,
+        permissions,
         isPlatformAdmin: result.is_platform_admin,
         accessToken: result.access_token,
       };
@@ -397,54 +408,17 @@ export function TenantPicker() {
     queryFn: () => listMemberships(session!.email),
     enabled: Boolean(session?.email && !session.isPlatformAdmin),
   });
-  const platformTenants = useQuery({
-    queryKey: ["platform-tenants", session?.email],
-    queryFn: listPlatformTenants,
-    enabled: Boolean(session?.email && session.isPlatformAdmin),
-  });
 
   if (!session) return null;
 
   if (session.isPlatformAdmin) {
-    const rows = (platformTenants.data ?? []).filter((row) => row.status === "ACTIVE");
+    // Super admin stays platform-scoped. Tenant selection for credentials lives on
+    // the Platform control page; no day-to-day company ops switcher here.
     return (
-      <label className="tenant-picker">
-        <span>Company</span>
-        <select
-          aria-label="Active company"
-          value={session.tenantSlug ?? ""}
-          onChange={(event) => {
-            const slug = event.target.value;
-            if (!slug) {
-              setAuthSession({
-                ...session,
-                tenantSlug: null,
-                membershipRole: null,
-                persona: "platform_admin",
-              });
-              window.location.assign("/platform");
-              return;
-            }
-            const next = rows.find((row) => row.slug === slug);
-            if (!next) return;
-            setAuthSession({
-              ...session,
-              tenantSlug: next.slug,
-              // Hierarchy: super admin acts with company-admin authority in the tenant.
-              membershipRole: "COMPANY_ADMIN",
-              persona: "company_admin",
-            });
-            window.location.assign("/timesheets");
-          }}
-        >
-          <option value="">Platform console</option>
-          {rows.map((row) => (
-            <option key={row.id} value={row.slug}>
-              {row.display_name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="tenant-chip" title="Platform console">
+        <span className="tenant-chip-label">Scope</span>
+        <strong>Platform</strong>
+      </div>
     );
   }
 
@@ -467,11 +441,13 @@ export function TenantPicker() {
         onChange={(event) => {
           const next = rows.find((row) => row.tenant_slug === event.target.value);
           if (!next) return;
+          const permissions = next.permissions ?? [];
           setAuthSession({
             ...session,
             tenantSlug: next.tenant_slug,
             membershipRole: next.role,
-            persona: personaFromMembership(session.isPlatformAdmin, next.role),
+            permissions,
+            persona: personaFromMembership(session.isPlatformAdmin, next.role, permissions),
           });
           window.location.assign("/home");
         }}

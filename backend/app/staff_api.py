@@ -25,14 +25,15 @@ from app.models import (
     User,
 )
 from app.passwords import hash_password
+from app.permissions import (
+    effective_membership_role,
+    require_any_permission,
+    require_permission,
+)
 from app.roles import ensure_system_roles, resolve_tenant_role
 from app.security import Actor, get_actor, resolve_tenant
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}/staff", tags=["staff credentials"])
-
-STAFF_MANAGER_ROLES = {"COMPANY_ADMIN"}
-# Operations managers need a read-only directory to pick timesheet reviewers.
-STAFF_DIRECTORY_ROLES = {"COMPANY_ADMIN", "OPERATIONS_MANAGER"}
 
 
 class StaffInviteRequest(BaseModel):
@@ -113,22 +114,6 @@ class StaffUpdateRequest(BaseModel):
         return status_value
 
 
-def _require_staff_manager(role: str) -> None:
-    if role not in STAFF_MANAGER_ROLES:
-        raise HTTPException(
-            status_code=403,
-            detail="User management requires a company administrator role",
-        )
-
-
-def _require_staff_directory(role: str) -> None:
-    if role not in STAFF_DIRECTORY_ROLES:
-        raise HTTPException(
-            status_code=403,
-            detail="Staff directory access requires a company administrator or operations manager role",
-        )
-
-
 def _role_labels(db: Session, tenant_id: uuid.UUID) -> dict[uuid.UUID, TenantRole]:
     ensure_system_roles(db, tenant_id)
     return {
@@ -172,7 +157,12 @@ def list_staff(
     db: Session = Depends(get_db),
 ) -> list[StaffMemberRead]:
     context = resolve_tenant(tenant_slug, actor, db)
-    _require_staff_directory(context.membership.role)
+    require_any_permission(
+        db,
+        context.membership,
+        ("users.manage", "workforce.manage", "timesheets.manage"),
+        detail="Staff directory access required",
+    )
     set_tenant_context(db, str(context.tenant.id))
     roles = _role_labels(db, context.tenant.id)
     db.commit()
@@ -194,9 +184,15 @@ def invite_staff(
     settings: Settings = Depends(get_settings),
 ) -> StaffInviteResult:
     context = resolve_tenant(tenant_slug, actor, db)
-    _require_staff_manager(context.membership.role)
+    require_permission(
+        db,
+        context.membership,
+        "users.manage",
+        detail="User management requires users.manage permission",
+    )
     set_tenant_context(db, str(context.tenant.id))
     tenant_role = _assign_role(db, context.tenant.id, payload.role)
+    membership_role = effective_membership_role(tenant_role)
 
     if payload.email == actor.user.email.lower():
         raise HTTPException(
@@ -227,7 +223,7 @@ def invite_staff(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This email already has an active membership in the company",
             )
-        if membership.role != tenant_role.base_role or membership.custom_role_id != tenant_role.id:
+        if membership.role != membership_role or membership.custom_role_id != tenant_role.id:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Pending invite already exists with role {membership.role}",
@@ -236,7 +232,7 @@ def invite_staff(
         membership = Membership(
             tenant_id=context.tenant.id,
             user_id=user.id,
-            role=tenant_role.base_role,
+            role=membership_role,
             custom_role_id=tenant_role.id,
             status=MembershipStatus.INVITED,
         )
@@ -323,7 +319,12 @@ def update_staff_member(
     db: Session = Depends(get_db),
 ) -> StaffMemberRead:
     context = resolve_tenant(tenant_slug, actor, db)
-    _require_staff_manager(context.membership.role)
+    require_permission(
+        db,
+        context.membership,
+        "users.manage",
+        detail="User management requires users.manage permission",
+    )
     set_tenant_context(db, str(context.tenant.id))
 
     membership = db.scalar(
@@ -342,7 +343,7 @@ def update_staff_member(
         user.display_name = payload.display_name
     if payload.role is not None:
         tenant_role = _assign_role(db, context.tenant.id, payload.role)
-        membership.role = tenant_role.base_role
+        membership.role = effective_membership_role(tenant_role)
         membership.custom_role_id = tenant_role.id
     if payload.status is not None:
         membership.status = MembershipStatus(payload.status)
@@ -381,7 +382,12 @@ def resend_staff_invite(
     settings: Settings = Depends(get_settings),
 ) -> StaffInviteResult:
     context = resolve_tenant(tenant_slug, actor, db)
-    _require_staff_manager(context.membership.role)
+    require_permission(
+        db,
+        context.membership,
+        "users.manage",
+        detail="User management requires users.manage permission",
+    )
     set_tenant_context(db, str(context.tenant.id))
 
     membership = db.scalar(

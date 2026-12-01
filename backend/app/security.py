@@ -79,34 +79,28 @@ def resolve_tenant(
         set_tenant_context(db, str(tenant.id))
         return ResolvedTenant(tenant=tenant, membership=membership)
 
-    # Hierarchy: platform / super admins may enter any active tenant with
-    # company-admin authority even without a stored membership row.
-    if actor.is_platform_admin:
-        tenant = db.scalar(
-            select(Tenant).where(
-                Tenant.slug == tenant_slug,
-                Tenant.status == TenantStatus.ACTIVE,
-            )
-        )
-        if tenant is not None:
-            set_tenant_context(db, str(tenant.id))
-            membership = Membership(
-                id=uuid.uuid4(),
-                tenant_id=tenant.id,
-                user_id=actor.user.id,
-                role="COMPANY_ADMIN",
-                status=MembershipStatus.ACTIVE,
-            )
-            return ResolvedTenant(tenant=tenant, membership=membership)
-
+    # Platform / super admins stay platform-scoped. Tenant day-to-day operations
+    # require a real company membership; credential management uses platform APIs.
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND, detail="Tenant context not found"
     )
 
 
-def is_setup_admin(actor: Actor, membership_role: str) -> bool:
-    """Company admins, ops managers, and platform super admins."""
-    return actor.is_platform_admin or membership_role in {"COMPANY_ADMIN", "OPERATIONS_MANAGER"}
+def is_setup_admin(
+    actor: Actor,
+    membership_role: str,
+    db=None,
+    membership=None,
+) -> bool:
+    """Elevated memberships or custom roles with timesheets.manage."""
+    del actor  # Platform admins no longer inherit tenant ops via this helper.
+    if membership_role in {"COMPANY_ADMIN", "OPERATIONS_MANAGER"}:
+        return True
+    if db is not None and membership is not None:
+        from app.permissions import has_permission
+
+        return has_permission(db, membership, "timesheets.manage")
+    return False
 
 
 def parse_uuid(value: str) -> uuid.UUID:
@@ -120,11 +114,17 @@ def persona_from_actor(actor: Actor, membership_role: str | None) -> str:
     if actor.is_platform_admin and membership_role is None:
         return "platform_admin"
     role = (membership_role or "").upper()
+    if role in {"COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"}:
+        return "company_admin"
     mapping = {
-        "COMPANY_ADMIN": "company_admin",
         "WORKER": "employee",
         "CLIENT_REVIEWER": "timesheet_reviewer",
         "TIMESHEET_APPROVER": "timesheet_reviewer",
         "FINANCE_MANAGER": "accounts",
     }
-    return mapping.get(role, "company_admin" if membership_role else "platform_admin")
+    if role in mapping:
+        return mapping[role]
+    # Custom permission roles default to company staff chrome; UI gates by permissions.
+    if membership_role:
+        return "company_admin"
+    return "platform_admin" if actor.is_platform_admin else "company_admin"

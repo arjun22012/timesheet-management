@@ -19,12 +19,16 @@ from app.security import Actor, get_actor, resolve_tenant
 from app.services import claim_idempotency_key
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["operational onboarding"])
-MANAGER_ROLES = {"COMPANY_ADMIN", "OPERATIONS_MANAGER"}
+from app.permissions import require_permission
 
 
-def require_manager(role: str) -> None:
-    if role not in MANAGER_ROLES:
-        raise HTTPException(status_code=403, detail="Operational onboarding permission required")
+def require_manager(db, membership, permission: str = "operations.clients") -> None:
+    require_permission(
+        db,
+        membership,
+        permission,
+        detail="Operational onboarding permission required",
+    )
 
 
 def commit_created(db: Session, resource: Client | Implementation | Vendor) -> None:
@@ -46,7 +50,7 @@ def list_clients(
     db: Session = Depends(get_db),
 ) -> list[Client]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_manager(context.membership.role)
+    require_manager(db, context.membership, "operations.clients")
     return list(
         db.scalars(
             select(Client)
@@ -65,7 +69,7 @@ def create_client(
     db: Session = Depends(get_db),
 ) -> Client:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_manager(context.membership.role)
+    require_manager(db, context.membership, "operations.clients")
     replay = claim_idempotency_key(
         db,
         actor=actor.user,
@@ -111,7 +115,7 @@ def list_implementations(
     db: Session = Depends(get_db),
 ) -> list[Implementation]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_manager(context.membership.role)
+    require_manager(db, context.membership, "operations.implementations")
     query = select(Implementation).where(Implementation.tenant_id == context.tenant.id)
     if client_id:
         query = query.where(Implementation.client_id == client_id)
@@ -131,7 +135,7 @@ def create_implementation(
     db: Session = Depends(get_db),
 ) -> Implementation:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_manager(context.membership.role)
+    require_manager(db, context.membership, "operations.implementations")
     client = db.scalar(
         select(Client).where(
             Client.id == payload.client_id,
@@ -186,7 +190,7 @@ def list_vendors(
     db: Session = Depends(get_db),
 ) -> list[Vendor]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_manager(context.membership.role)
+    require_manager(db, context.membership, "operations.vendors")
     query = select(Vendor).where(Vendor.tenant_id == context.tenant.id)
     if implementation_id:
         query = query.where(Vendor.implementation_id == implementation_id)
@@ -202,7 +206,7 @@ def create_vendor(
     db: Session = Depends(get_db),
 ) -> Vendor:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_manager(context.membership.role)
+    require_manager(db, context.membership, "operations.vendors")
     implementation = db.scalar(
         select(Implementation).where(
             Implementation.id == payload.implementation_id,

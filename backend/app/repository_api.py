@@ -52,13 +52,11 @@ from app.workforce_models import (
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["document repository"])
 internal_router = APIRouter(prefix="/internal/v1", tags=["internal extraction"])
-REPOSITORY_ROLES = {"COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"}
-GOVERNANCE_ROLES = {"COMPANY_ADMIN", "COMPLIANCE_MANAGER"}
+from app.permissions import require_permission
 
 
-def require_role(role: str, allowed: set[str], detail: str) -> None:
-    if role not in allowed:
-        raise HTTPException(status_code=403, detail=detail)
+def require_role(db, membership, permission: str, detail: str) -> None:
+    require_permission(db, membership, permission, detail=detail)
 
 
 def audit(
@@ -123,7 +121,7 @@ def list_categories(
     db: Session = Depends(get_db),
 ) -> list[DocumentCategory]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, REPOSITORY_ROLES, "Document repository read required")
+    require_role(db, context.membership, "documents.read", "Document repository read required")
     ensure_default_document_categories(
         db, tenant_id=context.tenant.id, actor_id=actor.user.id
     )
@@ -148,7 +146,7 @@ def create_category(
     db: Session = Depends(get_db),
 ) -> DocumentCategory:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, GOVERNANCE_ROLES, "Category management required")
+    require_role(db, context.membership, "documents.governance", "Category management required")
     category = DocumentCategory(
         tenant_id=context.tenant.id,
         created_by=actor.user.id,
@@ -180,7 +178,7 @@ def list_retention_policies(
     db: Session = Depends(get_db),
 ) -> list[RetentionPolicy]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, GOVERNANCE_ROLES, "Retention policy read required")
+    require_role(db, context.membership, "documents.governance", "Retention policy read required")
     return list(
         db.scalars(
             select(RetentionPolicy)
@@ -202,7 +200,7 @@ def create_retention_policy(
     db: Session = Depends(get_db),
 ) -> RetentionPolicy:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, GOVERNANCE_ROLES, "Retention policy management required")
+    require_role(db, context.membership, "documents.governance", "Retention policy management required")
     if payload.category_id and not db.scalar(
         select(DocumentCategory.id).where(
             DocumentCategory.id == payload.category_id,
@@ -303,7 +301,7 @@ def upload_repository_document(
     settings: Settings = Depends(get_settings),
 ) -> Document:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, REPOSITORY_ROLES, "Document upload required")
+    require_role(db, context.membership, "documents.upload", "Document upload required")
     category = db.scalar(
         select(DocumentCategory).where(
             DocumentCategory.id == category_id,
@@ -423,7 +421,7 @@ def search_documents(
     db: Session = Depends(get_db),
 ) -> list[Document]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, REPOSITORY_ROLES, "Document repository read required")
+    require_role(db, context.membership, "documents.read", "Document repository read required")
     statement = select(Document).where(Document.tenant_id == context.tenant.id)
     if query:
         pattern = f"%{query[:100]}%"
@@ -449,7 +447,7 @@ def list_versions(
     db: Session = Depends(get_db),
 ) -> list[DocumentVersion]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, REPOSITORY_ROLES, "Document repository read required")
+    require_role(db, context.membership, "documents.read", "Document repository read required")
     return list(
         db.scalars(
             select(DocumentVersion)
@@ -472,7 +470,7 @@ def replace_document(
     settings: Settings = Depends(get_settings),
 ) -> DocumentVersion:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, REPOSITORY_ROLES, "Document replacement required")
+    require_role(db, context.membership, "documents.upload", "Document replacement required")
     document = db.scalar(
         select(Document).where(
             Document.id == document_id,
@@ -550,7 +548,7 @@ def create_legal_hold(
     db: Session = Depends(get_db),
 ) -> LegalHold:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, GOVERNANCE_ROLES, "Legal hold management required")
+    require_role(db, context.membership, "documents.governance", "Legal hold management required")
     if not db.scalar(
         select(Document.id).where(
             Document.id == payload.document_id,
@@ -588,7 +586,7 @@ def release_legal_hold(
     db: Session = Depends(get_db),
 ) -> LegalHold:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, GOVERNANCE_ROLES, "Legal hold management required")
+    require_role(db, context.membership, "documents.governance", "Legal hold management required")
     hold = db.scalar(
         select(LegalHold).where(
             LegalHold.id == hold_id,
@@ -623,7 +621,7 @@ def list_disposal_jobs(
     db: Session = Depends(get_db),
 ) -> list[DisposalJob]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, GOVERNANCE_ROLES, "Disposal workflow read required")
+    require_role(db, context.membership, "documents.governance", "Disposal workflow read required")
     return list(
         db.scalars(
             select(DisposalJob)
@@ -641,7 +639,7 @@ def request_disposal(
     db: Session = Depends(get_db),
 ) -> DisposalJob:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, GOVERNANCE_ROLES, "Disposal workflow required")
+    require_role(db, context.membership, "documents.governance", "Disposal workflow required")
     document = db.scalar(
         select(Document).where(
             Document.id == payload.document_id,
@@ -696,7 +694,7 @@ def complete_disposal(
     settings: Settings = Depends(get_settings),
 ) -> DisposalJob:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, GOVERNANCE_ROLES, "Disposal approval required")
+    require_role(db, context.membership, "documents.governance", "Disposal approval required")
     job = db.scalar(
         select(DisposalJob).where(
             DisposalJob.id == job_id,
@@ -752,7 +750,7 @@ def list_extraction_jobs(
     db: Session = Depends(get_db),
 ) -> list[ExtractionJob]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, REPOSITORY_ROLES, "Extraction status read required")
+    require_role(db, context.membership, "documents.read", "Extraction status read required")
     return list(
         db.scalars(
             select(ExtractionJob)
@@ -773,7 +771,7 @@ def retry_extraction(
     db: Session = Depends(get_db),
 ) -> ExtractionJob:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, REPOSITORY_ROLES, "Extraction retry required")
+    require_role(db, context.membership, "documents.upload", "Extraction retry required")
     if not db.scalar(
         select(Document.id).where(
             Document.id == document_id,
@@ -820,7 +818,7 @@ def document_audit_events(
     db: Session = Depends(get_db),
 ) -> list[dict[str, object]]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_role(context.membership.role, GOVERNANCE_ROLES, "Audit read required")
+    require_role(db, context.membership, "audit.read", "Audit read required")
     events = db.scalars(
         select(AuditEvent)
         .where(

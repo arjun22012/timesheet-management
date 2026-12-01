@@ -132,6 +132,7 @@ describe("platform activate refresh", () => {
       persona: "platform_admin",
       tenantSlug: null,
       membershipRole: null,
+      permissions: [],
       isPlatformAdmin: true,
       accessToken: "test-token",
     });

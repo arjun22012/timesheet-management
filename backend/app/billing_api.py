@@ -65,12 +65,22 @@ from app.timesheet_models import (
 from app.workforce_models import Document, DocumentVersion, Project, WorkerProjectAssignment
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["accounts"])
+from app.permissions import has_any_permission, require_any_permission
+
 FINANCE_ROLES = {"COMPANY_ADMIN", "FINANCE_MANAGER"}
 
 
-def require_finance(role: str) -> None:
-    if role not in FINANCE_ROLES:
-        raise HTTPException(status_code=403, detail="Accounts permission required")
+def require_finance(db, membership) -> None:
+    require_any_permission(
+        db,
+        membership,
+        ("accounts.read", "accounts.manage"),
+        detail="Accounts permission required",
+    )
+
+
+def membership_is_finance(db, membership) -> bool:
+    return has_any_permission(db, membership, ("accounts.read", "accounts.manage"))
 
 
 def audit(
@@ -224,6 +234,9 @@ def scoped_invoice_query(
     tenant_id: uuid.UUID,
     actor: Actor,
     role: str,
+    *,
+    db: Session | None = None,
+    membership=None,
 ) -> Select[Invoice]:
     statement = select(Invoice).where(Invoice.tenant_id == tenant_id)
     if role == "CLIENT_REVIEWER":
@@ -239,7 +252,11 @@ def scoped_invoice_query(
             Invoice.client_id.in_(client_ids),
             Invoice.status.in_({"ISSUED", "PARTIALLY_PAID", "PAID", "CREDITED", "VOIDED"}),
         )
-    elif role not in FINANCE_ROLES:
+    elif role in FINANCE_ROLES:
+        pass
+    elif db is not None and membership is not None and membership_is_finance(db, membership):
+        pass
+    else:
         raise HTTPException(status_code=403, detail="Invoice access required")
     return statement
 
@@ -251,7 +268,7 @@ def list_legal_entities(
     db: Session = Depends(get_db),
 ) -> list[LegalEntity]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     return list(
         db.scalars(
             select(LegalEntity)
@@ -269,7 +286,7 @@ def create_legal_entity(
     db: Session = Depends(get_db),
 ) -> LegalEntity:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     entity = LegalEntity(
         tenant_id=context.tenant.id,
         created_by=actor.user.id,
@@ -299,7 +316,7 @@ def list_billing_terms(
     db: Session = Depends(get_db),
 ) -> list[ProjectBillingTerms]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     return list(
         db.scalars(
             select(ProjectBillingTerms).where(ProjectBillingTerms.tenant_id == context.tenant.id)
@@ -315,7 +332,7 @@ def create_billing_terms(
     db: Session = Depends(get_db),
 ) -> ProjectBillingTerms:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     project = db.scalar(
         select(Project).where(
             Project.id == payload.project_id,
@@ -360,7 +377,7 @@ def list_billing_rates(
     db: Session = Depends(get_db),
 ) -> list[AssignmentBillingRate]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     return list(
         db.scalars(
             select(AssignmentBillingRate).where(
@@ -378,7 +395,7 @@ def create_billing_rate(
     db: Session = Depends(get_db),
 ) -> AssignmentBillingRate:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     assignment = db.scalar(
         select(WorkerProjectAssignment).where(
             WorkerProjectAssignment.id == payload.worker_project_assignment_id,
@@ -421,7 +438,7 @@ def list_invoice_settings(
     db: Session = Depends(get_db),
 ) -> list[InvoiceSettings]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     return list(
         db.scalars(
             select(InvoiceSettings).where(InvoiceSettings.tenant_id == context.tenant.id)
@@ -441,7 +458,7 @@ def create_invoice_settings(
     db: Session = Depends(get_db),
 ) -> InvoiceSettings:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     entity = db.scalar(
         select(LegalEntity.id).where(
             LegalEntity.id == payload.legal_entity_id,
@@ -483,7 +500,7 @@ def eligible_invoice_sources(
     db: Session = Depends(get_db),
 ) -> list[dict[str, object]]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     used_versions = select(InvoiceSource.timesheet_version_id).where(
         InvoiceSource.tenant_id == context.tenant.id
     )
@@ -552,7 +569,7 @@ def create_invoice_draft(
     db: Session = Depends(get_db),
 ) -> InvoiceDetail:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     terms = db.scalar(
         select(ProjectBillingTerms).where(
             ProjectBillingTerms.tenant_id == context.tenant.id,
@@ -693,7 +710,13 @@ def list_invoices(
     context = resolve_tenant(tenant_slug, actor, db)
     return list(
         db.scalars(
-            scoped_invoice_query(context.tenant.id, actor, context.membership.role).order_by(
+            scoped_invoice_query(
+                context.tenant.id,
+                actor,
+                context.membership.role,
+                db=db,
+                membership=context.membership,
+            ).order_by(
                 Invoice.created_at.desc()
             )
         ).all()
@@ -709,7 +732,7 @@ def read_invoice(
 ) -> InvoiceDetail:
     context = resolve_tenant(tenant_slug, actor, db)
     invoice = db.scalar(
-        scoped_invoice_query(context.tenant.id, actor, context.membership.role).where(
+        scoped_invoice_query(context.tenant.id, actor, context.membership.role, db=db, membership=context.membership).where(
             Invoice.id == invoice_id
         )
     )
@@ -727,7 +750,7 @@ def submit_invoice_review(
     db: Session = Depends(get_db),
 ) -> InvoiceDetail:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     invoice = db.scalar(
         select(Invoice).where(
             Invoice.id == invoice_id,
@@ -755,7 +778,7 @@ def review_invoice(
     db: Session = Depends(get_db),
 ) -> InvoiceDetail:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     invoice = db.scalar(
         select(Invoice).where(
             Invoice.id == invoice_id,
@@ -832,7 +855,7 @@ def issue_invoice(
     settings: Settings = Depends(get_settings),
 ) -> InvoiceDetail:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     invoice = db.scalar(
         select(Invoice)
         .where(
@@ -991,7 +1014,7 @@ def send_invoice(
     settings: Settings = Depends(get_settings),
 ) -> InvoiceDetail:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     invoice = db.scalar(
         select(Invoice).where(
             Invoice.id == invoice_id,
@@ -1045,7 +1068,7 @@ def download_invoice_artifact(
 ) -> FileResponse:
     context = resolve_tenant(tenant_slug, actor, db)
     invoice = db.scalar(
-        scoped_invoice_query(context.tenant.id, actor, context.membership.role).where(
+        scoped_invoice_query(context.tenant.id, actor, context.membership.role, db=db, membership=context.membership).where(
             Invoice.id == invoice_id
         )
     )
@@ -1083,7 +1106,7 @@ def invoice_history(
 ) -> list[dict[str, object]]:
     context = resolve_tenant(tenant_slug, actor, db)
     invoice = db.scalar(
-        scoped_invoice_query(context.tenant.id, actor, context.membership.role).where(
+        scoped_invoice_query(context.tenant.id, actor, context.membership.role, db=db, membership=context.membership).where(
             Invoice.id == invoice_id
         )
     )
@@ -1122,7 +1145,7 @@ def create_credit_note(
     db: Session = Depends(get_db),
 ) -> CreditNote:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     invoice = db.scalar(
         select(Invoice)
         .where(
@@ -1209,7 +1232,7 @@ def list_credit_notes(
     db: Session = Depends(get_db),
 ) -> list[CreditNote]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     return list(
         db.scalars(
             select(CreditNote).where(
@@ -1228,7 +1251,7 @@ def create_payment(
     db: Session = Depends(get_db),
 ) -> Payment:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     if not db.scalar(
         select(Client.id).where(
             Client.id == payload.client_id,
@@ -1258,7 +1281,7 @@ def list_payments(
     db: Session = Depends(get_db),
 ) -> list[Payment]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     return list(
         db.scalars(
             select(Payment)
@@ -1277,7 +1300,7 @@ def allocate_payment(
     db: Session = Depends(get_db),
 ) -> PaymentHistoryItem:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     payment = db.scalar(
         select(Payment)
         .where(
@@ -1399,7 +1422,7 @@ def payment_history(
     db: Session = Depends(get_db),
 ) -> list[PaymentHistoryItem]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     payments = db.scalars(
         select(Payment)
         .where(Payment.tenant_id == context.tenant.id)
@@ -1417,7 +1440,7 @@ def reverse_payment(
     db: Session = Depends(get_db),
 ) -> PaymentHistoryItem:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     payment = db.scalar(
         select(Payment)
         .where(
@@ -1480,7 +1503,7 @@ def outstanding_balances(
     db: Session = Depends(get_db),
 ) -> list[dict[str, object]]:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_finance(context.membership.role)
+    require_finance(db, context.membership)
     invoices = db.scalars(
         select(Invoice).where(
             Invoice.tenant_id == context.tenant.id,

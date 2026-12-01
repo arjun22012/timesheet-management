@@ -12,11 +12,6 @@ import {
 const ROLE_OPTIONS = [
   { value: "COMPANY_ADMIN", label: "Company Administrator" },
   { value: "OPERATIONS_MANAGER", label: "Operations Manager" },
-  { value: "FINANCE_MANAGER", label: "Finance Manager" },
-  { value: "TIMESHEET_APPROVER", label: "Timesheet Approver" },
-  { value: "CLIENT_REVIEWER", label: "Client Reviewer" },
-  { value: "COMPLIANCE_MANAGER", label: "Compliance Manager" },
-  { value: "WORKER", label: "Worker" },
 ] as const;
 
 function formatRole(role: string): string {

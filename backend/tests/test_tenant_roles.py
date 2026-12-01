@@ -1,4 +1,4 @@
-"""Configurable tenant roles + US EIN validation."""
+"""Permission-bit tenant roles + US EIN validation."""
 
 from pathlib import Path
 
@@ -85,6 +85,15 @@ def test_company_admin_creates_and_assigns_custom_role(client: TestClient) -> No
     codes = {row["code"] for row in listed.json()}
     assert "COMPANY_ADMIN" in codes
     assert "OPERATIONS_MANAGER" in codes
+    # Deprecated templates are not seeded / offered.
+    assert "FINANCE_MANAGER" not in codes
+    assert "COMPLIANCE_MANAGER" not in codes
+
+    catalog = client.get(f"/api/v1/t/{slug}/roles/catalog", headers=headers)
+    assert catalog.status_code == 200
+    permission_codes = {row["code"] for row in catalog.json()}
+    assert "workforce.manage" in permission_codes
+    assert "documents.read" in permission_codes
 
     created = client.post(
         f"/api/v1/t/{slug}/roles",
@@ -93,12 +102,33 @@ def test_company_admin_creates_and_assigns_custom_role(client: TestClient) -> No
             "code": "SITE_LEAD",
             "display_name": "Site Lead",
             "description": "Coordinates a site",
-            "base_role": "OPERATIONS_MANAGER",
+            "permissions": [
+                "workforce.read",
+                "workforce.manage",
+                "timesheets.read",
+                "timesheets.approve",
+                "notifications.read",
+            ],
         },
     )
     assert created.status_code == 201
-    assert created.json()["code"] == "SITE_LEAD"
-    assert created.json()["base_role"] == "OPERATIONS_MANAGER"
+    body = created.json()
+    assert body["code"] == "SITE_LEAD"
+    assert body["is_elevated"] is False
+    assert "workforce.manage" in body["permissions"]
+    assert "base_role" not in body
+
+    # Creating with a reserved elevated code as template is rejected.
+    rejected = client.post(
+        f"/api/v1/t/{slug}/roles",
+        headers=headers,
+        json={
+            "code": "COMPANY_ADMIN",
+            "display_name": "Clone Admin",
+            "permissions": ["workforce.read"],
+        },
+    )
+    assert rejected.status_code == 422
 
     invited = client.post(
         f"/api/v1/t/{slug}/staff/invitations",
@@ -110,7 +140,19 @@ def test_company_admin_creates_and_assigns_custom_role(client: TestClient) -> No
         },
     )
     assert invited.status_code == 201
-    body = invited.json()
-    assert body["role"] == "OPERATIONS_MANAGER"
-    assert body["role_code"] == "SITE_LEAD"
-    assert body["role_label"] == "Site Lead"
+    invite_body = invited.json()
+    assert invite_body["role"] == "SITE_LEAD"
+    assert invite_body["role_code"] == "SITE_LEAD"
+    assert invite_body["role_label"] == "Site Lead"
+
+    updated = client.patch(
+        f"/api/v1/t/{slug}/roles/{body['id']}",
+        headers=headers,
+        json={"permissions": ["workforce.read", "notifications.read"]},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["permissions"] == ["notifications.read", "workforce.read"]
+
+    # Cannot delete while assigned.
+    blocked = client.delete(f"/api/v1/t/{slug}/roles/{body['id']}", headers=headers)
+    assert blocked.status_code == 409

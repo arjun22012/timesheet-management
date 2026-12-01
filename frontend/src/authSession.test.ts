@@ -18,6 +18,7 @@ function sessionWithExp(exp: number): AuthSession {
     persona: "company_admin",
     tenantSlug: "gft-2",
     membershipRole: "COMPANY_ADMIN",
+    permissions: [],
     isPlatformAdmin: false,
     accessToken: `${body}.fakesig`,
   };
