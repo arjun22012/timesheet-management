@@ -37,7 +37,7 @@ import {
   US_STATE_OPTIONS,
 } from "./localeOptions";
 import { Operations } from "./Operations";
-import { Documents } from "./Documents";
+import { DocumentRepository, DocumentSettings, DocumentUpload } from "./Documents";
 import { Accounts } from "./Accounts";
 import { Workforce } from "./Workforce";
 import { Staff } from "./Staff";
@@ -577,13 +577,35 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/documents/upload"
+        element={
+          <RequireAuth
+            personas={["company_admin"]}
+            roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"]}
+          >
+            <DocumentUpload />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/documents/settings"
+        element={
+          <RequireAuth
+            personas={["company_admin"]}
+            roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"]}
+          >
+            <DocumentSettings />
+          </RequireAuth>
+        }
+      />
+      <Route
         path="/documents"
         element={
           <RequireAuth
             personas={["company_admin"]}
             roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"]}
           >
-            <Documents />
+            <DocumentRepository />
           </RequireAuth>
         }
       />

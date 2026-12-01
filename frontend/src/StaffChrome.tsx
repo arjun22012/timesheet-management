@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 
@@ -6,17 +6,60 @@ import { getUnreadNotificationCount } from "./api";
 import { TenantPicker, useAuth } from "./auth";
 import { navItemsForSession } from "./authSession";
 
-const RAIL_ICONS: Record<string, { label: string; tone: string; path: string }> = {
-  "/home": { label: "Home", tone: "rail-home", path: "M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1v-10.5z" },
+const SIDEBAR_KEY = "gft-staff-sidebar-expanded";
+
+const NAV_ICONS: Record<string, { tone: string; path: string }> = {
+  "/platform": {
+    tone: "rail-platform",
+    path: "M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5z",
+  },
+  "/home": {
+    tone: "rail-home",
+    path: "M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1v-10.5z",
+  },
+  "/staff": {
+    tone: "rail-users",
+    path: "M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1m13.5-9a3 3 0 1 0-6 0 3 3 0 0 0 6 0zm5.5 9v-1a3.5 3.5 0 0 0-2.6-3.4M16.5 7.2a2.5 2.5 0 0 1 0 4.6",
+  },
+  "/operations": {
+    tone: "rail-ops",
+    path: "M12 3v3m0 12v3M3 12h3m12 0h3M6.2 6.2l2.1 2.1m7.4 7.4 2.1 2.1m0-11.6-2.1 2.1M8.3 15.7l-2.1 2.1M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8z",
+  },
+  "/workforce": {
+    tone: "rail-workforce",
+    path: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7-1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM4 19v-1a4 4 0 0 1 4-4h2a4 4 0 0 1 4 4v1m3-5h1.5A3.5 3.5 0 0 1 22 18.5V19",
+  },
+  "/documents": {
+    tone: "rail-docs",
+    path: "M4 5a2 2 0 0 1 2-2h7l5 5v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5zm9-1v5h5",
+  },
+  "/documents/upload": {
+    tone: "rail-upload",
+    path: "M12 16V7m0 0 4 4m-4-4-4 4M5 19h14",
+  },
+  "/documents/settings": {
+    tone: "rail-settings",
+    path: "M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1.1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
+  },
   "/timesheets": {
-    label: "Timesheets",
     tone: "rail-calendar",
     path: "M7 3v2M17 3v2M4 8h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2 7h2v2H8v-2zm5 0h2v2h-2v-2zm-5 4h2v2H8v-2zm5 0h2v2h-2v-2z",
   },
-  "/documents": {
-    label: "Documents",
-    tone: "rail-docs",
-    path: "M4 5a2 2 0 0 1 2-2h7l5 5v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5zm9-1v5h5",
+  "/accounts": {
+    tone: "rail-accounts",
+    path: "M4 7h16v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7zm0 0V5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v2M8 13h4m-4 3h8",
+  },
+  "/notifications": {
+    tone: "rail-alerts",
+    path: "M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2c0 .5-.2 1-.6 1.4L4 17h5m6 0v1a3 3 0 1 1-6 0v-1",
+  },
+  "/audit": {
+    tone: "rail-audit",
+    path: "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2m-6 9 2 2 4-4",
+  },
+  "/": {
+    tone: "rail-apply",
+    path: "M12 5v14m0-14 5 5m-5-5-5 5",
   },
 };
 
@@ -37,13 +80,31 @@ function initials(name: string): string {
     .join("");
 }
 
+function iconFor(path: string) {
+  if (NAV_ICONS[path]) return NAV_ICONS[path];
+  const match = Object.keys(NAV_ICONS)
+    .filter((key) => key !== "/" && path.startsWith(`${key}/`))
+    .sort((a, b) => b.length - a.length)[0];
+  return NAV_ICONS[match] ?? NAV_ICONS["/home"];
+}
+
+function readExpandedPreference(): boolean {
+  try {
+    const saved = window.localStorage.getItem(SIDEBAR_KEY);
+    if (saved === null) return true;
+    return saved === "1";
+  } catch {
+    return true;
+  }
+}
+
 export function StaffChrome({ children }: { children: React.ReactNode }) {
   const { session, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const navItems = navItemsForSession(session);
   const email = session?.email ?? "";
-  const moreRef = useRef<HTMLDetailsElement>(null);
+  const [expanded, setExpanded] = useState(readExpandedPreference);
 
   const unread = useQuery({
     queryKey: ["unread-count", email, session?.tenantSlug],
@@ -53,17 +114,12 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
   });
 
   useEffect(() => {
-    moreRef.current?.removeAttribute("open");
-  }, [location.pathname, location.hash]);
-
-  const railKeys = ["/home", "/timesheets", "/documents"] as const;
-  const canDocuments = navItems.some((item) => item.to.startsWith("/documents"));
-  const canTimesheets = navItems.some((item) => item.to.startsWith("/timesheets"));
-  const moreItems = navItems.filter(
-    (item) =>
-      !["/home", "/timesheets", "/documents", "/notifications"].includes(item.to) &&
-      !item.to.startsWith("/documents"),
-  );
+    try {
+      window.localStorage.setItem(SIDEBAR_KEY, expanded ? "1" : "0");
+    } catch {
+      /* ignore quota / private mode */
+    }
+  }, [expanded]);
 
   const tenantLabel = session?.tenantSlug?.toUpperCase() || "PLATFORM";
   const homeTarget =
@@ -74,8 +130,15 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
     navigate("/login", { replace: true });
   };
 
+  const resolvedActive = (to: string) => {
+    if (to === "/home") return location.pathname === "/home";
+    if (to === "/documents") return location.pathname === "/documents";
+    if (to === "/documents/upload" || to === "/documents/settings") return location.pathname === to;
+    return location.pathname === to || location.pathname.startsWith(`${to}/`);
+  };
+
   return (
-    <div className="staff-chrome">
+    <div className={`staff-chrome ${expanded ? "sidebar-expanded" : "sidebar-collapsed"}`}>
       <header className="staff-topbar">
         <div className="staff-topbar-left">
           <Link to={homeTarget} className="staff-brand">
@@ -127,42 +190,41 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
       </header>
 
       <div className="staff-body">
-        <nav className="icon-rail" aria-label="Quick navigation">
-          {railKeys.map((key) => {
-            if (key === "/documents" && !canDocuments) return null;
-            if (key === "/timesheets" && !canTimesheets) return null;
-            const meta = RAIL_ICONS[key];
-            const to = key === "/home" ? homeTarget : key;
-            const active =
-              key === "/home"
-                ? location.pathname === "/home"
-                : location.pathname === key || location.pathname.startsWith(`${key}/`);
-            return (
-              <NavLink
-                key={key}
-                to={to}
-                className={`rail-item ${meta.tone}${active ? " active" : ""}`}
-                title={meta.label}
-                aria-label={meta.label}
-              >
-                <Icon d={meta.path} />
-              </NavLink>
-            );
-          })}
-          {moreItems.length > 0 && (
-            <details ref={moreRef} className="rail-more">
-              <summary className="rail-item rail-more-trigger" title="More">
-                <Icon d="M12 6.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm0 7a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm0 7a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z" />
-              </summary>
-              <div className="rail-more-menu">
-                {moreItems.map((item) => (
-                  <NavLink key={item.to} to={item.to} onClick={() => moreRef.current?.removeAttribute("open")}>
-                    {item.label}
-                  </NavLink>
-                ))}
-              </div>
-            </details>
-          )}
+        <nav className="staff-sidebar" aria-label="Primary navigation">
+          <button
+            type="button"
+            className="sidebar-toggle"
+            onClick={() => setExpanded((value) => !value)}
+            aria-expanded={expanded}
+            aria-controls="staff-sidebar-links"
+            title={expanded ? "Collapse sidebar" : "Expand sidebar"}
+          >
+            <Icon d={expanded ? "M15 6 9 12l6 6" : "M9 6l6 6-6 6"} />
+            {expanded ? <span>Collapse</span> : null}
+          </button>
+
+          <div id="staff-sidebar-links" className="sidebar-links">
+            {navItems.map((item) => {
+              const to = item.to === "/home" ? homeTarget : item.to;
+              const meta = iconFor(item.to);
+              const active = resolvedActive(item.to);
+              return (
+                <NavLink
+                  key={item.to}
+                  to={to}
+                  end={item.to === "/home" || item.to === "/documents"}
+                  className={`sidebar-link ${meta.tone}${active ? " active" : ""}`}
+                  title={item.label}
+                  aria-label={item.label}
+                >
+                  <span className="sidebar-link-icon" aria-hidden="true">
+                    <Icon d={meta.path} />
+                  </span>
+                  <span className="sidebar-link-label">{item.label}</span>
+                </NavLink>
+              );
+            })}
+          </div>
         </nav>
         <div className="staff-main">{children}</div>
       </div>

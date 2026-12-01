@@ -38,7 +38,16 @@ describe("navItemsForSession role gates", () => {
     expect(paths).not.toContain("/timesheets");
     expect(paths).toContain("/workforce");
     expect(paths).toContain("/documents");
+    expect(paths).toContain("/documents/upload");
+    expect(paths).toContain("/documents/settings");
     expect(paths).toContain("/audit");
+  });
+
+  it("exposes document upload and repository as separate nav routes for admins", () => {
+    const paths = navItemsForSession(session("COMPANY_ADMIN")).map((item) => item.to);
+    expect(paths).toContain("/documents/upload");
+    expect(paths).toContain("/documents");
+    expect(paths).toContain("/documents/settings");
   });
 
   it("keeps finance managers on accounts", () => {
