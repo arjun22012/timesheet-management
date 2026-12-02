@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
 
 import {
   createTenantRole,
@@ -15,6 +15,14 @@ import {
   type TenantRole,
 } from "./api";
 import { useAuth } from "./auth";
+
+type DraftColumn = {
+  key: string;
+  code: string;
+  displayName: string;
+  description: string;
+  permissions: string[];
+};
 
 function formatStatus(status: string): string {
   const normalized = status.toUpperCase();
@@ -48,6 +56,16 @@ function groupByCategory(items: Array<{ code: string; category: string; label: s
   return [...groups.entries()];
 }
 
+function newDraftColumn(): DraftColumn {
+  return {
+    key: `draft-${crypto.randomUUID()}`,
+    code: "",
+    displayName: "",
+    description: "",
+    permissions: [],
+  };
+}
+
 export function Staff() {
   const { session } = useAuth();
   const email = session?.email ?? "";
@@ -63,11 +81,12 @@ export function Staff() {
   const [editRole, setEditRole] = useState("");
   const [editStatus, setEditStatus] = useState("ACTIVE");
   const [editPassword, setEditPassword] = useState("");
-  const [roleCode, setRoleCode] = useState("");
-  const [roleName, setRoleName] = useState("");
-  const [roleDescription, setRoleDescription] = useState("");
-  const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
-  const [editingRole, setEditingRole] = useState<TenantRole | null>(null);
+  const [permissionDrafts, setPermissionDrafts] = useState<Record<string, string[]>>({});
+  const [nameDrafts, setNameDrafts] = useState<Record<string, string>>({});
+  const [dirtyRoleIds, setDirtyRoleIds] = useState<Set<string>>(() => new Set());
+  const [draftColumns, setDraftColumns] = useState<DraftColumn[]>([]);
+  const [busyRoleKey, setBusyRoleKey] = useState<string | null>(null);
+  const [matrixError, setMatrixError] = useState<string | null>(null);
 
   const staff = useQuery({
     queryKey: ["staff", email, session?.tenantSlug],
@@ -92,12 +111,41 @@ export function Staff() {
     () => groupByCategory(catalog.data ?? []),
     [catalog.data],
   );
+  const elevatedRoles = useMemo(
+    () => (roles.data ?? []).filter((item) => item.is_elevated),
+    [roles.data],
+  );
+  const customRoles = useMemo(
+    () => (roles.data ?? []).filter((item) => !item.is_elevated),
+    [roles.data],
+  );
 
   useEffect(() => {
     if (!options.some((option) => option.value === role) && options[0]) {
       setRole(options[0].value);
     }
   }, [options, role]);
+
+  useEffect(() => {
+    setPermissionDrafts((current) => {
+      const next: Record<string, string[]> = {};
+      for (const item of customRoles) {
+        next[item.id] = dirtyRoleIds.has(item.id)
+          ? (current[item.id] ?? [...item.permissions])
+          : [...item.permissions];
+      }
+      return next;
+    });
+    setNameDrafts((current) => {
+      const next: Record<string, string> = {};
+      for (const item of customRoles) {
+        next[item.id] = dirtyRoleIds.has(item.id)
+          ? (current[item.id] ?? item.display_name)
+          : item.display_name;
+      }
+      return next;
+    });
+  }, [customRoles, dirtyRoleIds]);
 
   const accessDenied =
     Boolean(staff.error) &&
@@ -158,43 +206,6 @@ export function Staff() {
     },
   });
 
-  const createRole = useMutation({
-    mutationFn: () =>
-      createTenantRole(email, {
-        code: roleCode,
-        display_name: roleName,
-        description: roleDescription.trim() || undefined,
-        permissions: selectedPermissions,
-      }),
-    onSuccess: (result) => {
-      setRoleCode("");
-      setRoleName("");
-      setRoleDescription("");
-      setSelectedPermissions([]);
-      setRole(result.code);
-      setNotice(`Created role ${result.display_name}.`);
-      queryClient.invalidateQueries({ queryKey: ["tenant-roles", email, session?.tenantSlug] });
-    },
-  });
-
-  const saveRole = useMutation({
-    mutationFn: () =>
-      updateTenantRole(email, editingRole!.id, {
-        display_name: roleName,
-        description: roleDescription.trim() || undefined,
-        permissions: selectedPermissions,
-      }),
-    onSuccess: (result) => {
-      setEditingRole(null);
-      setRoleCode("");
-      setRoleName("");
-      setRoleDescription("");
-      setSelectedPermissions([]);
-      setNotice(`Updated role ${result.display_name}.`);
-      queryClient.invalidateQueries({ queryKey: ["tenant-roles", email, session?.tenantSlug] });
-    },
-  });
-
   const toggleRole = useMutation({
     mutationFn: (item: TenantRole) =>
       updateTenantRole(email, item.id, { is_active: !item.is_active }),
@@ -244,37 +255,163 @@ export function Staff() {
     setNotice(null);
   }
 
-  function startEditRole(item: TenantRole) {
-    setEditingRole(item);
-    setRoleCode(item.code);
-    setRoleName(item.display_name);
-    setRoleDescription(item.description ?? "");
-    setSelectedPermissions([...item.permissions]);
-    setNotice(null);
+  function markDirty(roleId: string) {
+    setDirtyRoleIds((current) => {
+      if (current.has(roleId)) return current;
+      const next = new Set(current);
+      next.add(roleId);
+      return next;
+    });
   }
 
-  function cancelRoleEdit() {
-    setEditingRole(null);
-    setRoleCode("");
-    setRoleName("");
-    setRoleDescription("");
-    setSelectedPermissions([]);
+  function permissionsForRole(item: TenantRole) {
+    return permissionDrafts[item.id] ?? item.permissions;
   }
 
-  function togglePermission(code: string) {
-    setSelectedPermissions((current) =>
-      current.includes(code) ? current.filter((item) => item !== code) : [...current, code],
+  function displayNameForRole(item: TenantRole) {
+    return nameDrafts[item.id] ?? item.display_name;
+  }
+
+  function isRoleDirty(item: TenantRole) {
+    if (!dirtyRoleIds.has(item.id)) return false;
+    const name = displayNameForRole(item).trim();
+    const perms = [...permissionsForRole(item)].sort().join("|");
+    const original = [...item.permissions].sort().join("|");
+    return name !== item.display_name || perms !== original;
+  }
+
+  function toggleExistingPermission(roleId: string, code: string) {
+    markDirty(roleId);
+    setPermissionDrafts((current) => {
+      const existing = current[roleId] ?? [];
+      const next = existing.includes(code)
+        ? existing.filter((item) => item !== code)
+        : [...existing, code];
+      return { ...current, [roleId]: next };
+    });
+    setMatrixError(null);
+  }
+
+  function toggleDraftPermission(key: string, code: string) {
+    setDraftColumns((columns) =>
+      columns.map((column) => {
+        if (column.key !== key) return column;
+        const permissions = column.permissions.includes(code)
+          ? column.permissions.filter((item) => item !== code)
+          : [...column.permissions, code];
+        return { ...column, permissions };
+      }),
+    );
+    setMatrixError(null);
+  }
+
+  function addRoleColumn() {
+    setDraftColumns((columns) => [...columns, newDraftColumn()]);
+    setMatrixError(null);
+  }
+
+  function updateDraftColumn(key: string, patch: Partial<DraftColumn>) {
+    setDraftColumns((columns) =>
+      columns.map((column) => (column.key === key ? { ...column, ...patch } : column)),
     );
   }
 
-  function selectCategory(codes: string[], enabled: boolean) {
-    setSelectedPermissions((current) => {
-      if (enabled) {
-        return [...new Set([...current, ...codes])];
-      }
-      return current.filter((code) => !codes.includes(code));
-    });
+  function removeDraftColumn(key: string) {
+    setDraftColumns((columns) => columns.filter((column) => column.key !== key));
   }
+
+  async function saveExistingRole(item: TenantRole) {
+    const display_name = displayNameForRole(item).trim();
+    const permissions = permissionsForRole(item);
+    if (display_name.length < 2) {
+      setMatrixError("Role name must be at least 2 characters.");
+      return;
+    }
+    if (permissions.length === 0) {
+      setMatrixError("Select at least one permission before saving.");
+      return;
+    }
+    setBusyRoleKey(item.id);
+    setMatrixError(null);
+    try {
+      const result = await updateTenantRole(email, item.id, {
+        display_name,
+        permissions,
+      });
+      setDirtyRoleIds((current) => {
+        const next = new Set(current);
+        next.delete(item.id);
+        return next;
+      });
+      setPermissionDrafts((current) => ({ ...current, [item.id]: [...result.permissions] }));
+      setNameDrafts((current) => ({ ...current, [item.id]: result.display_name }));
+      setNotice(`Updated role ${result.display_name}.`);
+      await queryClient.invalidateQueries({
+        queryKey: ["tenant-roles", email, session?.tenantSlug],
+      });
+    } catch (error) {
+      setMatrixError((error as Error).message);
+    } finally {
+      setBusyRoleKey(null);
+    }
+  }
+
+  async function createDraftRole(column: DraftColumn) {
+    const code = column.code.trim().toUpperCase();
+    const display_name = column.displayName.trim();
+    if (code.length < 2 || display_name.length < 2) {
+      setMatrixError("New roles need a code and display name (2+ characters each).");
+      return;
+    }
+    if (column.permissions.length === 0) {
+      setMatrixError("Select at least one permission for the new role.");
+      return;
+    }
+    setBusyRoleKey(column.key);
+    setMatrixError(null);
+    try {
+      const result = await createTenantRole(email, {
+        code,
+        display_name,
+        description: column.description.trim() || undefined,
+        permissions: column.permissions,
+      });
+      setDraftColumns((columns) => columns.filter((item) => item.key !== column.key));
+      setRole(result.code);
+      setNotice(`Created role ${result.display_name}.`);
+      await queryClient.invalidateQueries({
+        queryKey: ["tenant-roles", email, session?.tenantSlug],
+      });
+    } catch (error) {
+      setMatrixError((error as Error).message);
+    } finally {
+      setBusyRoleKey(null);
+    }
+  }
+
+  async function saveAllDirty() {
+    const dirtyItems = customRoles.filter((item) => isRoleDirty(item));
+    const readyDrafts = draftColumns.filter(
+      (column) =>
+        column.code.trim().length >= 2 &&
+        column.displayName.trim().length >= 2 &&
+        column.permissions.length > 0,
+    );
+    if (dirtyItems.length === 0 && readyDrafts.length === 0) {
+      setMatrixError("No role changes to save.");
+      return;
+    }
+    setMatrixError(null);
+    for (const item of dirtyItems) {
+      await saveExistingRole(item);
+    }
+    for (const column of readyDrafts) {
+      await createDraftRole(column);
+    }
+  }
+
+  const hasPendingMatrixChanges =
+    customRoles.some((item) => isRoleDirty(item)) || draftColumns.length > 0;
 
   return (
     <section className="page-stack">
@@ -282,7 +419,7 @@ export function Staff() {
         <p className="eyebrow">Administration</p>
         <h1>User management</h1>
         <p>
-          Create custom roles from granular permissions, then invite staff and assign those roles.
+          Configure custom roles in a permissions matrix, then invite staff and assign those roles.
           Company Administrator and Operations Manager remain elevated membership types with full
           company access.
         </p>
@@ -300,208 +437,246 @@ export function Staff() {
         </div>
       ) : (
         <>
-          <form
-            className="card form-section"
-            onSubmit={(event) => {
-              event.preventDefault();
-              setNotice(null);
-              if (editingRole) {
-                saveRole.mutate();
-              } else {
-                createRole.mutate();
-              }
-            }}
-          >
+          <div className="card form-section role-matrix-card">
             <div className="form-section-heading">
-              <h2>{editingRole ? "1. Edit custom role" : "1. Create custom role"}</h2>
+              <h2>1. Role permissions matrix</h2>
               <p className="muted">
-                Roles are built from scratch by selecting permissions. Built-in templates such as
-                Finance Manager are not offered here.
+                Rows are features from the permission catalog. Columns are role names — elevated
+                types are read-only; custom roles are editable. Add a column to create a new role.
               </p>
             </div>
-            <div className="form-grid">
-              <label className="field">
-                <span>Role code</span>
-                <input
-                  value={roleCode}
-                  onChange={(event) => setRoleCode(event.target.value.toUpperCase())}
-                  placeholder="SITE_LEAD"
-                  required
-                  minLength={2}
-                  disabled={Boolean(editingRole)}
-                />
-              </label>
-              <label className="field">
-                <span>Display name</span>
-                <input
-                  value={roleName}
-                  onChange={(event) => setRoleName(event.target.value)}
-                  placeholder="Site Lead"
-                  required
-                  minLength={2}
-                />
-              </label>
-              <label className="field form-span">
-                <span>Description (optional)</span>
-                <input
-                  value={roleDescription}
-                  onChange={(event) => setRoleDescription(event.target.value)}
-                  placeholder="Coordinates a site and reviews timesheets"
-                />
-              </label>
-            </div>
 
-            <div className="form-section-heading" style={{ marginTop: "1.25rem" }}>
-              <h3>Permissions</h3>
-              <p className="muted">Choose the operations this role may perform.</p>
-            </div>
-            {catalog.isLoading && <p className="muted">Loading permission catalog…</p>}
+            {(roles.isLoading || catalog.isLoading) && (
+              <p className="muted">Loading roles and permission catalog…</p>
+            )}
+
             {catalogGroups.length > 0 && (
-              <div className="permission-catalog">
-                {catalogGroups.map(([category, items]) => {
-                  const codes = items.map((item) => item.code);
-                  const allSelected = codes.every((code) => selectedPermissions.includes(code));
-                  return (
-                    <div key={category} className="permission-group">
-                      <div className="permission-group-heading">
-                        <strong>{category}</strong>
-                        <button
-                          type="button"
-                          className="ghost-ink"
-                          onClick={() => selectCategory(codes, !allSelected)}
-                        >
-                          {allSelected ? "Clear" : "Select all"}
-                        </button>
-                      </div>
-                      <div className="permission-grid">
-                        {items.map((item) => (
-                          <label key={item.code} className="permission-option">
-                            <input
-                              type="checkbox"
-                              checked={selectedPermissions.includes(item.code)}
-                              onChange={() => togglePermission(item.code)}
-                            />
-                            <span>
-                              <span className="permission-label">{item.label}</span>
-                              <code className="permission-code">{item.code}</code>
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {(createRole.error || saveRole.error) && (
-              <p className="error form-span" role="alert">
-                {((createRole.error || saveRole.error) as Error).message}
-              </p>
-            )}
-            <div className="form-actions form-span" style={{ marginTop: "1rem" }}>
-              <button
-                type="submit"
-                disabled={
-                  createRole.isPending ||
-                  saveRole.isPending ||
-                  roleCode.trim().length < 2 ||
-                  selectedPermissions.length === 0
-                }
-              >
-                {editingRole
-                  ? saveRole.isPending
-                    ? "Saving role…"
-                    : "Save role"
-                  : createRole.isPending
-                    ? "Creating role…"
-                    : "Create role"}
-              </button>
-              {editingRole && (
-                <button type="button" className="ghost-ink" onClick={cancelRoleEdit}>
-                  Cancel edit
-                </button>
-              )}
-            </div>
-
-            {roles.data && roles.data.length > 0 && (
-              <div className="table-wrap" style={{ marginTop: "1rem" }}>
-                <table className="data-table">
+              <div className="role-matrix-wrap">
+                <table className="role-matrix">
                   <thead>
                     <tr>
-                      <th scope="col">Name</th>
-                      <th scope="col">Code</th>
-                      <th scope="col">Permissions</th>
-                      <th scope="col">Type</th>
-                      <th scope="col">Assigned</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Actions</th>
+                      <th scope="col" className="role-matrix-feature">
+                        Feature
+                      </th>
+                      {elevatedRoles.map((item) => (
+                        <th key={item.id} scope="col" className="role-matrix-role elevated">
+                          <div className="role-matrix-role-title">{item.display_name}</div>
+                          <div className="role-matrix-role-meta">Elevated · read-only</div>
+                        </th>
+                      ))}
+                      {customRoles.map((item) => (
+                        <th key={item.id} scope="col" className="role-matrix-role">
+                          <label className="role-matrix-name-field">
+                            <span className="visually-hidden">Role name</span>
+                            <input
+                              value={displayNameForRole(item)}
+                              onChange={(event) => {
+                                markDirty(item.id);
+                                setNameDrafts((current) => ({
+                                  ...current,
+                                  [item.id]: event.target.value,
+                                }));
+                                setMatrixError(null);
+                              }}
+                              aria-label={`Display name for ${item.code}`}
+                            />
+                          </label>
+                          <div className="role-matrix-role-meta">
+                            <code>{item.code}</code>
+                            {" · "}
+                            {item.is_active ? "Active" : "Inactive"}
+                            {" · "}
+                            {item.assignment_count} assigned
+                          </div>
+                          <div className="role-matrix-role-actions">
+                            <button
+                              type="button"
+                              className="ghost-ink"
+                              disabled={busyRoleKey === item.id || !isRoleDirty(item)}
+                              onClick={() => void saveExistingRole(item)}
+                            >
+                              {busyRoleKey === item.id ? "Saving…" : "Save"}
+                            </button>
+                            <button
+                              type="button"
+                              className="ghost-ink"
+                              disabled={toggleRole.isPending}
+                              onClick={() => toggleRole.mutate(item)}
+                            >
+                              {item.is_active ? "Deactivate" : "Activate"}
+                            </button>
+                            <button
+                              type="button"
+                              className="ghost-ink"
+                              disabled={removeRole.isPending || item.assignment_count > 0}
+                              title={
+                                item.assignment_count > 0
+                                  ? "Reassign users before deleting"
+                                  : "Delete role"
+                              }
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `Delete role ${item.display_name}? This cannot be undone.`,
+                                  )
+                                ) {
+                                  removeRole.mutate(item);
+                                }
+                              }}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </th>
+                      ))}
+                      {draftColumns.map((column) => (
+                        <th key={column.key} scope="col" className="role-matrix-role draft">
+                          <label className="role-matrix-name-field">
+                            <span className="visually-hidden">New role name</span>
+                            <input
+                              value={column.displayName}
+                              onChange={(event) =>
+                                updateDraftColumn(column.key, {
+                                  displayName: event.target.value,
+                                })
+                              }
+                              placeholder="Role name"
+                              aria-label="New role display name"
+                            />
+                          </label>
+                          <label className="role-matrix-name-field">
+                            <span className="visually-hidden">New role code</span>
+                            <input
+                              value={column.code}
+                              onChange={(event) =>
+                                updateDraftColumn(column.key, {
+                                  code: event.target.value.toUpperCase(),
+                                })
+                              }
+                              placeholder="CODE"
+                              aria-label="New role code"
+                            />
+                          </label>
+                          <div className="role-matrix-role-meta">New custom role</div>
+                          <div className="role-matrix-role-actions">
+                            <button
+                              type="button"
+                              className="ghost-ink"
+                              disabled={busyRoleKey === column.key}
+                              onClick={() => void createDraftRole(column)}
+                            >
+                              {busyRoleKey === column.key ? "Creating…" : "Create"}
+                            </button>
+                            <button
+                              type="button"
+                              className="ghost-ink"
+                              onClick={() => removeDraftColumn(column.key)}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </th>
+                      ))}
+                      <th scope="col" className="role-matrix-add">
+                        <button type="button" className="ghost-ink" onClick={addRoleColumn}>
+                          + Add role
+                        </button>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {roles.data.map((item) => (
-                      <tr key={item.id}>
-                        <td>{item.display_name}</td>
-                        <td>
-                          <code>{item.code}</code>
-                        </td>
-                        <td>
-                          {item.is_elevated
-                            ? "Full company access"
-                            : `${item.permissions.length} selected`}
-                        </td>
-                        <td>{item.is_elevated ? "Elevated" : "Custom"}</td>
-                        <td>{item.assignment_count}</td>
-                        <td>{item.is_active ? "Active" : "Inactive"}</td>
-                        <td>
-                          {!item.is_elevated && (
-                            <div className="row-actions">
-                              <button
-                                type="button"
-                                className="ghost-ink"
-                                onClick={() => startEditRole(item)}
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="ghost-ink"
-                                disabled={toggleRole.isPending}
-                                onClick={() => toggleRole.mutate(item)}
-                              >
-                                {item.is_active ? "Deactivate" : "Activate"}
-                              </button>
-                              <button
-                                type="button"
-                                className="ghost-ink"
-                                disabled={removeRole.isPending || item.assignment_count > 0}
-                                title={
-                                  item.assignment_count > 0
-                                    ? "Reassign users before deleting"
-                                    : "Delete role"
-                                }
-                                onClick={() => {
-                                  if (
-                                    window.confirm(
-                                      `Delete role ${item.display_name}? This cannot be undone.`,
-                                    )
-                                  ) {
-                                    removeRole.mutate(item);
-                                  }
-                                }}
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
+                    {catalogGroups.map(([category, items]) => (
+                      <Fragment key={category}>
+                        <tr className="role-matrix-category">
+                          <th
+                            scope="rowgroup"
+                            colSpan={
+                              2 +
+                              elevatedRoles.length +
+                              customRoles.length +
+                              draftColumns.length
+                            }
+                          >
+                            {category}
+                          </th>
+                        </tr>
+                        {items.map((perm) => (
+                          <tr key={perm.code}>
+                            <th scope="row" className="role-matrix-feature">
+                              <span className="permission-label">{perm.label}</span>
+                              <code className="permission-code">{perm.code}</code>
+                            </th>
+                            {elevatedRoles.map((item) => {
+                              const checked = item.permissions.includes(perm.code);
+                              return (
+                                <td key={item.id} className="role-matrix-cell elevated">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    disabled
+                                    readOnly
+                                    aria-label={`${item.display_name}: ${perm.label}`}
+                                  />
+                                </td>
+                              );
+                            })}
+                            {customRoles.map((item) => {
+                              const checked = permissionsForRole(item).includes(perm.code);
+                              return (
+                                <td key={item.id} className="role-matrix-cell">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => toggleExistingPermission(item.id, perm.code)}
+                                    aria-label={`${displayNameForRole(item)}: ${perm.label}`}
+                                  />
+                                </td>
+                              );
+                            })}
+                            {draftColumns.map((column) => (
+                              <td key={column.key} className="role-matrix-cell draft">
+                                <input
+                                  type="checkbox"
+                                  checked={column.permissions.includes(perm.code)}
+                                  onChange={() => toggleDraftPermission(column.key, perm.code)}
+                                  aria-label={`${column.displayName || "New role"}: ${perm.label}`}
+                                />
+                              </td>
+                            ))}
+                            <td className="role-matrix-cell add-spacer" aria-hidden="true" />
+                          </tr>
+                        ))}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
               </div>
             )}
-          </form>
+
+            {matrixError && (
+              <p className="error" role="alert">
+                {matrixError}
+              </p>
+            )}
+            {(toggleRole.error || removeRole.error) && (
+              <p className="error" role="alert">
+                {((toggleRole.error || removeRole.error) as Error).message}
+              </p>
+            )}
+
+            <div className="form-actions" style={{ marginTop: "0.85rem" }}>
+              <button
+                type="button"
+                disabled={busyRoleKey !== null || !hasPendingMatrixChanges}
+                onClick={() => void saveAllDirty()}
+              >
+                {busyRoleKey ? "Saving…" : "Save matrix changes"}
+              </button>
+              <button type="button" className="ghost-ink" onClick={addRoleColumn}>
+                Add role column
+              </button>
+            </div>
+          </div>
 
           <form className="card form-section" onSubmit={onSubmit}>
             <div className="form-section-heading">
