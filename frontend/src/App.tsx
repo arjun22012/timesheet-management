@@ -1,18 +1,11 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { NavLink, Navigate, Route, Routes, useParams } from "react-router";
 import { z } from "zod";
 
-import {
-  activateTenant,
-  acceptInvitation,
-  decideApplication,
-  listApplications,
-  submitApplication,
-  type CompanyApplication,
-} from "./api";
+import { acceptInvitation, submitApplication, type CompanyApplication } from "./api";
 import {
   AccountsLogin,
   CompanyLogin,
@@ -49,7 +42,7 @@ import { Staff } from "./Staff";
 import { Timesheets } from "./Timesheets";
 import { Notifications } from "./Notifications";
 import { Audit } from "./Audit";
-import { PlatformCredentials } from "./PlatformCredentials";
+import { PlatformAdmin } from "./PlatformAdmin";
 import { StaffChrome } from "./StaffChrome";
 
 const countryCode = z.string().regex(/^[A-Za-z]{2}$/, "Use a two-letter country code");
@@ -336,147 +329,6 @@ function CompanyOnboarding() {
           {mutation.isPending ? "Submitting…" : "Submit for review"}
         </button>
       </form>
-    </section>
-  );
-}
-
-function ApplicationCard({ application }: { application: CompanyApplication }) {
-  const queryClient = useQueryClient();
-  const [reason, setReason] = useState("");
-  const [invitePreview, setInvitePreview] = useState<string | null>(null);
-  const [tenantStatusOverride, setTenantStatusOverride] = useState(application.tenant_status ?? null);
-  const decision = useMutation({
-    mutationFn: (action: "approve" | "reject") =>
-      decideApplication(application.id, action, reason),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["platform", "applications"] }),
-  });
-  const activation = useMutation({
-    mutationFn: (tenantId: string) => activateTenant(tenantId),
-    onSuccess: (result) => {
-      setTenantStatusOverride(result.tenant.status);
-      setInvitePreview(result.invitation_preview ?? null);
-      queryClient.setQueryData<CompanyApplication[]>(["platform", "applications"], (prior) =>
-        (prior ?? []).map((entry) =>
-          entry.id === application.id
-            ? { ...entry, tenant_status: result.tenant.status }
-            : entry,
-        ),
-      );
-      void queryClient.invalidateQueries({ queryKey: ["platform", "applications"] });
-    },
-  });
-
-  const tenantStatus =
-    tenantStatusOverride === "ACTIVE" || application.tenant_status === "ACTIVE"
-      ? "ACTIVE"
-      : (tenantStatusOverride ?? application.tenant_status ?? null);
-  const isTenantActive = tenantStatus === "ACTIVE";
-  const displayStatus = isTenantActive ? "ACTIVE" : application.status;
-  const canActivate =
-    application.status === "APPROVED" && Boolean(application.tenant_id) && !isTenantActive;
-
-  return (
-    <article className="application">
-      <div>
-        <span className={`badge ${displayStatus.toLowerCase()}`}>{displayStatus}</span>
-        <h3>{application.trading_name || application.legal_name}</h3>
-        <p>{application.legal_name} · {application.jurisdiction}</p>
-        <p>{application.admin_name} · {application.admin_email}</p>
-      </div>
-      {application.status === "SUBMITTED" && (
-        <div className="review-actions">
-          <label>
-            Decision reason
-            <textarea value={reason} onChange={(event) => setReason(event.target.value)} />
-          </label>
-          <div className="button-row">
-            <button disabled={reason.trim().length < 3 || decision.isPending} onClick={() => decision.mutate("approve")}>
-              Approve
-            </button>
-            <button className="secondary" disabled={reason.trim().length < 3 || decision.isPending} onClick={() => decision.mutate("reject")}>
-              Reject
-            </button>
-          </div>
-        </div>
-      )}
-      {canActivate && (
-        <button disabled={activation.isPending} onClick={() => activation.mutate(application.tenant_id!)}>
-          {activation.isPending ? "Activating…" : "Activate and send invite"}
-        </button>
-      )}
-      {isTenantActive && (
-        <p className="success-note">
-          Activated
-          {invitePreview ? <> · Local email: {invitePreview}</> : null}
-        </p>
-      )}
-      {(decision.error || activation.error) && (
-        <p className="error" role="alert">{(decision.error || activation.error)?.message}</p>
-      )}
-    </article>
-  );
-}
-
-function PlatformAdmin() {
-  const [tab, setTab] = useState<"applications" | "credentials">("credentials");
-  const applications = useQuery({
-    queryKey: ["platform", "applications"],
-    queryFn: listApplications,
-  });
-  return (
-    <section className="page-stack">
-      <div className="page-heading">
-        <p className="eyebrow">Platform administration</p>
-        <h1>User credentials</h1>
-        <p>
-          Manage logins across tenants — name, email, password, and block/activate. Company
-          enrollment stays available; company ops data does not.
-        </p>
-      </div>
-      <nav className="section-nav" aria-label="Platform sections">
-        <button
-          type="button"
-          className={tab === "credentials" ? "active" : ""}
-          aria-pressed={tab === "credentials"}
-          onClick={() => setTab("credentials")}
-        >
-          Credentials
-        </button>
-        <button
-          type="button"
-          className={tab === "applications" ? "active" : ""}
-          aria-pressed={tab === "applications"}
-          onClick={() => setTab("applications")}
-        >
-          Company applications
-        </button>
-      </nav>
-      {tab === "credentials" ? (
-        <PlatformCredentials />
-      ) : (
-        <div className="card form-section">
-          <div className="form-section-heading">
-            <h2>Company applications</h2>
-            <p className="muted">
-              Approve enrollment and activate the first administrator. No tenant ops browsing.
-            </p>
-          </div>
-          {applications.isLoading && <p className="muted">Loading applications…</p>}
-          {applications.error && (
-            <p className="error" role="alert">
-              {applications.error.message}
-            </p>
-          )}
-          {applications.data?.length === 0 && <p className="muted">No applications have been submitted.</p>}
-          {Boolean(applications.data?.length) && (
-            <div className="application-queue">
-              {applications.data?.map((application) => (
-                <ApplicationCard key={application.id} application={application} />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
     </section>
   );
 }

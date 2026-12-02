@@ -152,7 +152,9 @@ def ensure_super_admin(db: Session, settings: Settings) -> User:
 def _login_result(user: User, settings: Settings, db: Session) -> LoginResult:
     actor = Actor(user=user, is_platform_admin=user.email.lower() in settings.admin_email_set)
     summaries = _memberships_for(user, db)
-    primary = summaries[0] if summaries else None
+    # Platform admins stay credentials-scoped: never activate a tenant membership
+    # into the session chrome (that was expanding the full company ops nav).
+    primary = None if actor.is_platform_admin else (summaries[0] if summaries else None)
     token = issue_session_token(
         email=user.email,
         secret=settings.session_secret,
@@ -166,7 +168,7 @@ def _login_result(user: User, settings: Settings, db: Session) -> LoginResult:
         tenant_slug=primary.tenant_slug if primary else None,
         membership_role=primary.role if primary else None,
         permissions=list(primary.permissions) if primary else [],
-        memberships=summaries,
+        memberships=[] if actor.is_platform_admin else summaries,
         access_token=token,
         app_name=settings.app_name,
     )

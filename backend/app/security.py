@@ -111,7 +111,9 @@ def parse_uuid(value: str) -> uuid.UUID:
 
 
 def persona_from_actor(actor: Actor, membership_role: str | None) -> str:
-    if actor.is_platform_admin and membership_role is None:
+    # Platform super admin stays on the credentials console even when a tenant
+    # membership row exists for the same email.
+    if actor.is_platform_admin:
         return "platform_admin"
     role = (membership_role or "").upper()
     if role in {"COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"}:
@@ -127,4 +129,4 @@ def persona_from_actor(actor: Actor, membership_role: str | None) -> str:
     # Custom permission roles default to company staff chrome; UI gates by permissions.
     if membership_role:
         return "company_admin"
-    return "platform_admin" if actor.is_platform_admin else "company_admin"
+    return "company_admin"

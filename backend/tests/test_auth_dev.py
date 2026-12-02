@@ -30,6 +30,9 @@ def test_password_login_super_admin(client: TestClient, engine: Engine) -> None:
     payload = ok.json()
     assert payload["email"] == "admin@gftconnect.com"
     assert payload["is_platform_admin"] is True
+    assert payload["persona"] == "platform_admin"
+    assert payload["tenant_slug"] is None
+    assert payload["membership_role"] is None
     assert payload["access_token"]
 
     me = client.get(
@@ -38,6 +41,53 @@ def test_password_login_super_admin(client: TestClient, engine: Engine) -> None:
     )
     assert me.status_code == 200
     assert me.json()["email"] == "admin@gftconnect.com"
+
+
+def test_platform_admin_login_ignores_tenant_membership(
+    client: TestClient, engine: Engine
+) -> None:
+    """Leftover COMPANY_ADMIN membership must not expand platform chrome."""
+    from datetime import UTC, datetime
+
+    from app.models import Membership, MembershipStatus, Tenant, TenantStatus
+
+    testing_session = sessionmaker(bind=engine, expire_on_commit=False)
+    with testing_session() as db:
+        admin = db.scalar(select(User).where(User.email == "admin@gftconnect.com"))
+        assert admin is not None
+        tenant = Tenant(
+            slug="gft",
+            legal_name="GFT Demo",
+            display_name="GFT Demo",
+            status=TenantStatus.ACTIVE,
+            timezone="America/New_York",
+            locale="en-US",
+            currency="USD",
+        )
+        db.add(tenant)
+        db.flush()
+        db.add(
+            Membership(
+                tenant_id=tenant.id,
+                user_id=admin.id,
+                role="COMPANY_ADMIN",
+                status=MembershipStatus.ACTIVE,
+                accepted_at=datetime.now(UTC),
+            )
+        )
+        db.commit()
+
+    ok = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@gftconnect.com", "password": "ChangeMe-GFT-Admin-2026!"},
+    )
+    assert ok.status_code == 200
+    payload = ok.json()
+    assert payload["is_platform_admin"] is True
+    assert payload["persona"] == "platform_admin"
+    assert payload["tenant_slug"] is None
+    assert payload["membership_role"] is None
+    assert payload["memberships"] == []
 
 
 def test_membership_user_login(client: TestClient, engine: Engine) -> None:

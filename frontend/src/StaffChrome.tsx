@@ -139,7 +139,7 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
 
   const tenantLabel = session?.tenantSlug?.toUpperCase() || "PLATFORM";
   const homeTarget =
-    session?.persona === "platform_admin" && !session.tenantSlug ? "/platform" : "/home";
+    session?.isPlatformAdmin || session?.persona === "platform_admin" ? "/platform" : "/home";
 
   const onLogout = () => {
     logout();

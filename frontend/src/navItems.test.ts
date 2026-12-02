@@ -78,7 +78,7 @@ describe("navItemsForSession role gates", () => {
   });
 
   it("keeps platform super admin on platform console only", () => {
-    const paths = navItemsForSession({
+    const items = navItemsForSession({
       email: "admin@platform.local",
       displayName: "Platform Admin",
       persona: "platform_admin",
@@ -87,10 +87,32 @@ describe("navItemsForSession role gates", () => {
       permissions: [],
       isPlatformAdmin: true,
       accessToken: "test.token",
-    }).map((item) => item.to);
-    expect(paths).toEqual(["/platform"]);
-    expect(paths).not.toContain("/");
-    expect(paths).not.toContain("/timesheets");
-    expect(paths).not.toContain("/staff");
+    });
+    expect(items.map((item) => item.to)).toEqual(["/platform"]);
+    expect(items.map((item) => item.label)).toEqual(["Dashboard"]);
+    expect(items.map((item) => item.to)).not.toContain("/");
+    expect(items.map((item) => item.to)).not.toContain("/timesheets");
+    expect(items.map((item) => item.to)).not.toContain("/staff");
+  });
+
+  it("keeps platform super admin credentials-only even with a leftover company membership", () => {
+    const items = navItemsForSession({
+      email: "admin@gftconnect.com",
+      displayName: "GFT Connect Super Admin",
+      // Stale / buggy login shape that previously expanded the full ops rail.
+      persona: "company_admin",
+      tenantSlug: "gft",
+      membershipRole: "COMPANY_ADMIN",
+      permissions: ["users.manage", "operations.clients", "timesheets.manage"],
+      isPlatformAdmin: true,
+      accessToken: "test.token",
+    });
+    expect(items.map((item) => item.to)).toEqual(["/platform"]);
+    expect(items.map((item) => item.label)).toEqual(["Dashboard"]);
+    expect(items.map((item) => item.to)).not.toContain("/home");
+    expect(items.map((item) => item.to)).not.toContain("/staff");
+    expect(items.map((item) => item.to)).not.toContain("/operations/clients");
+    expect(items.map((item) => item.to)).not.toContain("/workforce");
+    expect(items.map((item) => item.to)).not.toContain("/timesheets");
   });
 });

@@ -125,8 +125,13 @@ describe("password login", () => {
       });
     });
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "User credentials" })).toBeVisible();
+      expect(screen.getByRole("heading", { name: "Platform dashboard" })).toBeVisible();
     });
+    expect(screen.getByRole("button", { name: "Dashboard" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Credentials" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Company applications" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Timesheets" })).not.toBeInTheDocument();
   });
 
   it("redirects logged-out users from protected routes to login", async () => {

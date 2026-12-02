@@ -57,6 +57,13 @@ function readStoredSession(): AuthSession | null {
     if (!Array.isArray(parsed.permissions)) {
       parsed.permissions = [];
     }
+    // Normalize stale sessions from when platform admins inherited a company membership.
+    if (parsed.isPlatformAdmin) {
+      parsed.persona = "platform_admin";
+      parsed.tenantSlug = null;
+      parsed.membershipRole = null;
+      parsed.permissions = [];
+    }
     return parsed;
   } catch {
     return null;
@@ -220,7 +227,8 @@ export function personaFromMembership(
   membershipRole: string | null,
   permissions: string[] = [],
 ): AppPersona {
-  if (isPlatformAdmin && !membershipRole) return "platform_admin";
+  // Platform super admin never collapses into a tenant persona — credentials console only.
+  if (isPlatformAdmin) return "platform_admin";
   const role = (membershipRole || "").toUpperCase();
   if (ELEVATED.has(role) || role === "COMPLIANCE_MANAGER") return "company_admin";
   switch (role) {
@@ -248,7 +256,7 @@ export function personaFromMembership(
   }
   if (granted.has("timesheets.approve")) return "timesheet_reviewer";
   if (granted.has("timesheets.fill")) return "employee";
-  return isPlatformAdmin ? "platform_admin" : "company_admin";
+  return "company_admin";
 }
 
 export function navItemsForSession(
@@ -261,12 +269,10 @@ export function navItemsForSession(
     ];
   }
 
-  // Super admin is credentials-only: user directory + company enrollment queue.
-  if (session.isPlatformAdmin && !session.membershipRole) {
-    return [{ to: "/platform", label: "Credentials" }];
-  }
-  if (session.persona === "platform_admin" && !session.tenantSlug) {
-    return [{ to: "/platform", label: "Credentials" }];
+  // Super admin is always credentials-only — even if a leftover tenant membership
+  // is attached to the login response or a stale local session.
+  if (session.isPlatformAdmin || session.persona === "platform_admin") {
+    return [{ to: "/platform", label: "Dashboard" }];
   }
 
   const granted = permissionsForSession(session);

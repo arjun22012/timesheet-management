@@ -61,18 +61,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       async loginWithPassword(email, password) {
         const result = await login({ email, password });
         const permissions = result.permissions ?? [];
+        const isPlatformAdmin = Boolean(result.is_platform_admin);
+        // Platform admins stay credentials-scoped even if the API still returns a
+        // leftover company membership (MTWO-49 / MTWO-50 regression).
         const nextSession: AuthSession = {
           email: result.email,
           displayName: result.display_name,
           persona: personaFromMembership(
-            result.is_platform_admin,
-            result.membership_role,
-            permissions,
+            isPlatformAdmin,
+            isPlatformAdmin ? null : result.membership_role,
+            isPlatformAdmin ? [] : permissions,
           ),
-          tenantSlug: result.tenant_slug,
-          membershipRole: result.membership_role,
-          permissions,
-          isPlatformAdmin: result.is_platform_admin,
+          tenantSlug: isPlatformAdmin ? null : result.tenant_slug,
+          membershipRole: isPlatformAdmin ? null : result.membership_role,
+          permissions: isPlatformAdmin ? [] : permissions,
+          isPlatformAdmin,
           accessToken: result.access_token,
         };
         setAuthSession(nextSession);
