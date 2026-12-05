@@ -7,8 +7,8 @@ export function PlatformAdmin() {
         <p className="eyebrow">Platform administration</p>
         <h1>User credentials</h1>
         <p>
-          Manage company logins and employee accounts — add users, edit email or password, block,
-          activate, or delete. No operational menus.
+          Add users, edit email or password, block, activate, or delete. Credentials only — no
+          operational menus.
         </p>
       </div>
       <PlatformCredentials />
