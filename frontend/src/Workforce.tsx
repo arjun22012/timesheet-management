@@ -24,6 +24,7 @@ import {
   type IdentityProposedFields,
 } from "./api";
 import { useAuth } from "./auth";
+import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
 
 const FORM_FILLABLE_KEYS = [
   "legal_first_name",
@@ -581,6 +582,7 @@ function EmployeeOnboarding() {
   const { session } = useAuth();
   const role = (session?.membershipRole ?? "").toUpperCase();
   const canManageWorkers = role === "COMPANY_ADMIN" || role === "OPERATIONS_MANAGER";
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const workers = useQuery({ queryKey: ["acme-demo", "workers"], queryFn: listWorkers });
   const projects = useQuery({
@@ -703,11 +705,37 @@ function EmployeeOnboarding() {
         <p className="eyebrow">Workforce</p>
         <h1>Employee onboarding</h1>
         <p>
-          Upload passport and visa photos in section 2 — details are fetched from the image into the
-          form automatically. Review, then save and allocate to a project.
+          Choose a feature below to create an employee profile with travel documents, or allocate an
+          employee to a project.
         </p>
       </div>
 
+      <FeatureHub
+        tiles={
+          [
+            {
+              id: "profile",
+              title: "Employee profile",
+              description: "Capture identity, address, and travel documents, then save the employee.",
+            },
+            {
+              id: "allocate",
+              title: "Project allocation",
+              description: "Link an employee to a project for timesheet setups.",
+            },
+          ] satisfies FeatureTile[]
+        }
+        activeId={activeFeature}
+        onSelect={setActiveFeature}
+      />
+
+      <FeatureDialog
+        open={activeFeature === "profile"}
+        title="Employee profile"
+        description="Upload passport and visa photos — details are fetched into the form automatically. Review, then save."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
       <form
         className="onboarding-stack"
         onSubmit={form.handleSubmit((value) => createMutation.mutate(value))}
@@ -894,18 +922,19 @@ function EmployeeOnboarding() {
           </button>
         </div>
       </form>
+      </FeatureDialog>
 
+      <FeatureDialog
+        open={activeFeature === "allocate"}
+        title="Project allocation"
+        description="Link the employee to a project. Visa expiry from the identity record is suggested as the allocation end date when available."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
       <form
-        className="card form-section assignment-card"
+        className="assignment-card"
         onSubmit={assignment.handleSubmit((value) => assignmentMutation.mutate(value))}
       >
-        <div className="form-section-heading">
-          <h2>3. Project allocation</h2>
-          <p className="muted">
-            Link the employee to a project. Visa expiry from the identity record is suggested as the
-            allocation end date when available.
-          </p>
-        </div>
         <div className="form-grid">
           <Field label="Employee">
             <select {...assignment.register("worker_id")}>
@@ -969,12 +998,14 @@ function EmployeeOnboarding() {
           </button>
         </div>
       </form>
+      </FeatureDialog>
     </section>
   );
 }
 
 function ProjectOnboarding() {
   const queryClient = useQueryClient();
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
   const clients = useQuery({ queryKey: ["acme-demo", "clients"], queryFn: listClients });
   const form = useForm<ProjectForm>({
     resolver: zodResolver(projectSchema),
@@ -1021,10 +1052,35 @@ function ProjectOnboarding() {
         <p className="eyebrow">Workforce</p>
         <h1>Project onboarding</h1>
         <p>
-          Map client, implementation, and vendor relationships, then capture delivery details and
-          contract documents.
+          Choose a feature below to map a project through the commercial chain, or attach contract
+          documents.
         </p>
       </div>
+      <FeatureHub
+        tiles={
+          [
+            {
+              id: "project",
+              title: "Create project",
+              description: "Map client, implementation, vendor, and delivery details.",
+            },
+            {
+              id: "docs",
+              title: "Contract documents",
+              description: "Upload MSA / PO files for an existing project.",
+            },
+          ] satisfies FeatureTile[]
+        }
+        activeId={activeFeature}
+        onSelect={setActiveFeature}
+      />
+      <FeatureDialog
+        open={activeFeature === "project"}
+        title="Create project"
+        description="Map client, implementation, and vendor relationships, then capture delivery details."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
       <form
         className="onboarding-stack"
         onSubmit={form.handleSubmit((value) => mutation.mutate(value))}
@@ -1130,6 +1186,13 @@ function ProjectOnboarding() {
           </button>
         </div>
       </form>
+      </FeatureDialog>
+      <FeatureDialog
+        open={activeFeature === "docs"}
+        title="Contract documents"
+        description="Upload MSA / PO files for an existing project."
+        onClose={() => setActiveFeature(null)}
+      >
       <DocumentUpload
         owners={
           projects.data?.map((project) => ({
@@ -1141,6 +1204,7 @@ function ProjectOnboarding() {
         documentTypes={["MSA", "PO", "OTHER_CONTRACT"]}
         onUpload={uploadProjectDocument}
       />
+      </FeatureDialog>
     </section>
   );
 }

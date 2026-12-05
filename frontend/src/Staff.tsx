@@ -15,6 +15,7 @@ import {
   type TenantRole,
 } from "./api";
 import { useAuth } from "./auth";
+import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
 
 type DraftColumn = {
   key: string;
@@ -77,6 +78,7 @@ export function Staff() {
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [lastInviteEmail, setLastInviteEmail] = useState<string | null>(null);
   const [editing, setEditing] = useState<StaffMember | null>(null);
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editRole, setEditRole] = useState("");
   const [editStatus, setEditStatus] = useState("ACTIVE");
@@ -253,6 +255,7 @@ export function Staff() {
     setEditStatus(member.status);
     setEditPassword("");
     setNotice(null);
+    setActiveFeature("edit");
   }
 
   function markDirty(roleId: string) {
@@ -419,7 +422,7 @@ export function Staff() {
         <p className="eyebrow">Administration</p>
         <h1>User management</h1>
         <p>
-          Configure custom roles in a permissions matrix, then invite staff and assign those roles.
+          Choose a feature below to configure roles, invite users, or manage directory credentials.
           Company Administrator and Operations Manager remain elevated membership types with full
           company access.
         </p>
@@ -437,14 +440,39 @@ export function Staff() {
         </div>
       ) : (
         <>
-          <div className="card form-section role-matrix-card">
-            <div className="form-section-heading">
-              <h2>1. Role permissions matrix</h2>
-              <p className="muted">
-                Rows are features from the permission catalog. Columns are role names — elevated
-                types are read-only; custom roles are editable. Add a column to create a new role.
-              </p>
-            </div>
+          <FeatureHub
+            tiles={
+              [
+                {
+                  id: "matrix",
+                  title: "Role permissions",
+                  description: "Edit the permissions matrix and create custom roles.",
+                },
+                {
+                  id: "invite",
+                  title: "Invite user",
+                  description: "Send a secure enrollment link with a role assignment.",
+                },
+                {
+                  id: "directory",
+                  title: "Company directory",
+                  description: "Review active and pending memberships for this workspace.",
+                  meta: `${staff.data?.length ?? 0} users`,
+                },
+              ] satisfies FeatureTile[]
+            }
+            activeId={activeFeature}
+            onSelect={setActiveFeature}
+          />
+
+          <FeatureDialog
+            open={activeFeature === "matrix"}
+            title="Role permissions matrix"
+            description="Rows are features from the permission catalog. Columns are role names — elevated types are read-only; custom roles are editable."
+            onClose={() => setActiveFeature(null)}
+            wide
+          >
+          <div className="role-matrix-card">
 
             {(roles.isLoading || catalog.isLoading) && (
               <p className="muted">Loading roles and permission catalog…</p>
@@ -677,15 +705,15 @@ export function Staff() {
               </button>
             </div>
           </div>
+          </FeatureDialog>
 
-          <form className="card form-section" onSubmit={onSubmit}>
-            <div className="form-section-heading">
-              <h2>2. Invite user</h2>
-              <p className="muted">
-                Assign an elevated membership or a custom permission role. Recipients complete
-                enrollment through a secure link.
-              </p>
-            </div>
+          <FeatureDialog
+            open={activeFeature === "invite"}
+            title="Invite user"
+            description="Assign an elevated membership or a custom permission role. Recipients complete enrollment through a secure link."
+            onClose={() => setActiveFeature(null)}
+          >
+          <form onSubmit={onSubmit}>
             <div className="form-grid">
               <label className="field">
                 <span>Full name</span>
@@ -770,12 +798,15 @@ export function Staff() {
               </div>
             </div>
           </form>
+          </FeatureDialog>
 
-          <div className="card form-section">
-            <div className="form-section-heading">
-              <h2>3. Company directory</h2>
-              <p className="muted">Active and pending memberships for this workspace.</p>
-            </div>
+          <FeatureDialog
+            open={activeFeature === "directory"}
+            title="Company directory"
+            description="Active and pending memberships for this workspace."
+            onClose={() => setActiveFeature(null)}
+            wide
+          >
             {staff.isLoading && <p className="muted">Loading directory…</p>}
             {staff.error && !accessDenied && (
               <p className="error">{(staff.error as Error).message}</p>
@@ -831,20 +862,24 @@ export function Staff() {
                 </table>
               </div>
             )}
-          </div>
+          </FeatureDialog>
 
+          <FeatureDialog
+            open={activeFeature === "edit" && Boolean(editing)}
+            title="Edit credential"
+            description={editing?.email}
+            onClose={() => {
+              setEditing(null);
+              setActiveFeature(null);
+            }}
+          >
           {editing && (
             <form
-              className="card form-section"
               onSubmit={(event) => {
                 event.preventDefault();
                 update.mutate();
               }}
             >
-              <div className="form-section-heading">
-                <h2>4. Edit credential</h2>
-                <p className="muted">{editing.email}</p>
-              </div>
               <div className="form-grid">
                 <label className="field">
                   <span>Full name</span>
@@ -891,13 +926,21 @@ export function Staff() {
                   <button type="submit" disabled={update.isPending}>
                     {update.isPending ? "Saving…" : "Save changes"}
                   </button>
-                  <button type="button" className="ghost-ink" onClick={() => setEditing(null)}>
+                  <button
+                    type="button"
+                    className="ghost-ink"
+                    onClick={() => {
+                      setEditing(null);
+                      setActiveFeature(null);
+                    }}
+                  >
                     Cancel
                   </button>
                 </div>
               </div>
             </form>
           )}
+          </FeatureDialog>
         </>
       )}
     </section>

@@ -10,6 +10,7 @@ import {
   type PlatformCredential,
   type PlatformTenant,
 } from "./api";
+import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
 
 const ROLE_OPTIONS = [
   { value: "COMPANY_ADMIN", label: "Company Administrator" },
@@ -92,6 +93,7 @@ export function PlatformCredentials() {
   const [sendInvite, setSendInvite] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState<PlatformCredential | null>(null);
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editEmail, setEditEmail] = useState("");
   const [editRole, setEditRole] = useState("COMPANY_ADMIN");
@@ -208,6 +210,7 @@ export function PlatformCredentials() {
     );
     setEditPassword("");
     setNotice(null);
+    setActiveFeature("edit");
   }
 
   function quickStatus(row: PlatformCredential, status: "ACTIVE" | "DISABLED") {
@@ -373,14 +376,45 @@ export function PlatformCredentials() {
         )}
       </section>
 
-      <section className="card form-section">
-        <div className="form-section-heading">
-          <h2>Add user</h2>
-          <p className="muted">
-            Provision a company administrator or operations manager. Set a temporary password, or
-            send an enrollment email.
-          </p>
-        </div>
+      <FeatureHub
+        tiles={
+          [
+            {
+              id: "add",
+              title: "Add user",
+              description: "Provision a company admin or operations manager.",
+            },
+            {
+              id: "admins",
+              title: "Company credentials",
+              description: `Administrators and managers for ${selectedLabel}.`,
+              meta: `${companyAdmins.length} users`,
+            },
+            {
+              id: "employees",
+              title: "Employee list",
+              description: `Non-admin memberships for ${selectedLabel}.`,
+              meta: `${employees.length} users`,
+            },
+          ] satisfies FeatureTile[]
+        }
+        activeId={activeFeature}
+        onSelect={setActiveFeature}
+      />
+
+      {notice && (
+        <p className="success-note" role="status">
+          {notice}
+        </p>
+      )}
+
+      <FeatureDialog
+        open={activeFeature === "add"}
+        title="Add user"
+        description="Provision a company administrator or operations manager. Set a temporary password, or send an enrollment email."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
         <form className="form-grid" onSubmit={onCreate}>
           <label className="field">
             <span>Company</span>
@@ -451,21 +485,15 @@ export function PlatformCredentials() {
             </button>
           </div>
         </form>
-      </section>
+      </FeatureDialog>
 
-      {notice && (
-        <p className="success-note" role="status">
-          {notice}
-        </p>
-      )}
-
-      <section className="card form-section">
-        <div className="form-section-heading">
-          <h2>Company credentials</h2>
-          <p className="muted">
-            Company administrators and operations managers for {selectedLabel}.
-          </p>
-        </div>
+      <FeatureDialog
+        open={activeFeature === "admins"}
+        title="Company credentials"
+        description={`Company administrators and operations managers for ${selectedLabel}.`}
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
         <label className="field filter-field">
           <span>Search users</span>
           <input
@@ -477,27 +505,30 @@ export function PlatformCredentials() {
         {credentials.isLoading && <p className="muted">Loading credentials…</p>}
         {credentials.error && <p className="error">{(credentials.error as Error).message}</p>}
         {!credentials.isLoading && renderUserRows(companyAdmins)}
-      </section>
+      </FeatureDialog>
 
-      <section className="card form-section">
-        <div className="form-section-heading">
-          <h2>Employee list</h2>
-          <p className="muted">
-            Non-admin memberships for {selectedLabel}. Edit email or password, block, activate, or
-            delete.
-          </p>
-        </div>
+      <FeatureDialog
+        open={activeFeature === "employees"}
+        title="Employee list"
+        description={`Non-admin memberships for ${selectedLabel}. Edit email or password, block, activate, or delete.`}
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
         {!credentials.isLoading && renderUserRows(employees)}
-      </section>
+      </FeatureDialog>
 
+      <FeatureDialog
+        open={activeFeature === "edit" && Boolean(editing)}
+        title="Edit credential"
+        description={editing ? `${editing.email} · ${editing.tenant_name}` : undefined}
+        onClose={() => {
+          setEditing(null);
+          setActiveFeature(null);
+        }}
+        wide
+      >
       {editing && (
-        <section className="card form-section">
-          <div className="form-section-heading">
-            <h2>Edit credential</h2>
-            <p className="muted">
-              {editing.email} · {editing.tenant_name}
-            </p>
-          </div>
+        <section>
           <form
             className="form-grid"
             onSubmit={(event) => {
@@ -562,7 +593,10 @@ export function PlatformCredentials() {
                 type="button"
                 className="ghost-ink"
                 disabled={remove.isPending}
-                onClick={() => setEditing(null)}
+                onClick={() => {
+                  setEditing(null);
+                  setActiveFeature(null);
+                }}
               >
                 Cancel
               </button>
@@ -597,6 +631,7 @@ export function PlatformCredentials() {
           </form>
         </section>
       )}
+      </FeatureDialog>
     </div>
   );
 }

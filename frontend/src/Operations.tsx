@@ -21,6 +21,7 @@ import {
   uploadProjectDocument,
 } from "./api";
 import { useAuth } from "./auth";
+import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
 
 const phone = z.string().regex(/^\+[1-9]\d{7,14}$/, "Use E.164 format").or(z.literal(""));
 const optionalUrl = z.url("Enter a complete URL").or(z.literal(""));
@@ -798,6 +799,7 @@ export function VendorsPage() {
 
 export function MappingPage() {
   const { session } = useAuth();
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
   const email = session?.email ?? "";
   const queryClient = useQueryClient();
   const clients = useQuery({ queryKey: ["acme-demo", "clients"], queryFn: listClients });
@@ -903,16 +905,57 @@ export function MappingPage() {
     <OnboardingPage
       current="mapping"
       title="Mapping"
-      subtitle="Connect workers to projects and clients. Build the commercial chain, then allocate people."
+      subtitle="Choose a mapping feature below to review chains, create projects, assign workers, or attach contracts."
     >
-      <aside className="card form-section">
-        <div className="form-section-heading">
-          <h2>How mapping works</h2>
-          <p className="muted">
-            Client → Implementation → Vendor → Project, then Worker → Project (inherits client).
-            Create masters under Clients, Implementations, and Vendors first when needed.
-          </p>
-        </div>
+      <FeatureHub
+        tiles={
+          [
+            {
+              id: "guide",
+              title: "How mapping works",
+              description: "Client → implementation → vendor → project, then worker allocation.",
+            },
+            {
+              id: "chains",
+              title: "Project chains",
+              description: "Review current commercial project chains.",
+              meta: `${projects.data?.length ?? 0} projects`,
+            },
+            {
+              id: "links",
+              title: "Worker links",
+              description: "See worker ↔ project ↔ client assignments.",
+            },
+            {
+              id: "project",
+              title: "Create project",
+              description: "Map a new project through the commercial chain.",
+            },
+            {
+              id: "assign",
+              title: "Assign worker",
+              description: "Link an employee to a project for timesheets.",
+            },
+            {
+              id: "docs",
+              title: "Contract documents",
+              description: "Upload project contract files.",
+            },
+          ] satisfies FeatureTile[]
+        }
+        activeId={activeFeature}
+        onSelect={setActiveFeature}
+      />
+
+      <FeatureDialog
+        open={activeFeature === "guide"}
+        title="How mapping works"
+        description="Client → Implementation → Vendor → Project, then Worker → Project (inherits client)."
+        onClose={() => setActiveFeature(null)}
+      >
+        <p className="muted">
+          Create masters under Clients, Implementations, and Vendors first when needed.
+        </p>
         <p className="muted">
           Related pages:{" "}
           <Link to="/operations/clients">Clients</Link>
@@ -923,11 +966,16 @@ export function MappingPage() {
           {" · "}
           <Link to="/workforce/employees">Employees</Link>
         </p>
-      </aside>
+      </FeatureDialog>
 
-      <aside className="card form-section record-summary">
-        <div className="form-section-heading">
-          <h2>1. Current project chains</h2>
+      <FeatureDialog
+        open={activeFeature === "chains"}
+        title="Current project chains"
+        description="Commercial chains already saved for this workspace."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
+      <aside className="record-summary">
           <p className="muted">Each project inherits its client, implementation, and vendor.</p>
         </div>
         {projects.isLoading && <p className="muted">Loading projects…</p>}
@@ -955,12 +1003,16 @@ export function MappingPage() {
           </ul>
         )}
       </aside>
+      </FeatureDialog>
 
-      <aside className="card form-section record-summary">
-        <div className="form-section-heading">
-          <h2>2. Worker ↔ project ↔ client</h2>
-          <p className="muted">Active assignments used for timesheet setups.</p>
-        </div>
+      <FeatureDialog
+        open={activeFeature === "links"}
+        title="Worker ↔ project ↔ client"
+        description="Active assignments used for timesheet setups."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
+      <aside className="record-summary">
         {assignments.isLoading && <p className="muted">Loading assignments…</p>}
         {assignments.error && (
           <p className="error" role="alert">
@@ -968,7 +1020,7 @@ export function MappingPage() {
           </p>
         )}
         {!assignments.isLoading && !assignments.data?.length && (
-          <p className="muted">No worker assignments yet. Use section 4 below.</p>
+          <p className="muted">No worker assignments yet. Open Assign worker to create one.</p>
         )}
         {!!assignments.data?.length && (
           <ul>
@@ -986,14 +1038,22 @@ export function MappingPage() {
           </ul>
         )}
       </aside>
+      </FeatureDialog>
 
+      <FeatureDialog
+        open={activeFeature === "project"}
+        title="Create project"
+        description="Select client → implementation → vendor, then capture delivery details."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
       <form
         className="onboarding-stack"
         onSubmit={projectForm.handleSubmit((value) => projectMutation.mutate(value))}
       >
         <FormSection
-          title="3. Create project (commercial mapping)"
-          description="Select client → implementation → vendor, then capture delivery details."
+          title="Commercial mapping"
+          description="Build the client → implementation → vendor → project chain."
         >
           <Field label="Client">
             <select {...projectForm.register("client_id")}>
@@ -1092,18 +1152,19 @@ export function MappingPage() {
           </button>
         </div>
       </form>
+      </FeatureDialog>
 
+      <FeatureDialog
+        open={activeFeature === "assign"}
+        title="Assign worker to project"
+        description="Link an employee to a project. The assignment stores worker → project → client for timesheet setups. Visa expiry is suggested as the end date when available."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
       <form
-        className="card form-section assignment-card"
+        className="assignment-card"
         onSubmit={assignment.handleSubmit((value) => assignmentMutation.mutate(value))}
       >
-        <div className="form-section-heading">
-          <h2>4. Assign worker to project</h2>
-          <p className="muted">
-            Link an employee to a project. The assignment stores worker → project → client for
-            timesheet setups. Visa expiry is suggested as the end date when available.
-          </p>
-        </div>
         <div className="form-grid">
           <Field label="Employee">
             <select {...assignment.register("worker_id")}>
@@ -1165,14 +1226,16 @@ export function MappingPage() {
           </button>
         </div>
       </form>
+      </FeatureDialog>
 
-      <div className="card form-section">
-        <div className="form-section-heading">
-          <h2>5. Project contract documents</h2>
-          <p className="muted">Attach MSA / PO files to an existing mapped project.</p>
-        </div>
+      <FeatureDialog
+        open={activeFeature === "docs"}
+        title="Project contract documents"
+        description="Attach MSA / PO files to an existing mapped project."
+        onClose={() => setActiveFeature(null)}
+      >
         <ProjectDocumentUpload projects={projects.data ?? []} />
-      </div>
+      </FeatureDialog>
     </OnboardingPage>
   );
 }

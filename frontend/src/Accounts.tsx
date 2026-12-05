@@ -28,6 +28,7 @@ import {
   submitInvoiceReview,
   type InvoiceDetail,
 } from "./api";
+import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
 import { useAuth } from "./auth";
 import { formatMoney } from "./format";
 
@@ -113,15 +114,57 @@ export function Accounts() {
     onSuccess: refresh,
   });
   const isFinance = true;
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
 
   return (
     <section className="page-stack">
       <div className="page-heading">
         <p className="eyebrow">Accounts receivable</p>
         <h1>Invoices and payments</h1>
-        <p>Approved-time billing, immutable issue snapshots, credits, allocations, and reversals.</p>
+        <p>Choose a billing feature below to work with invoices, payments, or setup.</p>
         {session?.email && <p className="session-inline">Signed in as {email}</p>}
       </div>
+
+      <FeatureHub
+        tiles={
+          [
+            {
+              id: "register",
+              title: "Invoice register",
+              description: "Browse draft through issued invoices for this workspace.",
+              meta: `${invoices.data?.length ?? 0} invoices`,
+            },
+            {
+              id: "calculate",
+              title: "Approved job sheets",
+              description: "Select approved time and calculate a draft invoice.",
+            },
+            {
+              id: "invoice",
+              title: "Selected invoice",
+              description: "Review, issue, credit, or download the active record.",
+              meta: selectedId ? "Open" : "None selected",
+            },
+            {
+              id: "payment",
+              title: "Record payment",
+              description: "Post a bank transfer against a client balance.",
+            },
+            {
+              id: "ledger",
+              title: "Payment ledger",
+              description: "Allocations and reversals for posted payments.",
+            },
+          ] satisfies FeatureTile[]
+        }
+        activeId={activeFeature}
+        onSelect={(id) => {
+          setActiveFeature(id);
+          if (id === "invoice" && !selectedId && invoices.data?.[0]) {
+            setSelectedId(invoices.data[0].id);
+          }
+        }}
+      />
 
       {isFinance && (entities.data?.length ?? 0) === 0 && (
         <div className="card form-section empty-state">
@@ -187,12 +230,12 @@ export function Accounts() {
         </div>
       )}
 
-      <div className="workspace-grid">
-        <div className="card form-section">
-          <div className="form-section-heading">
-            <h2>1. Invoice register</h2>
-            <p className="muted">Draft through issued invoices for this workspace.</p>
-          </div>
+      <FeatureDialog
+        open={activeFeature === "register"}
+        title="Invoice register"
+        description="Draft through issued invoices for this workspace."
+        onClose={() => setActiveFeature(null)}
+      >
           {invoices.data?.map((invoice) => (
             <article className="application" key={invoice.id}>
               <div>
@@ -200,18 +243,26 @@ export function Accounts() {
                 <h3>{invoice.invoice_number ?? `Draft ${invoice.id.slice(0, 8)}`}</h3>
                 <p>{money(invoice.total_minor, invoice.currency)} · due {invoice.due_date ?? "on issue"}</p>
               </div>
-              <button onClick={() => setSelectedId(invoice.id)}>Open</button>
+              <button
+                onClick={() => {
+                  setSelectedId(invoice.id);
+                  setActiveFeature("invoice");
+                }}
+              >
+                Open
+              </button>
             </article>
           ))}
           {invoices.error && <p className="error">{invoices.error.message}</p>}
-        </div>
+      </FeatureDialog>
 
         {isFinance && (
-          <div className="card form-section">
-            <div className="form-section-heading">
-              <h2>Approved job sheets</h2>
-              <p className="muted">Select approved time to calculate a draft invoice.</p>
-            </div>
+          <FeatureDialog
+            open={activeFeature === "calculate"}
+            title="Approved job sheets"
+            description="Select approved time to calculate a draft invoice."
+            onClose={() => setActiveFeature(null)}
+          >
             {eligible.data?.map((source) => (
               <label className="checkbox" key={source.version_id}>
                 <input
@@ -239,16 +290,18 @@ export function Accounts() {
                 refresh(invoice);
               });
             }}>Calculate invoice draft</button>
-          </div>
+          </FeatureDialog>
         )}
-      </div>
 
+      <FeatureDialog
+        open={activeFeature === "invoice" && Boolean(selected.data)}
+        title="Selected invoice"
+        description="Review, issue, credit, or download the active record."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
       {selected.data && (
-        <div className="card form-section">
-          <div className="form-section-heading">
-            <h2>2. Selected invoice</h2>
-            <p className="muted">Review, issue, credit, or download the active record.</p>
-          </div>
+        <>
           <span className="badge">{selected.data.status}</span>
           <h3>{selected.data.invoice_number ?? "Draft invoice"}</h3>
           <p>
@@ -306,12 +359,19 @@ export function Accounts() {
           )}
           {[submitReview.error, review.error, issue.error, send.error].filter(Boolean).map((error, index) =>
             <p className="error" key={index}>{error?.message}</p>)}
-        </div>
+        </>
       )}
+      </FeatureDialog>
 
       {isFinance && (
-        <div className="workspace-grid">
-          <form className="card form-section form-grid" onSubmit={(event) => {
+        <>
+          <FeatureDialog
+            open={activeFeature === "payment"}
+            title="Record payment"
+            description="Post a bank transfer against a client balance."
+            onClose={() => setActiveFeature(null)}
+          >
+          <form className="form-grid" onSubmit={(event) => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);
             createPayment({
@@ -323,21 +383,20 @@ export function Accounts() {
               external_reference: data.get("reference"),
             }, email).then(() => refresh());
           }}>
-            <div className="form-section-heading">
-              <h2>3. Record payment</h2>
-              <p className="muted">Post a bank transfer against a client balance.</p>
-            </div>
             <label className="field">Client ID<input name="client_id" required /></label>
             <label className="field">Received date<input name="received_date" type="date" required /></label>
             <label className="field">Amount (minor units)<input name="amount_minor" type="number" min={1} required /></label>
             <label className="field">Bank reference<input name="reference" required /></label>
             <button>Post payment</button>
           </form>
-          <div className="card form-section">
-            <div className="form-section-heading">
-              <h2>4. Payment ledger</h2>
-              <p className="muted">Allocations and reversals for posted payments.</p>
-            </div>
+          </FeatureDialog>
+          <FeatureDialog
+            open={activeFeature === "ledger"}
+            title="Payment ledger"
+            description="Allocations and reversals for posted payments."
+            onClose={() => setActiveFeature(null)}
+            wide
+          >
             {payments.data?.map((payment) => (
               <article className="application" key={payment.id}>
                 <div>
@@ -375,14 +434,14 @@ export function Accounts() {
                 ))}
               </div>
             )}
-          </div>
-        </div>
+          </FeatureDialog>
+        </>
       )}
 
       {isFinance && (
         <details className="card form-section" id="billing-setup" open={(entities.data?.length ?? 0) === 0}>
           <summary>
-            <strong>5. Billing setup</strong>
+            <strong>Billing setup</strong>
             <span className="muted"> — legal entities, terms, and rates</span>
           </summary>
           <p className="muted">{entities.data?.length ?? 0} legal entity record(s), {projects.data?.length ?? 0} project(s), {assignments.data?.length ?? 0} assignment(s).</p>
