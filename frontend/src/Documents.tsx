@@ -26,22 +26,6 @@ import {
   uploadRepositoryDocument,
 } from "./api";
 
-function DocumentPageLinks({ current }: { current: "upload" | "repository" | "settings" }) {
-  return (
-    <nav className="doc-page-links" aria-label="Document pages">
-      <Link to="/documents/upload" className={current === "upload" ? "active" : undefined}>
-        Upload
-      </Link>
-      <Link to="/documents" className={current === "repository" ? "active" : undefined}>
-        Repository
-      </Link>
-      <Link to="/documents/settings" className={current === "settings" ? "active" : undefined}>
-        Settings
-      </Link>
-    </nav>
-  );
-}
-
 function CategoriesEmptyState() {
   const queryClient = useQueryClient();
   return (
@@ -99,16 +83,39 @@ function CategoriesEmptyState() {
 export function DocumentUpload() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
   // BUG-10: share cache with Mapping/Operations via acme-demo prefix.
-  const categories = useQuery({ queryKey: ["document-categories"], queryFn: listDocumentCategories });
-  const policies = useQuery({ queryKey: ["retention-policies"], queryFn: listRetentionPolicies });
-  const clients = useQuery({ queryKey: ["acme-demo", "clients"], queryFn: listClients });
+  const needForm = activeFeature === "upload";
+  const categories = useQuery({
+    queryKey: ["document-categories"],
+    queryFn: listDocumentCategories,
+    enabled: needForm || activeFeature === null,
+  });
+  const policies = useQuery({
+    queryKey: ["retention-policies"],
+    queryFn: listRetentionPolicies,
+    enabled: needForm,
+  });
+  const clients = useQuery({
+    queryKey: ["acme-demo", "clients"],
+    queryFn: listClients,
+    enabled: needForm,
+  });
   const implementations = useQuery({
     queryKey: ["acme-demo", "implementations"],
     queryFn: () => listImplementations(),
+    enabled: needForm,
   });
-  const vendors = useQuery({ queryKey: ["acme-demo", "vendors"], queryFn: listVendors });
-  const projects = useQuery({ queryKey: ["acme-demo", "projects"], queryFn: listProjects });
+  const vendors = useQuery({
+    queryKey: ["acme-demo", "vendors"],
+    queryFn: listVendors,
+    enabled: needForm,
+  });
+  const projects = useQuery({
+    queryKey: ["acme-demo", "projects"],
+    queryFn: listProjects,
+    enabled: needForm,
+  });
 
   const upload = useMutation({
     mutationFn: uploadRepositoryDocument,
@@ -130,22 +137,38 @@ export function DocumentUpload() {
     ...(vendors.data ?? []).map((item) => ["VENDOR", item.id, item.legal_name] as const),
   ];
 
+  const uploadTiles = useMemo(
+    (): FeatureTile[] => [
+      {
+        id: "upload",
+        title: "Secure upload",
+        description: "Versioned intake with owner, category, and retention.",
+        meta: `${categories.data?.length ?? 0} categories`,
+      },
+    ],
+    [categories.data?.length],
+  );
+
   return (
     <section className="page-stack">
       <div className="page-heading">
         <p className="eyebrow">Document governance</p>
         <h1>Upload a document</h1>
-        <p>Versioned intake with owner, category, and retention.</p>
-        <DocumentPageLinks current="upload" />
+        <p>Choose a feature below to start a secure contract upload.</p>
       </div>
+
+      <FeatureHub tiles={uploadTiles} activeId={activeFeature} onSelect={setActiveFeature} />
 
       {(!categories.data || categories.data.length === 0) && <CategoriesEmptyState />}
 
-      <form className="card form-section form-grid" onSubmit={submitUpload}>
-        <div className="form-section-heading">
-          <h2>Secure upload</h2>
-          <p className="muted">PDF, PNG, or JPEG — max 20 MB.</p>
-        </div>
+      <FeatureDialog
+        open={activeFeature === "upload"}
+        title="Secure upload"
+        description="PDF, PNG, or JPEG — max 20 MB."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
+      <form className="form-grid" onSubmit={submitUpload}>
         <label className="field">
           Title
           <input name="title" minLength={2} required />
@@ -227,13 +250,13 @@ export function DocumentUpload() {
           {upload.isPending ? "Validating…" : "Upload securely"}
         </button>
       </form>
+      </FeatureDialog>
     </section>
   );
 }
 
 export function DocumentRepository() {
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(searchParams.get("selected"));
@@ -263,19 +286,9 @@ export function DocumentRepository() {
     (): FeatureTile[] => [
       {
         id: "browse",
-        title: "Repository",
+        title: "Browse contracts",
         description: "Search, open, and govern stored contract files.",
         meta: `${documents.data?.length ?? 0} documents`,
-      },
-      {
-        id: "upload-link",
-        title: "Upload",
-        description: "Open the secure upload page for a new document.",
-      },
-      {
-        id: "settings-link",
-        title: "Settings",
-        description: "Categories, retention, and disposal configuration.",
       },
     ],
     [documents.data?.length],
@@ -310,29 +323,14 @@ export function DocumentRepository() {
       <div className="page-heading">
         <p className="eyebrow">Document governance</p>
         <h1>Contracts repository</h1>
-        <p>Choose a feature below to search records or open upload and settings.</p>
-        <DocumentPageLinks current="repository" />
+        <p>Open browse to search records and manage holds, versions, and disposal.</p>
       </div>
 
-      <FeatureHub
-        tiles={repoTiles}
-        activeId={activeFeature}
-        onSelect={(id) => {
-          if (id === "upload-link") {
-            navigate("/documents/upload");
-            return;
-          }
-          if (id === "settings-link") {
-            navigate("/documents/settings");
-            return;
-          }
-          setActiveFeature(id);
-        }}
-      />
+      <FeatureHub tiles={repoTiles} activeId={activeFeature} onSelect={setActiveFeature} />
 
       <FeatureDialog
         open={activeFeature === "browse"}
-        title="Repository"
+        title="Browse contracts"
         description="Search and open governed records."
         onClose={() => {
           setActiveFeature(null);
@@ -530,30 +528,70 @@ export function DocumentRepository() {
 
 export function DocumentSettings() {
   const queryClient = useQueryClient();
-  const categories = useQuery({ queryKey: ["document-categories"], queryFn: listDocumentCategories });
-  const policies = useQuery({ queryKey: ["retention-policies"], queryFn: listRetentionPolicies });
-  const disposals = useQuery({ queryKey: ["disposal-jobs"], queryFn: listDisposalJobs });
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const wantCategories = activeFeature === "categories" || activeFeature === null;
+  const wantRetention = activeFeature === "retention";
+  const wantDisposal = activeFeature === "disposal";
+  const categories = useQuery({
+    queryKey: ["document-categories"],
+    queryFn: listDocumentCategories,
+    enabled: wantCategories || wantRetention,
+  });
+  const policies = useQuery({
+    queryKey: ["retention-policies"],
+    queryFn: listRetentionPolicies,
+    enabled: wantRetention || activeFeature === null,
+  });
+  const disposals = useQuery({
+    queryKey: ["disposal-jobs"],
+    queryFn: listDisposalJobs,
+    enabled: wantDisposal,
+  });
+
+  const settingsTiles = useMemo(
+    (): FeatureTile[] => [
+      {
+        id: "categories",
+        title: "Categories",
+        description: "Document types and sensitivity for repository intake.",
+        meta: `${categories.data?.length ?? 0} categories`,
+      },
+      {
+        id: "retention",
+        title: "Retention policies",
+        description: "Archive and disposal rules for stored contracts.",
+        meta: `${policies.data?.length ?? 0} policies`,
+      },
+      {
+        id: "disposal",
+        title: "Disposal requests",
+        description: "Review outstanding disposal jobs for this tenant.",
+        meta: `${disposals.data?.length ?? 0} requests`,
+      },
+    ],
+    [categories.data?.length, policies.data?.length, disposals.data?.length],
+  );
 
   return (
     <section className="page-stack">
       <div className="page-heading">
         <p className="eyebrow">Document governance</p>
         <h1>Document settings</h1>
-        <p>Categories, retention policies, and disposal requests for this tenant.</p>
-        <DocumentPageLinks current="settings" />
+        <p>Choose a feature below to manage categories, retention, or disposal.</p>
       </div>
 
-      {(!categories.data || categories.data.length === 0) && <CategoriesEmptyState />}
+      <FeatureHub tiles={settingsTiles} activeId={activeFeature} onSelect={setActiveFeature} />
 
-      <div className="card form-section">
-        <div className="form-section-heading">
-          <h2>Repository configuration</h2>
-          <p className="muted">
-            {categories.data?.length ?? 0} categor{(categories.data?.length ?? 0) === 1 ? "y" : "ies"} ·{" "}
-            {policies.data?.length ?? 0} retention polic{(policies.data?.length ?? 0) === 1 ? "y" : "ies"} ·{" "}
-            {disposals.data?.length ?? 0} disposal request(s).
-          </p>
-        </div>
+      {(!categories.data || categories.data.length === 0) && activeFeature === "categories" && (
+        <CategoriesEmptyState />
+      )}
+
+      <FeatureDialog
+        open={activeFeature === "categories"}
+        title="Categories"
+        description="Document types and sensitivity for repository intake."
+        onClose={() => setActiveFeature(null)}
+      >
         <div className="button-row">
           <button
             type="button"
@@ -568,25 +606,9 @@ export function DocumentSettings() {
           >
             Add custom contract category
           </button>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() =>
-              createRetentionPolicy({
-                name: `Seven-year archive ${Date.now()}`,
-                retention_days: 2557,
-                disposal_action: "ARCHIVE",
-                review_required: true,
-              }).then(() => queryClient.invalidateQueries({ queryKey: ["retention-policies"] }))
-            }
-          >
-            Add seven-year retention policy
-          </button>
         </div>
-
-        {categories.data && categories.data.length > 0 && (
+        {categories.data && categories.data.length > 0 ? (
           <div className="doc-config-list">
-            <h3>Categories</h3>
             <ul>
               {categories.data.map((item) => (
                 <li key={item.id}>
@@ -599,11 +621,34 @@ export function DocumentSettings() {
               ))}
             </ul>
           </div>
+        ) : (
+          <p className="muted">No categories yet.</p>
         )}
+      </FeatureDialog>
 
-        {policies.data && policies.data.length > 0 && (
+      <FeatureDialog
+        open={activeFeature === "retention"}
+        title="Retention policies"
+        description="Archive and disposal rules for stored contracts."
+        onClose={() => setActiveFeature(null)}
+      >
+        <div className="button-row">
+          <button
+            type="button"
+            onClick={() =>
+              createRetentionPolicy({
+                name: `Seven-year archive ${Date.now()}`,
+                retention_days: 2557,
+                disposal_action: "ARCHIVE",
+                review_required: true,
+              }).then(() => queryClient.invalidateQueries({ queryKey: ["retention-policies"] }))
+            }
+          >
+            Add seven-year retention policy
+          </button>
+        </div>
+        {policies.data && policies.data.length > 0 ? (
           <div className="doc-config-list">
-            <h3>Retention policies</h3>
             <ul>
               {policies.data.map((item) => (
                 <li key={item.id}>
@@ -616,8 +661,37 @@ export function DocumentSettings() {
               ))}
             </ul>
           </div>
+        ) : (
+          <p className="muted">No retention policies yet.</p>
         )}
-      </div>
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={activeFeature === "disposal"}
+        title="Disposal requests"
+        description="Outstanding disposal jobs for this tenant."
+        onClose={() => setActiveFeature(null)}
+      >
+        {disposals.isLoading && <p className="muted">Loading disposal requests…</p>}
+        {disposals.data && disposals.data.length > 0 ? (
+          <div className="doc-config-list">
+            <ul>
+              {disposals.data.map((item) => (
+                <li key={item.id}>
+                  <strong>{item.status}</strong>
+                  <span className="muted">
+                    {" "}
+                    · {item.id.slice(0, 8)}
+                    {item.reason ? ` · ${item.reason}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <p className="muted">No disposal requests.</p>
+        )}
+      </FeatureDialog>
     </section>
   );
 }
