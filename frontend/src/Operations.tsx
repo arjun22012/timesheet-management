@@ -976,8 +976,7 @@ export function MappingPage() {
         wide
       >
       <aside className="record-summary">
-          <p className="muted">Each project inherits its client, implementation, and vendor.</p>
-        </div>
+        <p className="muted">Each project inherits its client, implementation, and vendor.</p>
         {projects.isLoading && <p className="muted">Loading projects…</p>}
         {projects.error && (
           <p className="error" role="alert">
@@ -985,7 +984,7 @@ export function MappingPage() {
           </p>
         )}
         {!projects.isLoading && !projects.data?.length && (
-          <p className="muted">No projects yet. Create one in section 3 below.</p>
+          <p className="muted">No projects yet. Open Create project to add one.</p>
         )}
         {!!projects.data?.length && (
           <ul>
