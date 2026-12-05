@@ -441,6 +441,17 @@ def test_generate_period_windows_cover_weekly_biweekly_monthly_custom() -> None:
         (date(2026, 6, 1), date(2026, 6, 7)),
         (date(2026, 6, 8), date(2026, 6, 14)),
     ]
+    # BUG-07: mid-week selection must clip to the picked range (not expand to full weeks).
+    weekly_clipped = generate_period_windows(
+        "WEEKLY",
+        start_date=date(2026, 6, 3),
+        end_date=date(2026, 6, 10),
+        week_start=0,
+    )
+    assert weekly_clipped == [
+        (date(2026, 6, 3), date(2026, 6, 7)),
+        (date(2026, 6, 8), date(2026, 6, 10)),
+    ]
     biweekly = generate_period_windows(
         "BIWEEKLY",
         start_date=date(2026, 6, 1),

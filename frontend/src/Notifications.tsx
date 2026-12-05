@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { Link } from "react-router";
 
 import {
@@ -12,16 +13,19 @@ import {
   type NotificationPreference,
 } from "./api";
 import { useAuth } from "./auth";
+import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
 import { formatDateTime } from "./format";
 
 export function Notifications() {
   const { session } = useAuth();
   const queryClient = useQueryClient();
   const email = session?.email ?? "";
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+
   const notifications = useQuery({
     queryKey: ["inbox-notifications", email],
     queryFn: () => listInboxNotifications(email),
-    enabled: Boolean(email),
+    enabled: Boolean(email) && (activeFeature === "inbox" || activeFeature === null),
   });
   const unread = useQuery({
     queryKey: ["inbox-unread", email],
@@ -31,7 +35,7 @@ export function Notifications() {
   const preferences = useQuery({
     queryKey: ["notification-preferences", email],
     queryFn: () => getNotificationPreferences(email),
-    enabled: Boolean(email),
+    enabled: Boolean(email) && activeFeature === "preferences",
   });
 
   const refresh = () => {
@@ -61,82 +65,110 @@ export function Notifications() {
     savePreferences.mutate(next);
   };
 
+  const tiles = useMemo(
+    (): FeatureTile[] => [
+      {
+        id: "inbox",
+        title: "Inbox",
+        description: "Unread alerts for timesheets, documents, invoices, and security.",
+        meta: unread.data ? `${unread.data.unread} unread` : undefined,
+      },
+      {
+        id: "preferences",
+        title: "Delivery preferences",
+        description: "Choose in-app and email channels per event type.",
+      },
+    ],
+    [unread.data],
+  );
+
   return (
     <section className="page-stack">
       <div className="page-heading">
         <p className="eyebrow">Notifications</p>
         <h1>Inbox and preferences</h1>
         <p>
-          Tenant-scoped alerts for timesheets, documents, invoices, and security events.
+          Choose a feature below to review alerts or adjust delivery.
           {unread.data ? ` ${unread.data.unread} unread.` : ""}
         </p>
       </div>
 
-      <div className="workspace-grid">
-        <div className="card form-section">
-          <div className="button-row" style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}>
-            <div className="form-section-heading">
-              <h2>1. Inbox</h2>
-              <p className="muted">Unread alerts for this workspace.</p>
-            </div>
-            <button
-              type="button"
-              className="secondary"
-              disabled={!unread.data?.unread || markAll.isPending}
-              onClick={() => markAll.mutate()}
-            >
-              Mark all read
-            </button>
-          </div>
-          {notifications.isLoading && <p className="muted">Loading notifications…</p>}
-          {notifications.error && <p className="error" role="alert">{notifications.error.message}</p>}
-          {notifications.data?.length === 0 && <p className="muted">No notifications yet.</p>}
-          <ul className="notification-list">
-            {notifications.data?.map((item) => (
-              <NotificationRow
-                key={item.id}
-                item={item}
-                onRead={() => markRead.mutate(item.id)}
-                pending={markRead.isPending}
-              />
-            ))}
-          </ul>
-        </div>
+      <FeatureHub tiles={tiles} activeId={activeFeature} onSelect={setActiveFeature} />
 
-        <div className="card form-section">
-          <div className="form-section-heading">
-            <h2>2. Delivery preferences</h2>
-            <p className="muted">Quiet hours and SMS are deferred. Mandatory security alerts stay on.</p>
-          </div>
-          {preferences.isLoading && <p className="muted">Loading preferences…</p>}
-          {preferences.error && <p className="error" role="alert">{preferences.error.message}</p>}
-          <ul className="preference-list">
-            {preferences.data?.map((row) => (
-              <li key={row.event_type}>
-                <strong>{row.event_type}</strong>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={row.in_app_enabled}
-                    disabled={savePreferences.isPending}
-                    onChange={() => togglePreference(row.event_type, "in_app_enabled")}
-                  />
-                  In-app
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={row.email_enabled}
-                    disabled={savePreferences.isPending}
-                    onChange={() => togglePreference(row.event_type, "email_enabled")}
-                  />
-                  Email
-                </label>
-              </li>
-            ))}
-          </ul>
+      <FeatureDialog
+        open={activeFeature === "inbox"}
+        title="Inbox"
+        description="Unread alerts for this workspace."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
+        <div className="button-row" style={{ justifyContent: "flex-end", marginBottom: "0.75rem" }}>
+          <button
+            type="button"
+            className="secondary"
+            disabled={!unread.data?.unread || markAll.isPending}
+            onClick={() => markAll.mutate()}
+          >
+            Mark all read
+          </button>
         </div>
-      </div>
+        {notifications.isLoading && <p className="muted">Loading notifications…</p>}
+        {notifications.error && (
+          <p className="error" role="alert">
+            {notifications.error.message}
+          </p>
+        )}
+        {notifications.data?.length === 0 && <p className="muted">No notifications yet.</p>}
+        <ul className="notification-list">
+          {notifications.data?.map((item) => (
+            <NotificationRow
+              key={item.id}
+              item={item}
+              onRead={() => markRead.mutate(item.id)}
+              pending={markRead.isPending}
+            />
+          ))}
+        </ul>
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={activeFeature === "preferences"}
+        title="Delivery preferences"
+        description="Quiet hours and SMS are deferred. Mandatory security alerts stay on."
+        onClose={() => setActiveFeature(null)}
+      >
+        {preferences.isLoading && <p className="muted">Loading preferences…</p>}
+        {preferences.error && (
+          <p className="error" role="alert">
+            {preferences.error.message}
+          </p>
+        )}
+        <ul className="preference-list">
+          {preferences.data?.map((row) => (
+            <li key={row.event_type}>
+              <strong>{row.event_type}</strong>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={row.in_app_enabled}
+                  disabled={savePreferences.isPending}
+                  onChange={() => togglePreference(row.event_type, "in_app_enabled")}
+                />
+                In-app
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={row.email_enabled}
+                  disabled={savePreferences.isPending}
+                  onChange={() => togglePreference(row.event_type, "email_enabled")}
+                />
+                Email
+              </label>
+            </li>
+          ))}
+        </ul>
+      </FeatureDialog>
     </section>
   );
 }

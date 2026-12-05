@@ -462,6 +462,8 @@ export function Timesheets() {
   const [filterStart, setFilterStart] = useState("");
   const [filterEnd, setFilterEnd] = useState("");
   const [generateNotice, setGenerateNotice] = useState<string | null>(null);
+  const [generateConfirmOpen, setGenerateConfirmOpen] = useState(false);
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
 
   const enabled = Boolean(userEmail && session?.tenantSlug);
@@ -498,7 +500,10 @@ export function Timesheets() {
     activeFeature === "overview";
   const needSheets = activeFeature === "manage" || activeFeature === "sheet" || Boolean(selectedId);
   const needGenerate = activeFeature === "generate" || activeFeature === "manage";
-  const needPolicy = activeFeature === "policy" || activeFeature === "assignment";
+  const needPolicy =
+    activeFeature === "policy" ||
+    activeFeature === "assignment" ||
+    activeFeature === "generate";
 
   const dashboard = useQuery({
     queryKey: ["timesheet-dashboard", userEmail, session?.tenantSlug],
@@ -608,6 +613,7 @@ export function Timesheets() {
       adminTimesheetDecision(selected.data!, decision, reviewComment, userEmail),
     onSuccess: refresh,
   });
+  const policyWeekStart = policies.data?.[0]?.week_start ?? 0;
   const generate = useMutation({
     mutationFn: () =>
       generateTimesheets(
@@ -617,6 +623,8 @@ export function Timesheets() {
           month: generateMode === "MONTH" ? generateMonth : undefined,
           start_date: needsGenerateRange ? generateStart : undefined,
           end_date: needsGenerateRange ? generateEnd : undefined,
+          // GAP-02: send policy week_start instead of hard-coded Monday.
+          week_start: policyWeekStart,
           all_employees: allEmployees,
           worker_ids: allEmployees ? undefined : selectedWorkerIds,
         },
@@ -631,10 +639,20 @@ export function Timesheets() {
             : generateMode === "MONTH"
               ? "monthly period"
               : "custom range";
-      setGenerateNotice(
-        `Generated ${result.created_count} timesheet(s) (${periodLabel}) for ${result.period_start} – ${result.period_end}` +
-          (result.existing_count ? ` (${result.existing_count} already existed)` : ""),
-      );
+      // BUG-09: honest empty-generate messaging.
+      if (result.created_count === 0) {
+        setGenerateNotice(
+          result.existing_count
+            ? `No new timesheets created — ${result.existing_count} already existed for ${result.period_start} – ${result.period_end}.`
+            : `No timesheets created for ${result.period_start} – ${result.period_end}. Check active setups, date overlap, and employee selection.`,
+        );
+      } else {
+        setGenerateNotice(
+          `Generated ${result.created_count} timesheet(s) (${periodLabel}) for ${result.period_start} – ${result.period_end}` +
+            (result.existing_count ? ` (${result.existing_count} already existed)` : ""),
+        );
+      }
+      setGenerateConfirmOpen(false);
       refresh();
     },
   });
@@ -665,32 +683,39 @@ export function Timesheets() {
     );
   }
 
+  const generateModeLabel =
+    generateMode === "WEEKLY"
+      ? "weekly"
+      : generateMode === "BIWEEKLY"
+        ? "biweekly"
+        : generateMode === "MONTH"
+          ? "monthly"
+          : "custom-range";
+  const generatePeriodText =
+    generateMode === "MONTH"
+      ? `${generateYear}-${String(generateMonth).padStart(2, "0")}`
+      : `${generateStart} to ${generateEnd}`;
+  const generateWho = allEmployees
+    ? "all eligible employees"
+    : `${selectedWorkerIds.length} selected employee(s)`;
+  const generateSheetHint =
+    generateMode === "WEEKLY" || generateMode === "BIWEEKLY"
+      ? `Employees will receive one timesheet per ${generateModeLabel} period clipped to the selected range.`
+      : "Each employee will receive one timesheet for the selected period.";
+
   function confirmGenerate() {
-    const modeLabel =
-      generateMode === "WEEKLY"
-        ? "weekly"
-        : generateMode === "BIWEEKLY"
-          ? "biweekly"
-          : generateMode === "MONTH"
-            ? "monthly"
-            : "custom-range";
-    const periodText =
-      generateMode === "MONTH"
-        ? `${generateYear}-${String(generateMonth).padStart(2, "0")}`
-        : `${generateStart} to ${generateEnd}`;
-    const who = allEmployees ? "all eligible employees" : `${selectedWorkerIds.length} selected employee(s)`;
-    const sheetHint =
-      generateMode === "WEEKLY" || generateMode === "BIWEEKLY"
-        ? `Employees will receive one timesheet per ${modeLabel} period in that range.`
-        : "Each employee will receive one timesheet for the selected period.";
-    if (
-      window.confirm(
-        `Generate ${modeLabel} timesheets for ${who} covering ${periodText}?\n\nAbout ${eligibleGenerateCount} employee(s) with active setups will be included.\n${sheetHint}`,
-      )
-    ) {
-      setGenerateNotice(null);
-      generate.mutate();
+    if (eligibleGenerateCount === 0) {
+      setGenerateNotice(
+        "No eligible employees with active setups. Add a project setup or select workers before generating.",
+      );
+      return;
     }
+    setGenerateConfirmOpen(true);
+  }
+
+  function runGenerate() {
+    setGenerateNotice(null);
+    generate.mutate();
   }
 
   const featureTiles = useMemo((): FeatureTile[] => {
@@ -1011,7 +1036,21 @@ export function Timesheets() {
               {generate.isPending ? "Generating…" : "Generate timesheets"}
             </button>
           </div>
-          {generateNotice && <p className="success-note">{generateNotice}</p>}
+          <p className="muted form-span">
+            Week alignment uses policy week_start = {policyWeekStart} (0 = Monday … 6 = Sunday).
+            Weekly and biweekly periods are clipped to your selected date range and each setup’s
+            effective dates.
+          </p>
+          {generateNotice && (
+            <p
+              className={
+                generateNotice.startsWith("Generated") ? "success-note" : "muted"
+              }
+              role="status"
+            >
+              {generateNotice}
+            </p>
+          )}
           {generate.error && (
             <p className="error" role="alert">
               {generate.error.message}
@@ -1019,6 +1058,31 @@ export function Timesheets() {
           )}
         </FeatureDialog>
       )}
+
+      <FeatureDialog
+        open={generateConfirmOpen}
+        title="Confirm generate"
+        description={`Generate ${generateModeLabel} timesheets for ${generateWho} covering ${generatePeriodText}.`}
+        onClose={() => setGenerateConfirmOpen(false)}
+      >
+        <p>
+          About {eligibleGenerateCount} employee(s) with active setups will be included.{" "}
+          {generateSheetHint}
+        </p>
+        <div className="button-row">
+          <button type="button" disabled={generate.isPending} onClick={runGenerate}>
+            {generate.isPending ? "Generating…" : "Confirm generate"}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={generate.isPending}
+            onClick={() => setGenerateConfirmOpen(false)}
+          >
+            Cancel
+          </button>
+        </div>
+      </FeatureDialog>
 
       <FeatureDialog
         open={activeFeature === "manage"}
@@ -1442,7 +1506,7 @@ export function Timesheets() {
                   key={setup.id}
                   onClick={() =>
                     inviteTimesheetWorker(setup.id, "Employee", userEmail).then((result) =>
-                      window.alert(
+                      setInviteNotice(
                         result.email_sent
                           ? `Invitation sent to ${result.email}`
                           : result.invite_url
@@ -1462,6 +1526,11 @@ export function Timesheets() {
               >
                 Run due / overdue reminders
               </button>
+              {inviteNotice && (
+                <p className="success-note" role="status">
+                  {inviteNotice}
+                </p>
+              )}
             </div>
           </FeatureDialog>
         </>

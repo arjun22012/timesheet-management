@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
+
+import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
 
 import {
   createDocumentCategory,
@@ -231,24 +233,53 @@ export function DocumentUpload() {
 
 export function DocumentRepository() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(searchParams.get("selected"));
+  const [activeFeature, setActiveFeature] = useState<string | null>(
+    searchParams.get("selected") ? "browse" : null,
+  );
+  const [holdForm, setHoldForm] = useState({ reason: "", authority: "" });
+  const [disposalReason, setDisposalReason] = useState("");
+  const [promptKind, setPromptKind] = useState<"hold" | "disposal" | null>(null);
 
   const documents = useQuery({
     queryKey: ["repository-documents", query],
     queryFn: () => listRepositoryDocuments(query),
+    enabled: activeFeature === "browse" || activeFeature === null || Boolean(selected),
   });
   const versions = useQuery({
     queryKey: ["document-versions", selected],
     queryFn: () => listDocumentVersions(selected!),
-    enabled: Boolean(selected),
+    enabled: Boolean(selected) && activeFeature === "browse",
   });
   const extractions = useQuery({
     queryKey: ["document-extractions", selected],
     queryFn: () => listExtractionJobs(selected!),
-    enabled: Boolean(selected),
+    enabled: Boolean(selected) && activeFeature === "browse",
   });
+  const repoTiles = useMemo(
+    (): FeatureTile[] => [
+      {
+        id: "browse",
+        title: "Repository",
+        description: "Search, open, and govern stored contract files.",
+        meta: `${documents.data?.length ?? 0} documents`,
+      },
+      {
+        id: "upload-link",
+        title: "Upload",
+        description: "Open the secure upload page for a new document.",
+      },
+      {
+        id: "settings-link",
+        title: "Settings",
+        description: "Categories, retention, and disposal configuration.",
+      },
+    ],
+    [documents.data?.length],
+  );
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["repository-documents"] });
@@ -279,15 +310,36 @@ export function DocumentRepository() {
       <div className="page-heading">
         <p className="eyebrow">Document governance</p>
         <h1>Contracts repository</h1>
-        <p>Search tenant-scoped records, then govern versions, holds, and disposal.</p>
+        <p>Choose a feature below to search records or open upload and settings.</p>
         <DocumentPageLinks current="repository" />
       </div>
 
-      <div className="card form-section">
-        <div className="form-section-heading">
-          <h2>Repository</h2>
-          <p className="muted">Search and open governed records.</p>
-        </div>
+      <FeatureHub
+        tiles={repoTiles}
+        activeId={activeFeature}
+        onSelect={(id) => {
+          if (id === "upload-link") {
+            navigate("/documents/upload");
+            return;
+          }
+          if (id === "settings-link") {
+            navigate("/documents/settings");
+            return;
+          }
+          setActiveFeature(id);
+        }}
+      />
+
+      <FeatureDialog
+        open={activeFeature === "browse"}
+        title="Repository"
+        description="Search and open governed records."
+        onClose={() => {
+          setActiveFeature(null);
+          setSelected(null);
+        }}
+        wide
+      >
         <label className="field">
           Search title or description
           <input value={query} onChange={(event) => setQuery(event.target.value)} />
@@ -305,90 +357,173 @@ export function DocumentRepository() {
                 </p>
               </div>
               <div className="button-row">
-                <button type="button" onClick={() => setSelected(document.id)}>
+                <button
+                  type="button"
+                  onClick={() => setSelected(document.id)}
+                >
                   Govern
                 </button>
-                <button type="button" className="secondary" onClick={() => downloadRepositoryDocument(document.id)}>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => downloadRepositoryDocument(document.id)}
+                >
                   Download
                 </button>
               </div>
             </article>
           ))}
         </div>
-        <div className="button-row">
-          <Link className="button-link" to="/documents/upload">
-            Upload a document
-          </Link>
-        </div>
-      </div>
 
-      {selected && (
-        <div className="card form-section">
-          <div className="form-section-heading">
-            <h2>Document governance</h2>
-            <p className="muted">Versions, holds, retention, and disposal for the selected record.</p>
-          </div>
-          <p>
-            <code>{selected}</code>
-          </p>
-          <p>
-            Versions:{" "}
-            {versions.data?.map((item) => `v${item.version_number} (${item.original_filename})`).join(", ") ||
-              "loading"}
-          </p>
-          <p>
-            Extraction:{" "}
-            {extractions.data?.map((item) => `${item.status}, attempt ${item.attempts}`).join(", ") || "loading"}
-          </p>
-          <form
-            className="review-actions"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const file = new FormData(event.currentTarget).get("replacement") as File;
-              if (file.size) replace.mutate({ id: selected, file });
-            }}
-          >
-            <label>
-              Replacement file
-              <input name="replacement" type="file" accept=".pdf,.png,.jpg,.jpeg" required />
-            </label>
-            <button type="submit">Upload new version</button>
-          </form>
-          <div className="button-row">
-            <button
-              type="button"
-              onClick={() => {
-                const reason = window.prompt("Legal hold reason");
-                const authority = reason && window.prompt("Authority or case reference");
-                if (reason && authority) hold.mutate({ id: selected, reason, authority });
-              }}
-            >
-              Place legal hold
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                const reason = window.prompt("Disposal reason");
-                if (reason) disposal.mutate({ id: selected, reason });
-              }}
-            >
-              Request disposal
-            </button>
-            <button type="button" className="secondary" onClick={() => retry.mutate(selected)}>
-              Retry extraction
-            </button>
-            <button type="button" className="secondary" onClick={() => setSelected(null)}>
-              Close
-            </button>
-          </div>
-          {[replace.error, hold.error, disposal.error, retry.error].filter(Boolean).map((error, index) => (
-            <p className="error" key={index}>
-              {error?.message}
+        {selected && (
+          <div className="stack-gap" style={{ marginTop: "1rem" }}>
+            <h3>Document governance</h3>
+            <p>
+              <code>{selected}</code>
             </p>
-          ))}
-        </div>
-      )}
+            <p>
+              Versions:{" "}
+              {versions.data
+                ?.map((item) => `v${item.version_number} (${item.original_filename})`)
+                .join(", ") || "loading"}
+            </p>
+            <p>
+              Extraction:{" "}
+              {extractions.data
+                ?.map((item) => `${item.status}, attempt ${item.attempts}`)
+                .join(", ") || "loading"}
+            </p>
+            <form
+              className="review-actions"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const file = new FormData(event.currentTarget).get("replacement") as File;
+                if (file.size) replace.mutate({ id: selected, file });
+              }}
+            >
+              <label>
+                Replacement file
+                <input name="replacement" type="file" accept=".pdf,.png,.jpg,.jpeg" required />
+              </label>
+              <button type="submit">Upload new version</button>
+            </form>
+            <div className="button-row">
+              <button
+                type="button"
+                onClick={() => {
+                  setHoldForm({ reason: "", authority: "" });
+                  setPromptKind("hold");
+                }}
+              >
+                Place legal hold
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setDisposalReason("");
+                  setPromptKind("disposal");
+                }}
+              >
+                Request disposal
+              </button>
+              <button type="button" className="secondary" onClick={() => retry.mutate(selected)}>
+                Retry extraction
+              </button>
+              <button type="button" className="secondary" onClick={() => setSelected(null)}>
+                Clear selection
+              </button>
+            </div>
+            {[replace.error, hold.error, disposal.error, retry.error]
+              .filter(Boolean)
+              .map((error, index) => (
+                <p className="error" key={index}>
+                  {error?.message}
+                </p>
+              ))}
+          </div>
+        )}
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={promptKind === "hold"}
+        title="Place legal hold"
+        description="Record the reason and authority for this hold."
+        onClose={() => setPromptKind(null)}
+      >
+        <form
+          className="form-grid"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!selected || !holdForm.reason.trim() || !holdForm.authority.trim()) return;
+            hold.mutate({
+              id: selected,
+              reason: holdForm.reason.trim(),
+              authority: holdForm.authority.trim(),
+            });
+            setPromptKind(null);
+          }}
+        >
+          <label className="field">
+            Reason
+            <input
+              value={holdForm.reason}
+              onChange={(event) =>
+                setHoldForm((current) => ({ ...current, reason: event.target.value }))
+              }
+              required
+            />
+          </label>
+          <label className="field">
+            Authority or case reference
+            <input
+              value={holdForm.authority}
+              onChange={(event) =>
+                setHoldForm((current) => ({ ...current, authority: event.target.value }))
+              }
+              required
+            />
+          </label>
+          <div className="button-row">
+            <button type="submit">Place hold</button>
+            <button type="button" className="secondary" onClick={() => setPromptKind(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={promptKind === "disposal"}
+        title="Request disposal"
+        description="Provide a reason for the disposal request."
+        onClose={() => setPromptKind(null)}
+      >
+        <form
+          className="form-grid"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!selected || !disposalReason.trim()) return;
+            disposal.mutate({ id: selected, reason: disposalReason.trim() });
+            setPromptKind(null);
+          }}
+        >
+          <label className="field">
+            Disposal reason
+            <input
+              value={disposalReason}
+              onChange={(event) => setDisposalReason(event.target.value)}
+              required
+            />
+          </label>
+          <div className="button-row">
+            <button type="submit">Request disposal</button>
+            <button type="button" className="secondary" onClick={() => setPromptKind(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </FeatureDialog>
     </section>
   );
 }

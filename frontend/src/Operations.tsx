@@ -296,7 +296,12 @@ function FormSection({
 
 export function ClientsPage() {
   const queryClient = useQueryClient();
-  const clients = useQuery({ queryKey: ["acme-demo", "clients"], queryFn: listClients });
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const clients = useQuery({
+    queryKey: ["acme-demo", "clients"],
+    queryFn: listClients,
+    enabled: activeFeature === "list" || activeFeature === null,
+  });
   const form = useForm<ClientForm>({
     resolver: zodResolver(clientSchema),
     defaultValues: {
@@ -318,17 +323,42 @@ export function ClientsPage() {
     onSuccess: () => {
       form.reset();
       queryClient.invalidateQueries({ queryKey: ["acme-demo", "clients"] });
+      setActiveFeature("list");
     },
   });
+  const clientTiles = useMemo(
+    (): FeatureTile[] => [
+      {
+        id: "create",
+        title: "Create client",
+        description: "Onboard a company-scoped client and commercial contacts.",
+      },
+      {
+        id: "list",
+        title: "Current clients",
+        description: "Review clients already on this workspace.",
+        meta: `${clients.data?.length ?? 0} clients`,
+      },
+    ],
+    [clients.data?.length],
+  );
 
   return (
     <OnboardingPage
       current="clients"
       title="Clients"
-      subtitle="Create a company-scoped client and its commercial contacts."
+      subtitle="Choose a feature below to create a client or review the current list."
     >
+      <FeatureHub tiles={clientTiles} activeId={activeFeature} onSelect={setActiveFeature} />
+      <FeatureDialog
+        open={activeFeature === "create"}
+        title="Create client"
+        description="Legal identity and commercial contacts."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
       <form
-        className="card form-section form-grid"
+        className="form-grid"
         onSubmit={form.handleSubmit((value) => mutation.mutate(value))}
       >
         <div className="form-section-heading">
@@ -425,20 +455,34 @@ export function ClientsPage() {
         {mutation.isSuccess && <SuccessMessage text="Client onboarded." />}
         <button disabled={mutation.isPending}>Create client</button>
       </form>
-      <RecordSummary
+      </FeatureDialog>
+      <FeatureDialog
+        open={activeFeature === "list"}
         title="Current clients"
-        rows={clients.data?.map((item) => `${item.code} · ${item.display_name}`)}
-      />
+        description="Clients already registered for this workspace."
+        onClose={() => setActiveFeature(null)}
+      >
+        <RecordSummary
+          title="Current clients"
+          rows={clients.data?.map((item) => `${item.code} · ${item.display_name}`)}
+        />
+      </FeatureDialog>
     </OnboardingPage>
   );
 }
 
 export function ImplementationsPage() {
   const queryClient = useQueryClient();
-  const clients = useQuery({ queryKey: ["acme-demo", "clients"], queryFn: listClients });
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const clients = useQuery({
+    queryKey: ["acme-demo", "clients"],
+    queryFn: listClients,
+    enabled: activeFeature === "create",
+  });
   const implementations = useQuery({
     queryKey: ["acme-demo", "implementations"],
     queryFn: () => listImplementations(),
+    enabled: activeFeature === "list" || activeFeature === null,
   });
   const form = useForm<ImplementationForm>({
     resolver: zodResolver(implementationSchema),
@@ -471,17 +515,46 @@ export function ImplementationsPage() {
     onSuccess: () => {
       form.reset();
       queryClient.invalidateQueries({ queryKey: ["acme-demo", "implementations"] });
+      setActiveFeature("list");
     },
   });
+  const implementationTiles = useMemo(
+    (): FeatureTile[] => [
+      {
+        id: "create",
+        title: "Create implementation",
+        description: "Associate delivery and support ownership with a client.",
+      },
+      {
+        id: "list",
+        title: "Current implementations",
+        description: "Review implementations already on this workspace.",
+        meta: `${implementations.data?.length ?? 0} records`,
+      },
+    ],
+    [implementations.data?.length],
+  );
 
   return (
     <OnboardingPage
       current="implementations"
       title="Implementations"
-      subtitle="Associate delivery, technology, and support ownership with a client."
+      subtitle="Choose a feature below to create an implementation or review the list."
     >
+      <FeatureHub
+        tiles={implementationTiles}
+        activeId={activeFeature}
+        onSelect={setActiveFeature}
+      />
+      <FeatureDialog
+        open={activeFeature === "create"}
+        title="Create implementation"
+        description="Delivery ownership linked to a client."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
       <form
-        className="card form-section form-grid"
+        className="form-grid"
         onSubmit={form.handleSubmit((value) => mutation.mutate(value))}
       >
         <div className="form-section-heading">
@@ -578,17 +651,30 @@ export function ImplementationsPage() {
         {mutation.isSuccess && <SuccessMessage text="Implementation onboarded." />}
         <button disabled={mutation.isPending}>Create implementation</button>
       </form>
-      <RecordSummary
+      </FeatureDialog>
+      <FeatureDialog
+        open={activeFeature === "list"}
         title="Current implementations"
-        rows={implementations.data?.map((item) => `${item.code} · ${item.name}`)}
-      />
+        description="Implementations already registered for this workspace."
+        onClose={() => setActiveFeature(null)}
+      >
+        <RecordSummary
+          title="Current implementations"
+          rows={implementations.data?.map((item) => `${item.code} · ${item.name}`)}
+        />
+      </FeatureDialog>
     </OnboardingPage>
   );
 }
 
 export function VendorsPage() {
   const queryClient = useQueryClient();
-  const clients = useQuery({ queryKey: ["acme-demo", "clients"], queryFn: listClients });
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const clients = useQuery({
+    queryKey: ["acme-demo", "clients"],
+    queryFn: listClients,
+    enabled: activeFeature === "create",
+  });
   const form = useForm<VendorForm>({
     resolver: zodResolver(vendorSchema),
     defaultValues: {
@@ -614,9 +700,13 @@ export function VendorsPage() {
   const implementations = useQuery({
     queryKey: ["acme-demo", "implementations", selectedClient],
     queryFn: () => listImplementations(selectedClient),
-    enabled: Boolean(selectedClient),
+    enabled: activeFeature === "create" && Boolean(selectedClient),
   });
-  const vendors = useQuery({ queryKey: ["acme-demo", "vendors"], queryFn: listVendors });
+  const vendors = useQuery({
+    queryKey: ["acme-demo", "vendors"],
+    queryFn: listVendors,
+    enabled: activeFeature === "list" || activeFeature === null,
+  });
   const mutation = useMutation({
     mutationFn: (value: VendorForm) =>
       createVendor({
@@ -632,17 +722,42 @@ export function VendorsPage() {
     onSuccess: () => {
       form.reset();
       queryClient.invalidateQueries({ queryKey: ["acme-demo", "vendors"] });
+      setActiveFeature("list");
     },
   });
+  const vendorTiles = useMemo(
+    (): FeatureTile[] => [
+      {
+        id: "create",
+        title: "Create vendor",
+        description: "Link vendor services to a client and implementation.",
+      },
+      {
+        id: "list",
+        title: "Current vendors",
+        description: "Review vendors already on this workspace.",
+        meta: `${vendors.data?.length ?? 0} vendors`,
+      },
+    ],
+    [vendors.data?.length],
+  );
 
   return (
     <OnboardingPage
       current="vendors"
       title="Vendors"
-      subtitle="Link vendor services to the selected client and implementation."
+      subtitle="Choose a feature below to create a vendor or review the list."
     >
+      <FeatureHub tiles={vendorTiles} activeId={activeFeature} onSelect={setActiveFeature} />
+      <FeatureDialog
+        open={activeFeature === "create"}
+        title="Create vendor"
+        description="Link vendor services to client and implementation."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
       <form
-        className="card form-section form-grid"
+        className="form-grid"
         onSubmit={form.handleSubmit((value) => mutation.mutate(value))}
       >
         <div className="form-section-heading">
@@ -789,10 +904,18 @@ export function VendorsPage() {
         {mutation.isSuccess && <SuccessMessage text="Vendor onboarded." />}
         <button disabled={mutation.isPending}>Create vendor</button>
       </form>
-      <RecordSummary
+      </FeatureDialog>
+      <FeatureDialog
+        open={activeFeature === "list"}
         title="Current vendors"
-        rows={vendors.data?.map((item) => `${item.code} · ${item.legal_name}`)}
-      />
+        description="Vendors already registered for this workspace."
+        onClose={() => setActiveFeature(null)}
+      >
+        <RecordSummary
+          title="Current vendors"
+          rows={vendors.data?.map((item) => `${item.code} · ${item.legal_name}`)}
+        />
+      </FeatureDialog>
     </OnboardingPage>
   );
 }

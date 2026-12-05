@@ -48,11 +48,17 @@ export function Accounts() {
   const [selectedSources, setSelectedSources] = useState<string[]>([]);
   const [comment, setComment] = useState("");
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [creditForm, setCreditForm] = useState({ reason: "", amount: "" });
+  const [allocateAmount, setAllocateAmount] = useState("");
+  const [reverseReason, setReverseReason] = useState("");
+  const [promptKind, setPromptKind] = useState<"credit" | "allocate" | "reverse" | null>(null);
+  const [promptPaymentId, setPromptPaymentId] = useState<string | null>(null);
   // PERF-02: only fetch billing lists for the open hub feature.
   const wantRegister = activeFeature === "register" || activeFeature === "invoice";
-  const wantCalculate = activeFeature === "calculate";
+  const wantCalculate = activeFeature === "calculate" || activeFeature === "setup";
   const wantPayment = activeFeature === "payment";
   const wantLedger = activeFeature === "ledger";
+  const wantSetup = activeFeature === "setup";
   const entities = useQuery({
     queryKey: ["legal-entities", email],
     queryFn: () => listLegalEntities(email),
@@ -96,12 +102,12 @@ export function Accounts() {
   const projects = useQuery({
     queryKey: ["acme-demo", "projects"],
     queryFn: listProjects,
-    enabled: accountsEnabled && isFinance && wantCalculate,
+    enabled: accountsEnabled && isFinance && (wantCalculate || wantSetup),
   });
   const assignments = useQuery({
     queryKey: ["billing-assignments", email],
     queryFn: () => listTimesheetAssignments(email),
-    enabled: accountsEnabled && isFinance && wantCalculate,
+    enabled: accountsEnabled && isFinance && (wantCalculate || wantSetup),
   });
   const refresh = (invoice?: InvoiceDetail) => {
     if (invoice) queryClient.setQueryData(["invoice", invoice.id, email], invoice);
@@ -158,8 +164,18 @@ export function Accounts() {
         title: "Payment ledger",
         description: "Allocations and reversals for posted payments.",
       },
+      ...(isFinance
+        ? [
+            {
+              id: "setup",
+              title: "Billing setup",
+              description: "Legal entities, invoice numbering, terms, and rates.",
+              meta: `${entities.data?.length ?? 0} entities`,
+            } satisfies FeatureTile,
+          ]
+        : []),
     ],
-    [invoices.data?.length, selectedId],
+    [invoices.data?.length, selectedId, isFinance, entities.data?.length],
   );
 
   if (!session?.email) {
@@ -259,13 +275,9 @@ export function Accounts() {
             <button
               type="button"
               className="secondary"
-              onClick={() => {
-                const panel = document.getElementById("billing-setup");
-                if (panel instanceof HTMLDetailsElement) panel.open = true;
-                panel?.scrollIntoView({ behavior: "smooth", block: "start" });
-              }}
+              onClick={() => setActiveFeature("setup")}
             >
-              Jump to billing setup
+              Open billing setup
             </button>
           </div>
         </div>
@@ -379,15 +391,15 @@ export function Accounts() {
                 {selected.data.invoice_number && (
                   <>
                     <button onClick={() => send.mutate()}>Send securely</button>
-                    <button className="secondary" onClick={() => {
-                      const reason = window.prompt("Credit note reason");
-                      const amount = reason && window.prompt("Credit amount, excluding tax (minor units)");
-                      if (reason && amount) createCreditNote(selected.data.id, {
-                        reason,
-                        net_minor: Number(amount),
-                        tax_minor: 0,
-                      }, email).then(() => refresh());
-                    }}>Issue credit note</button>
+                    <button
+                      className="secondary"
+                      onClick={() => {
+                        setCreditForm({ reason: "", amount: "" });
+                        setPromptKind("credit");
+                      }}
+                    >
+                      Issue credit note
+                    </button>
                   </>
                 )}
               </div>
@@ -447,17 +459,25 @@ export function Accounts() {
                 </div>
                 {payment.status === "POSTED" && selected.data?.invoice_number && (
                   <div className="button-row">
-                    <button onClick={() => {
-                      const amount = window.prompt("Allocation amount (minor units)");
-                      if (amount) allocatePayment(payment.id, [{
-                        invoice_id: selected.data!.id,
-                        amount_minor: Number(amount),
-                      }], email).then(() => refresh());
-                    }}>Allocate</button>
-                    <button className="secondary" onClick={() => {
-                      const reason = window.prompt("Reversal reason");
-                      if (reason) reversePayment(payment.id, reason, email).then(() => refresh());
-                    }}>Reverse</button>
+                    <button
+                      onClick={() => {
+                        setPromptPaymentId(payment.id);
+                        setAllocateAmount("");
+                        setPromptKind("allocate");
+                      }}
+                    >
+                      Allocate
+                    </button>
+                    <button
+                      className="secondary"
+                      onClick={() => {
+                        setPromptPaymentId(payment.id);
+                        setReverseReason("");
+                        setPromptKind("reverse");
+                      }}
+                    >
+                      Reverse
+                    </button>
                   </div>
                 )}
               </article>
@@ -480,65 +500,238 @@ export function Accounts() {
       )}
 
       {isFinance && (
-        <details className="card form-section" id="billing-setup" open={(entities.data?.length ?? 0) === 0}>
-          <summary>
-            <strong>Billing setup</strong>
-            <span className="muted"> — legal entities, terms, and rates</span>
-          </summary>
-          <p className="muted">{entities.data?.length ?? 0} legal entity record(s), {projects.data?.length ?? 0} project(s), {assignments.data?.length ?? 0} assignment(s).</p>
-          <button onClick={() => createLegalEntity({
-            code: `ENTITY${Date.now()}`,
-            registered_name: "New Legal Entity LLC",
-            registration_number: "98-7654321",
-            jurisdiction: "US",
-            tax_identifier: "98-7654321",
-            address_line1: "1 Finance Square",
-            city: "New York",
-            postal_code: "10001",
-            country: "US",
-            base_currency: "USD",
-          }, email).then((entity) => {
-            createInvoiceSettings({
-              legal_entity_id: entity.id,
-              invoice_prefix: "INV",
-              credit_prefix: "CN",
-              default_payment_terms_days: 30,
-              bank_instructions: "Configure production bank details securely.",
-            }, email);
-            queryClient.invalidateQueries({ queryKey: ["legal-entities"] });
-          })}>Add legal entity with numbering</button>
-          <button className="secondary" onClick={() => {
-            const project = projects.data?.[0];
-            const entity = entities.data?.[0];
-            if (!project || !entity) return;
-            createBillingTerms({
-              project_id: project.id,
-              legal_entity_id: entity.id,
-              currency: "USD",
-              payment_terms_days: 30,
-              tax_rate_basis_points: 0,
-              purchase_order_reference: "PO-REFERENCE",
-              billing_recipient_email: "billing@example.com",
-            }, email);
-          }}>Configure first project billing terms</button>
-          <button className="secondary" onClick={() => {
-            const assignment = assignments.data?.[0];
-            if (!assignment) return;
-            Promise.all([
-              ["REGULAR", 10000],
-              ["OVERTIME", 15000],
-              ["OTHER", 8000],
-            ].map(([rate_type, amount_minor]) => createBillingRate({
-              worker_project_assignment_id: assignment.id,
-              rate_type,
-              amount_minor,
-              currency: "USD",
-              effective_start: assignment.start_date,
-              effective_end: assignment.end_date,
-            }, email)));
-          }}>Configure first assignment rates</button>
-        </details>
+        <FeatureDialog
+          open={activeFeature === "setup"}
+          title="Billing setup"
+          description="Legal entities, invoice numbering, project terms, and assignment rates."
+          onClose={() => setActiveFeature(null)}
+        >
+          <p className="muted">
+            {entities.data?.length ?? 0} legal entity record(s), {projects.data?.length ?? 0}{" "}
+            project(s), {assignments.data?.length ?? 0} assignment(s).
+          </p>
+          <div className="button-row">
+            <button
+              type="button"
+              onClick={() =>
+                createLegalEntity(
+                  {
+                    code: `ENTITY${Date.now()}`,
+                    registered_name: "New Legal Entity LLC",
+                    registration_number: "98-7654321",
+                    jurisdiction: "US",
+                    tax_identifier: "98-7654321",
+                    address_line1: "1 Finance Square",
+                    city: "New York",
+                    postal_code: "10001",
+                    country: "US",
+                    base_currency: "USD",
+                  },
+                  email,
+                ).then((entity) => {
+                  createInvoiceSettings(
+                    {
+                      legal_entity_id: entity.id,
+                      invoice_prefix: "INV",
+                      credit_prefix: "CN",
+                      default_payment_terms_days: 30,
+                      bank_instructions: "Configure production bank details securely.",
+                    },
+                    email,
+                  );
+                  queryClient.invalidateQueries({ queryKey: ["legal-entities"] });
+                })
+              }
+            >
+              Add legal entity with numbering
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                const project = projects.data?.[0];
+                const entity = entities.data?.[0];
+                if (!project || !entity) return;
+                createBillingTerms(
+                  {
+                    project_id: project.id,
+                    legal_entity_id: entity.id,
+                    currency: "USD",
+                    payment_terms_days: 30,
+                    tax_rate_basis_points: 0,
+                    purchase_order_reference: "PO-REFERENCE",
+                    billing_recipient_email: "billing@example.com",
+                  },
+                  email,
+                );
+              }}
+            >
+              Configure first project billing terms
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                const assignment = assignments.data?.[0];
+                if (!assignment) return;
+                Promise.all(
+                  (
+                    [
+                      ["REGULAR", 10000],
+                      ["OVERTIME", 15000],
+                      ["OTHER", 8000],
+                    ] as const
+                  ).map(([rate_type, amount_minor]) =>
+                    createBillingRate(
+                      {
+                        worker_project_assignment_id: assignment.id,
+                        rate_type,
+                        amount_minor,
+                        currency: "USD",
+                        effective_start: assignment.start_date,
+                        effective_end: assignment.end_date,
+                      },
+                      email,
+                    ),
+                  ),
+                );
+              }}
+            >
+              Configure first assignment rates
+            </button>
+          </div>
+        </FeatureDialog>
       )}
+
+      <FeatureDialog
+        open={promptKind === "credit"}
+        title="Issue credit note"
+        description="Enter the credit reason and net amount in minor units (excluding tax)."
+        onClose={() => setPromptKind(null)}
+      >
+        <form
+          className="form-grid"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!selected.data || !creditForm.reason.trim() || !creditForm.amount) return;
+            createCreditNote(
+              selected.data.id,
+              {
+                reason: creditForm.reason.trim(),
+                net_minor: Number(creditForm.amount),
+                tax_minor: 0,
+              },
+              email,
+            ).then(() => {
+              setPromptKind(null);
+              refresh();
+            });
+          }}
+        >
+          <label className="field">
+            Reason
+            <input
+              value={creditForm.reason}
+              onChange={(event) =>
+                setCreditForm((current) => ({ ...current, reason: event.target.value }))
+              }
+              required
+            />
+          </label>
+          <label className="field">
+            Amount (minor units, excl. tax)
+            <input
+              type="number"
+              min={1}
+              value={creditForm.amount}
+              onChange={(event) =>
+                setCreditForm((current) => ({ ...current, amount: event.target.value }))
+              }
+              required
+            />
+          </label>
+          <div className="button-row">
+            <button type="submit">Create credit note</button>
+            <button type="button" className="secondary" onClick={() => setPromptKind(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={promptKind === "allocate"}
+        title="Allocate payment"
+        description="Apply this payment to the selected invoice."
+        onClose={() => setPromptKind(null)}
+      >
+        <form
+          className="form-grid"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!promptPaymentId || !selected.data || !allocateAmount) return;
+            allocatePayment(
+              promptPaymentId,
+              [{ invoice_id: selected.data.id, amount_minor: Number(allocateAmount) }],
+              email,
+            ).then(() => {
+              setPromptKind(null);
+              refresh();
+            });
+          }}
+        >
+          <label className="field">
+            Allocation amount (minor units)
+            <input
+              type="number"
+              min={1}
+              value={allocateAmount}
+              onChange={(event) => setAllocateAmount(event.target.value)}
+              required
+            />
+          </label>
+          <div className="button-row">
+            <button type="submit">Allocate</button>
+            <button type="button" className="secondary" onClick={() => setPromptKind(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={promptKind === "reverse"}
+        title="Reverse payment"
+        description="Provide a reason for reversing this posted payment."
+        onClose={() => setPromptKind(null)}
+      >
+        <form
+          className="form-grid"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!promptPaymentId || !reverseReason.trim()) return;
+            reversePayment(promptPaymentId, reverseReason.trim(), email).then(() => {
+              setPromptKind(null);
+              refresh();
+            });
+          }}
+        >
+          <label className="field">
+            Reversal reason
+            <input
+              value={reverseReason}
+              onChange={(event) => setReverseReason(event.target.value)}
+              required
+            />
+          </label>
+          <div className="button-row">
+            <button type="submit">Reverse payment</button>
+            <button type="button" className="secondary" onClick={() => setPromptKind(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </FeatureDialog>
     </section>
   );
 }

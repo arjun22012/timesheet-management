@@ -89,6 +89,10 @@ export function Staff() {
   const [draftColumns, setDraftColumns] = useState<DraftColumn[]>([]);
   const [busyRoleKey, setBusyRoleKey] = useState<string | null>(null);
   const [matrixError, setMatrixError] = useState<string | null>(null);
+  const [rolePendingDelete, setRolePendingDelete] = useState<{
+    id: string;
+    display_name: string;
+  } | null>(null);
 
   // PERF: directory list for hub meta / directory tile; roles for invite+matrix; catalog only for matrix.
   const needDirectory = activeFeature === "directory" || activeFeature === null;
@@ -552,15 +556,12 @@ export function Staff() {
                                   ? "Reassign users before deleting"
                                   : "Delete role"
                               }
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `Delete role ${item.display_name}? This cannot be undone.`,
-                                  )
-                                ) {
-                                  removeRole.mutate(item);
-                                }
-                              }}
+                              onClick={() =>
+                                setRolePendingDelete({
+                                  id: item.id,
+                                  display_name: item.display_name,
+                                })
+                              }
                             >
                               Delete
                             </button>
@@ -715,6 +716,39 @@ export function Staff() {
               </button>
             </div>
           </div>
+          </FeatureDialog>
+
+          <FeatureDialog
+            open={Boolean(rolePendingDelete)}
+            title="Delete role"
+            description={
+              rolePendingDelete
+                ? `Delete role ${rolePendingDelete.display_name}? This cannot be undone.`
+                : undefined
+            }
+            onClose={() => setRolePendingDelete(null)}
+          >
+            <div className="button-row">
+              <button
+                type="button"
+                disabled={removeRole.isPending || !rolePendingDelete}
+                onClick={() => {
+                  if (!rolePendingDelete) return;
+                  const target = customRoles.find((item) => item.id === rolePendingDelete.id);
+                  if (target) removeRole.mutate(target);
+                  setRolePendingDelete(null);
+                }}
+              >
+                {removeRole.isPending ? "Deleting…" : "Delete role"}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setRolePendingDelete(null)}
+              >
+                Cancel
+              </button>
+            </div>
           </FeatureDialog>
 
           <FeatureDialog

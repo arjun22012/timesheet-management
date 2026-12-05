@@ -5,7 +5,7 @@ import uuid
 from collections import defaultdict
 from datetime import UTC, date, datetime, time, timedelta
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -178,8 +178,11 @@ def generate_period_windows(
     windows: list[tuple[date, date]] = []
     while cursor <= end_date:
         window_end = cursor + timedelta(days=length_days)
-        if window_end >= start_date:
-            windows.append((cursor, window_end))
+        # BUG-07: clip each period to the admin-selected calendar range.
+        clipped_start = max(cursor, start_date)
+        clipped_end = min(window_end, end_date)
+        if clipped_start <= clipped_end:
+            windows.append((clipped_start, clipped_end))
         cursor += timedelta(days=step_days)
     return windows
 
@@ -952,11 +955,11 @@ def ensure_period(
 @router.post(
     "/timesheets/generate",
     response_model=GenerateTimesheetsResult,
-    status_code=status.HTTP_201_CREATED,
 )
 def generate_timesheets(
     tenant_slug: str,
     payload: GenerateTimesheetsRequest,
+    response: Response,
     actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
 ) -> GenerateTimesheetsResult:
@@ -999,16 +1002,21 @@ def generate_timesheets(
     existing_count = 0
     for setup in eligible:
         for period_start, period_end in windows:
-            if period_end < setup.effective_start or (
-                setup.effective_end and period_start > setup.effective_end
-            ):
+            # BUG-08: clip each window to the setup's effective dates.
+            clipped_start = max(period_start, setup.effective_start)
+            clipped_end = (
+                min(period_end, setup.effective_end)
+                if setup.effective_end
+                else period_end
+            )
+            if clipped_start > clipped_end:
                 continue
             sheet, created = create_period_sheet(
                 db,
                 tenant_id=context.tenant.id,
                 setup=setup,
-                start=period_start,
-                end=period_end,
+                start=clipped_start,
+                end=clipped_end,
                 actor_id=actor.user.id,
                 initial_status="PENDING_SUBMISSION",
             )
@@ -1026,6 +1034,10 @@ def generate_timesheets(
                 existing_count += 1
 
     db.commit()
+    # BUG-09: 201 only when new sheets were created; otherwise 200 with an empty create count.
+    response.status_code = (
+        status.HTTP_201_CREATED if created_ids else status.HTTP_200_OK
+    )
     return GenerateTimesheetsResult(
         period_start=start,
         period_end=end,

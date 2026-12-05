@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 
 import { downloadAuditExport, listAuditEvents, type AuditEvent } from "./api";
 import { useAuth } from "./auth";
+import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
 import { formatDateTime } from "./format";
 
 export function Audit() {
@@ -12,6 +13,7 @@ export function Audit() {
   const [resourceType, setResourceType] = useState("");
   const [exportError, setExportError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
 
   const events = useQuery({
     queryKey: ["audit-events", email, action, resourceType],
@@ -33,82 +35,114 @@ export function Audit() {
     return Array.from(values).sort();
   }, [events.data]);
 
+  const tiles = useMemo(
+    (): FeatureTile[] => [
+      {
+        id: "filters",
+        title: "Filters & export",
+        description: "Narrow the event stream and download CSV for compliance.",
+      },
+      {
+        id: "events",
+        title: "Event log",
+        description: "Immutable activity for this company workspace.",
+        meta: `${events.data?.length ?? 0} events`,
+      },
+    ],
+    [events.data?.length],
+  );
+
   return (
     <section className="page-stack">
       <div className="page-heading">
         <p className="eyebrow">Governance</p>
         <h1>Audit log</h1>
-        <p>Tenant-scoped activity history with CSV export for compliance review.</p>
+        <p>Choose a feature below to filter, export, or review tenant activity.</p>
       </div>
 
-      <div className="card form-section">
-        <div className="form-section-heading">
-          <h2>1. Filters</h2>
-          <p className="muted">Narrow the event stream before export.</p>
-        </div>
-      <div className="form-grid">
-        <label className="field">
-          <span className="field-label">Action</span>
-          <select
-            aria-label="Filter by action"
-            value={action}
-            onChange={(event) => setAction(event.target.value)}
-          >
-            <option value="">All actions</option>
-            {actions.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span className="field-label">Resource type</span>
-          <select
-            aria-label="Filter by resource type"
-            value={resourceType}
-            onChange={(event) => setResourceType(event.target.value)}
-          >
-            <option value="">All resources</option>
-            {resourceTypes.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          disabled={exporting || !email}
-          onClick={async () => {
-            setExportError(null);
-            setExporting(true);
-            try {
-              await downloadAuditExport(email, {
-                action: action.trim() || undefined,
-                resourceType: resourceType.trim() || undefined,
-              });
-            } catch (error) {
-              setExportError(error instanceof Error ? error.message : "Export failed");
-            } finally {
-              setExporting(false);
-            }
-          }}
-        >
-          {exporting ? "Exporting…" : "Export CSV"}
-        </button>
-        {exportError && <p className="error" role="alert">{exportError}</p>}
-      </div>
-      </div>
+      <FeatureHub tiles={tiles} activeId={activeFeature} onSelect={setActiveFeature} />
 
-      <div className="card form-section">
-        <div className="form-section-heading">
-          <h2>2. Event log</h2>
-          <p className="muted">Immutable activity for this company workspace.</p>
+      <FeatureDialog
+        open={activeFeature === "filters"}
+        title="Filters & export"
+        description="Narrow the event stream before export."
+        onClose={() => setActiveFeature(null)}
+      >
+        <div className="form-grid">
+          <label className="field">
+            <span className="field-label">Action</span>
+            <select
+              aria-label="Filter by action"
+              value={action}
+              onChange={(event) => setAction(event.target.value)}
+            >
+              <option value="">All actions</option>
+              {actions.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">Resource type</span>
+            <select
+              aria-label="Filter by resource type"
+              value={resourceType}
+              onChange={(event) => setResourceType(event.target.value)}
+            >
+              <option value="">All resources</option>
+              {resourceTypes.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            disabled={exporting || !email}
+            onClick={async () => {
+              setExportError(null);
+              setExporting(true);
+              try {
+                await downloadAuditExport(email, {
+                  action: action.trim() || undefined,
+                  resourceType: resourceType.trim() || undefined,
+                });
+              } catch (error) {
+                setExportError(error instanceof Error ? error.message : "Export failed");
+              } finally {
+                setExporting(false);
+              }
+            }}
+          >
+            {exporting ? "Exporting…" : "Export CSV"}
+          </button>
+          {exportError && (
+            <p className="error" role="alert">
+              {exportError}
+            </p>
+          )}
         </div>
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={activeFeature === "events"}
+        title="Event log"
+        description="Immutable activity for this company workspace."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
         {events.isLoading && <p className="muted">Loading audit events…</p>}
-        {events.error && <p className="error" role="alert">{events.error.message}</p>}
-        {events.data?.length === 0 && <p className="muted">No audit events match the current filters.</p>}
+        {events.error && (
+          <p className="error" role="alert">
+            {events.error.message}
+          </p>
+        )}
+        {events.data?.length === 0 && (
+          <p className="muted">No audit events match the current filters.</p>
+        )}
         {events.data && events.data.length > 0 && (
           <div className="table-wrap audit-table-wrap">
             <table className="audit-table data-table">
@@ -130,7 +164,7 @@ export function Audit() {
             </table>
           </div>
         )}
-      </div>
+      </FeatureDialog>
     </section>
   );
 }
