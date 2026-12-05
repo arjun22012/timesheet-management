@@ -780,13 +780,16 @@ export const ensureTimesheetPeriod = (
     body: JSON.stringify({ setup_id: setupId, anchor_date: anchorDate }),
   });
 
+export type GenerateTimesheetMode = "WEEKLY" | "BIWEEKLY" | "MONTH" | "CUSTOM";
+
 export const generateTimesheets = (
   payload: {
-    mode: "MONTH" | "CUSTOM";
+    mode: GenerateTimesheetMode;
     year?: number;
     month?: number;
     start_date?: string;
     end_date?: string;
+    week_start?: number;
     worker_ids?: string[];
     all_employees: boolean;
   },

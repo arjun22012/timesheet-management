@@ -8,7 +8,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from app.models import Membership, MembershipStatus, User
-from app.timesheet_api import period_bounds
+from app.timesheet_api import generate_period_windows, period_bounds
 from app.timesheet_models import TimesheetEntry, TimesheetPolicy, TimesheetVersion
 from tests.test_operational_onboarding import seed_tenant
 from tests.test_workforce_documents import (
@@ -420,4 +420,89 @@ def test_period_cadences_cross_tenant_scope_and_migration_guards(
     assert "entries may change only on draft versions" in migration
     assert "DEFERRABLE INITIALLY DEFERRED" in migration
     assert "timesheet_version_documents" in migration
+
+
+def test_generate_period_windows_cover_weekly_biweekly_monthly_custom() -> None:
+    assert generate_period_windows("MONTH", year=2026, month=6) == [
+        (date(2026, 6, 1), date(2026, 6, 30))
+    ]
+    assert generate_period_windows(
+        "CUSTOM",
+        start_date=date(2026, 6, 3),
+        end_date=date(2026, 6, 10),
+    ) == [(date(2026, 6, 3), date(2026, 6, 10))]
+    weekly = generate_period_windows(
+        "WEEKLY",
+        start_date=date(2026, 6, 1),
+        end_date=date(2026, 6, 14),
+        week_start=0,
+    )
+    assert weekly == [
+        (date(2026, 6, 1), date(2026, 6, 7)),
+        (date(2026, 6, 8), date(2026, 6, 14)),
+    ]
+    biweekly = generate_period_windows(
+        "BIWEEKLY",
+        start_date=date(2026, 6, 1),
+        end_date=date(2026, 6, 28),
+        week_start=0,
+    )
+    assert biweekly == [
+        (date(2026, 6, 1), date(2026, 6, 14)),
+        (date(2026, 6, 15), date(2026, 6, 28)),
+    ]
+
+
+def test_admin_generate_weekly_biweekly_and_custom_ranges(
+    client: TestClient,
+    engine: Engine,
+) -> None:
+    chain = setup_timesheet_chain(client, engine)
+    admin_headers = {"X-User-Email": chain["admin_email"]}
+
+    weekly = client.post(
+        "/api/v1/t/timeco/timesheets/generate",
+        json={
+            "mode": "WEEKLY",
+            "start_date": "2026-06-01",
+            "end_date": "2026-06-14",
+            "all_employees": True,
+        },
+        headers=admin_headers,
+    )
+    assert weekly.status_code == 201, weekly.text
+    weekly_body = weekly.json()
+    assert weekly_body["created_count"] == 2
+    assert weekly_body["period_start"] == "2026-06-01"
+    assert weekly_body["period_end"] == "2026-06-14"
+
+    biweekly = client.post(
+        "/api/v1/t/timeco/timesheets/generate",
+        json={
+            "mode": "BIWEEKLY",
+            "start_date": "2026-07-06",
+            "end_date": "2026-08-02",
+            "all_employees": True,
+        },
+        headers=admin_headers,
+    )
+    assert biweekly.status_code == 201, biweekly.text
+    assert biweekly.json()["created_count"] == 2
+    assert biweekly.json()["period_start"] == "2026-07-06"
+    assert biweekly.json()["period_end"] == "2026-08-02"
+
+    custom = client.post(
+        "/api/v1/t/timeco/timesheets/generate",
+        json={
+            "mode": "CUSTOM",
+            "start_date": "2026-08-03",
+            "end_date": "2026-08-09",
+            "all_employees": True,
+        },
+        headers=admin_headers,
+    )
+    assert custom.status_code == 201, custom.text
+    assert custom.json()["created_count"] == 1
+    assert custom.json()["period_start"] == "2026-08-03"
+    assert custom.json()["period_end"] == "2026-08-09"
 

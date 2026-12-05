@@ -148,6 +148,42 @@ def period_bounds(policy: TimesheetPolicy, anchor: date, setup_start: date) -> t
     return start, start + timedelta(days=13)
 
 
+def aligned_period_start(anchor: date, week_start: int = 0) -> date:
+    return anchor - timedelta(days=(anchor.weekday() - week_start) % 7)
+
+
+def generate_period_windows(
+    mode: str,
+    *,
+    year: int | None = None,
+    month: int | None = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    week_start: int = 0,
+) -> list[tuple[date, date]]:
+    """Build one or more (start, end) windows for admin timesheet generation."""
+    if mode == "MONTH":
+        assert year is not None and month is not None
+        start = date(year, month, 1)
+        end = date(year, month, calendar.monthrange(year, month)[1])
+        return [(start, end)]
+
+    assert start_date is not None and end_date is not None
+    if mode == "CUSTOM":
+        return [(start_date, end_date)]
+
+    step_days = 7 if mode == "WEEKLY" else 14
+    length_days = step_days - 1
+    cursor = aligned_period_start(start_date, week_start)
+    windows: list[tuple[date, date]] = []
+    while cursor <= end_date:
+        window_end = cursor + timedelta(days=length_days)
+        if window_end >= start_date:
+            windows.append((cursor, window_end))
+        cursor += timedelta(days=step_days)
+    return windows
+
+
 def setup_accessible(
     setup: TimesheetSetup,
     actor: Actor,
@@ -909,13 +945,17 @@ def generate_timesheets(
 ) -> GenerateTimesheetsResult:
     context = resolve_tenant(tenant_slug, actor, db)
     require_role(context.membership.role, SETUP_ROLES, "Timesheet generation requires admin access", db=db, membership=context.membership)
-    if payload.mode == "MONTH":
-        assert payload.year is not None and payload.month is not None
-        start = date(payload.year, payload.month, 1)
-        end = date(payload.year, payload.month, calendar.monthrange(payload.year, payload.month)[1])
-    else:
-        assert payload.start_date is not None and payload.end_date is not None
-        start, end = payload.start_date, payload.end_date
+    windows = generate_period_windows(
+        payload.mode,
+        year=payload.year,
+        month=payload.month,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        week_start=payload.week_start,
+    )
+    if not windows:
+        raise HTTPException(status_code=422, detail="No periods fall inside the selected date range")
+    start, end = windows[0][0], windows[-1][1]
 
     setups = list(
         db.scalars(
@@ -935,7 +975,7 @@ def generate_timesheets(
         if end < setup.effective_start or (setup.effective_end and start > setup.effective_end):
             continue
         if setup.worker_id in seen_workers:
-            # One timesheet period per worker for a given range (first active setup wins).
+            # One setup per worker for a given generate run (first active setup wins).
             continue
         seen_workers.add(setup.worker_id)
         eligible.append(setup)
@@ -943,27 +983,32 @@ def generate_timesheets(
     created_ids: list[uuid.UUID] = []
     existing_count = 0
     for setup in eligible:
-        sheet, created = create_period_sheet(
-            db,
-            tenant_id=context.tenant.id,
-            setup=setup,
-            start=start,
-            end=end,
-            actor_id=actor.user.id,
-            initial_status="PENDING_SUBMISSION",
-        )
-        if created:
-            created_ids.append(sheet.id)
-            add_audit(
+        for period_start, period_end in windows:
+            if period_end < setup.effective_start or (
+                setup.effective_end and period_start > setup.effective_end
+            ):
+                continue
+            sheet, created = create_period_sheet(
                 db,
-                context.tenant.id,
-                actor.user.id,
-                "timesheet.generate",
-                "timesheet",
-                sheet.id,
+                tenant_id=context.tenant.id,
+                setup=setup,
+                start=period_start,
+                end=period_end,
+                actor_id=actor.user.id,
+                initial_status="PENDING_SUBMISSION",
             )
-        else:
-            existing_count += 1
+            if created:
+                created_ids.append(sheet.id)
+                add_audit(
+                    db,
+                    context.tenant.id,
+                    actor.user.id,
+                    "timesheet.generate",
+                    "timesheet",
+                    sheet.id,
+                )
+            else:
+                existing_count += 1
 
     db.commit()
     return GenerateTimesheetsResult(

@@ -25,6 +25,7 @@ import {
   runTimesheetReminders,
   saveTimesheetEntries,
   submitTimesheet,
+  type GenerateTimesheetMode,
   type StaffMember,
   type Timesheet,
   type TimesheetDetail,
@@ -437,11 +438,22 @@ export function Timesheets() {
   const [reviewComment, setReviewComment] = useState("");
   const [periodDate, setPeriodDate] = useState(() => new Date().toISOString().slice(0, 10));
   const now = new Date();
-  const [generateMode, setGenerateMode] = useState<"MONTH" | "CUSTOM">("MONTH");
+  const [generateMode, setGenerateMode] = useState<GenerateTimesheetMode>("MONTH");
   const [generateYear, setGenerateYear] = useState(now.getFullYear());
   const [generateMonth, setGenerateMonth] = useState(now.getMonth() + 1);
-  const [generateStart, setGenerateStart] = useState(() => now.toISOString().slice(0, 10));
-  const [generateEnd, setGenerateEnd] = useState(() => now.toISOString().slice(0, 10));
+  const [generateStart, setGenerateStart] = useState(() => {
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+    return `${year}-${month}-01`;
+  });
+  const [generateEnd, setGenerateEnd] = useState(() => {
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    const year = end.getFullYear();
+    const month = String(end.getMonth() + 1).padStart(2, "0");
+    const day = String(end.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  });
+  const needsGenerateRange = generateMode !== "MONTH";
   const [allEmployees, setAllEmployees] = useState(true);
   const [selectedWorkerIds, setSelectedWorkerIds] = useState<string[]>([]);
   const [filterStatus, setFilterStatus] = useState("");
@@ -579,16 +591,24 @@ export function Timesheets() {
           mode: generateMode,
           year: generateMode === "MONTH" ? generateYear : undefined,
           month: generateMode === "MONTH" ? generateMonth : undefined,
-          start_date: generateMode === "CUSTOM" ? generateStart : undefined,
-          end_date: generateMode === "CUSTOM" ? generateEnd : undefined,
+          start_date: needsGenerateRange ? generateStart : undefined,
+          end_date: needsGenerateRange ? generateEnd : undefined,
           all_employees: allEmployees,
           worker_ids: allEmployees ? undefined : selectedWorkerIds,
         },
         userEmail,
       ),
     onSuccess: (result) => {
+      const periodLabel =
+        generateMode === "WEEKLY"
+          ? "weekly periods"
+          : generateMode === "BIWEEKLY"
+            ? "biweekly periods"
+            : generateMode === "MONTH"
+              ? "monthly period"
+              : "custom range";
       setGenerateNotice(
-        `Generated ${result.created_count} timesheet(s) for ${result.period_start} – ${result.period_end}` +
+        `Generated ${result.created_count} timesheet(s) (${periodLabel}) for ${result.period_start} – ${result.period_end}` +
           (result.existing_count ? ` (${result.existing_count} already existed)` : ""),
       );
       refresh();
@@ -622,14 +642,26 @@ export function Timesheets() {
   }
 
   function confirmGenerate() {
+    const modeLabel =
+      generateMode === "WEEKLY"
+        ? "weekly"
+        : generateMode === "BIWEEKLY"
+          ? "biweekly"
+          : generateMode === "MONTH"
+            ? "monthly"
+            : "custom-range";
     const periodText =
       generateMode === "MONTH"
         ? `${generateYear}-${String(generateMonth).padStart(2, "0")}`
         : `${generateStart} to ${generateEnd}`;
     const who = allEmployees ? "all eligible employees" : `${selectedWorkerIds.length} selected employee(s)`;
+    const sheetHint =
+      generateMode === "WEEKLY" || generateMode === "BIWEEKLY"
+        ? `Employees will receive one timesheet per ${modeLabel} period in that range.`
+        : "Each employee will receive one timesheet for the selected period.";
     if (
       window.confirm(
-        `Generate timesheets for ${who} covering ${periodText}?\n\nAbout ${eligibleGenerateCount} employee(s) with active setups will receive a timesheet.`,
+        `Generate ${modeLabel} timesheets for ${who} covering ${periodText}?\n\nAbout ${eligibleGenerateCount} employee(s) with active setups will be included.\n${sheetHint}`,
       )
     ) {
       setGenerateNotice(null);
@@ -758,8 +790,9 @@ export function Timesheets() {
           <div className="form-section-heading">
             <h2>3. Generate timesheets</h2>
             <p className="muted">
-              Create employee timesheets for a month or custom date range. Generated sheets appear in
-              each employee&apos;s timesheet list as Pending Submission.
+              Create employee timesheets by weekly, biweekly, monthly, or custom range. Weekly and
+              biweekly modes create one sheet per period inside the selected dates. Generated sheets
+              appear as Pending Submission.
             </p>
           </div>
           <div className="form-grid">
@@ -767,10 +800,12 @@ export function Timesheets() {
               <span>Period type</span>
               <select
                 value={generateMode}
-                onChange={(event) => setGenerateMode(event.target.value as "MONTH" | "CUSTOM")}
+                onChange={(event) => setGenerateMode(event.target.value as GenerateTimesheetMode)}
               >
-                <option value="MONTH">Month / year</option>
-                <option value="CUSTOM">Custom date range</option>
+                <option value="WEEKLY">Weekly</option>
+                <option value="BIWEEKLY">Biweekly</option>
+                <option value="MONTH">Monthly</option>
+                <option value="CUSTOM">Custom range</option>
               </select>
             </label>
             {generateMode === "MONTH" ? (

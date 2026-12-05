@@ -117,11 +117,12 @@ class PeriodRequest(BaseModel):
 
 
 class GenerateTimesheetsRequest(BaseModel):
-    mode: str = Field(pattern=r"^(MONTH|CUSTOM)$")
+    mode: str = Field(pattern=r"^(WEEKLY|BIWEEKLY|MONTH|CUSTOM)$")
     year: int | None = Field(default=None, ge=2000, le=2100)
     month: int | None = Field(default=None, ge=1, le=12)
     start_date: date | None = None
     end_date: date | None = None
+    week_start: int = Field(default=0, ge=0, le=6)
     worker_ids: list[uuid.UUID] | None = None
     all_employees: bool = True
 
@@ -132,11 +133,14 @@ class GenerateTimesheetsRequest(BaseModel):
                 raise ValueError("year and month are required for monthly generation")
         else:
             if self.start_date is None or self.end_date is None:
-                raise ValueError("start_date and end_date are required for custom generation")
+                raise ValueError("start_date and end_date are required for this period type")
             if self.end_date < self.start_date:
                 raise ValueError("end_date cannot precede start_date")
-            if (self.end_date - self.start_date).days > 62:
+            span_days = (self.end_date - self.start_date).days
+            if self.mode == "CUSTOM" and span_days > 62:
                 raise ValueError("custom range cannot exceed 62 days")
+            if self.mode in {"WEEKLY", "BIWEEKLY"} and span_days > 366:
+                raise ValueError("weekly and biweekly ranges cannot exceed 366 days")
         if not self.all_employees and not self.worker_ids:
             raise ValueError("select at least one employee or choose all employees")
         return self
