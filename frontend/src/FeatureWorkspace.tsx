@@ -14,6 +14,7 @@ type FeatureHubProps = {
   onSelect: (id: string) => void;
 };
 
+/** PERF: pure presentational hub — parent should pass a stable/memoized `tiles` array. */
 export function FeatureHub({ tiles, activeId, onSelect }: FeatureHubProps) {
   return (
     <div className="feature-hub" role="list">
@@ -38,6 +39,9 @@ export function FeatureHub({ tiles, activeId, onSelect }: FeatureHubProps) {
   );
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 type FeatureDialogProps = {
   open: boolean;
   title: string;
@@ -56,22 +60,61 @@ export function FeatureDialog({
   wide = false,
 }: FeatureDialogProps) {
   const titleId = useId();
+  const descriptionId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     document.body.style.overflow = "hidden";
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+
+    const focusPanel = () => {
+      const panel = panelRef.current;
+      if (!panel) return;
+      const first = panel.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      (first ?? panel).focus();
     };
+    const frame = window.requestAnimationFrame(focusPanel);
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab" || !panelRef.current) return;
+      const nodes = [
+        ...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ].filter((node) => !node.hasAttribute("disabled") && node.tabIndex !== -1);
+      if (nodes.length === 0) {
+        event.preventDefault();
+        panelRef.current.focus();
+        return;
+      }
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
     window.addEventListener("keydown", onKeyDown);
-    panelRef.current?.focus();
     return () => {
+      window.cancelAnimationFrame(frame);
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", onKeyDown);
+      previouslyFocused?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open || typeof document === "undefined") return null;
 
@@ -81,7 +124,7 @@ export function FeatureDialog({
         type="button"
         className="feature-dialog-backdrop"
         aria-label="Close feature panel"
-        onClick={onClose}
+        onClick={() => onCloseRef.current()}
       />
       <div
         ref={panelRef}
@@ -89,14 +132,23 @@ export function FeatureDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
       >
         <div className="form-section-heading feature-dialog-head">
           <div>
             <h2 id={titleId}>{title}</h2>
-            {description ? <p className="muted">{description}</p> : null}
+            {description ? (
+              <p id={descriptionId} className="muted">
+                {description}
+              </p>
+            ) : null}
           </div>
-          <button type="button" className="ghost-ink feature-dialog-close" onClick={onClose}>
+          <button
+            type="button"
+            className="ghost-ink feature-dialog-close"
+            onClick={() => onCloseRef.current()}
+          >
             Close
           </button>
         </div>

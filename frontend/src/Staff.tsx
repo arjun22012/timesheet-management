@@ -90,22 +90,30 @@ export function Staff() {
   const [busyRoleKey, setBusyRoleKey] = useState<string | null>(null);
   const [matrixError, setMatrixError] = useState<string | null>(null);
 
+  // PERF: directory list for hub meta / directory tile; roles for invite+matrix; catalog only for matrix.
+  const needDirectory = activeFeature === "directory" || activeFeature === null;
+  const needRoles =
+    activeFeature === "matrix" ||
+    activeFeature === "invite" ||
+    activeFeature === "directory";
+  const needCatalog = activeFeature === "matrix";
+
   const staff = useQuery({
     queryKey: ["staff", email, session?.tenantSlug],
     queryFn: () => listStaff(email),
-    enabled: Boolean(email && session?.tenantSlug),
+    enabled: Boolean(email && session?.tenantSlug) && needDirectory,
   });
 
   const roles = useQuery({
     queryKey: ["tenant-roles", email, session?.tenantSlug],
     queryFn: () => listTenantRoles(email),
-    enabled: Boolean(email && session?.tenantSlug),
+    enabled: Boolean(email && session?.tenantSlug) && needRoles,
   });
 
   const catalog = useQuery({
     queryKey: ["permission-catalog", email, session?.tenantSlug],
     queryFn: () => listPermissionCatalog(email),
-    enabled: Boolean(email && session?.tenantSlug),
+    enabled: Boolean(email && session?.tenantSlug) && needCatalog,
   });
 
   const options = roleOptions(roles.data);
@@ -120,6 +128,27 @@ export function Staff() {
   const customRoles = useMemo(
     () => (roles.data ?? []).filter((item) => !item.is_elevated),
     [roles.data],
+  );
+  const staffTiles = useMemo(
+    (): FeatureTile[] => [
+      {
+        id: "matrix",
+        title: "Role permissions",
+        description: "Edit the permissions matrix and create custom roles.",
+      },
+      {
+        id: "invite",
+        title: "Invite user",
+        description: "Send a secure enrollment link with a role assignment.",
+      },
+      {
+        id: "directory",
+        title: "Company directory",
+        description: "Review active and pending memberships for this workspace.",
+        meta: `${staff.data?.length ?? 0} users`,
+      },
+    ],
+    [staff.data?.length],
   );
 
   useEffect(() => {
@@ -441,26 +470,7 @@ export function Staff() {
       ) : (
         <>
           <FeatureHub
-            tiles={
-              [
-                {
-                  id: "matrix",
-                  title: "Role permissions",
-                  description: "Edit the permissions matrix and create custom roles.",
-                },
-                {
-                  id: "invite",
-                  title: "Invite user",
-                  description: "Send a secure enrollment link with a role assignment.",
-                },
-                {
-                  id: "directory",
-                  title: "Company directory",
-                  description: "Review active and pending memberships for this workspace.",
-                  meta: `${staff.data?.length ?? 0} users`,
-                },
-              ] satisfies FeatureTile[]
-            }
+            tiles={staffTiles}
             activeId={activeFeature}
             onSelect={setActiveFeature}
           />

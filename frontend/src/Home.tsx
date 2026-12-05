@@ -7,7 +7,6 @@ import {
   listInboxNotifications,
   listTimesheetPolicies,
   listTimesheetSetups,
-  listTimesheets,
   type Timesheet,
 } from "./api";
 import { useAuth } from "./auth";
@@ -100,34 +99,30 @@ export function Home() {
     role === "COMPANY_ADMIN" ||
     role === "OPERATIONS_MANAGER";
 
+  // PERF-04: dashboard + announcements first; defer setup/policy enrichment until dashboard settles.
+  const homeReady = Boolean(email && session?.tenantSlug);
   const dashboard = useQuery({
     queryKey: ["timesheet-dashboard-home", email, session?.tenantSlug],
     queryFn: () => getTimesheetDashboard(email),
-    enabled: Boolean(email && session?.tenantSlug),
-  });
-
-  const allSheets = useQuery({
-    queryKey: ["home-timesheets", email, session?.tenantSlug],
-    queryFn: () => listTimesheets(email),
-    enabled: Boolean(email && session?.tenantSlug),
+    enabled: homeReady,
   });
 
   const setups = useQuery({
     queryKey: ["home-setups", email, session?.tenantSlug],
     queryFn: () => listTimesheetSetups(email),
-    enabled: Boolean(email && session?.tenantSlug),
+    enabled: homeReady && dashboard.isSuccess,
   });
 
   const policies = useQuery({
     queryKey: ["home-policies", email, session?.tenantSlug],
     queryFn: () => listTimesheetPolicies(email),
-    enabled: Boolean(email && session?.tenantSlug),
+    enabled: homeReady && dashboard.isSuccess,
   });
 
   const announcements = useQuery({
     queryKey: ["home-announcements", email, session?.tenantSlug],
     queryFn: () => listInboxNotifications(email, "UNREAD"),
-    enabled: Boolean(email && session?.tenantSlug),
+    enabled: homeReady,
   });
 
   const policyDeadlineBySetup = useMemo(() => {
@@ -139,13 +134,13 @@ export function Home() {
     return out;
   }, [policies.data, setups.data]);
 
-  const sheets = useMemo(() => {
-    if (allSheets.data) return allSheets.data;
-    return [
+  const sheets = useMemo(
+    () => [
       ...(dashboard.data?.pending_timesheets ?? []),
       ...(dashboard.data?.review_queue ?? []),
-    ];
-  }, [allSheets.data, dashboard.data]);
+    ],
+    [dashboard.data],
+  );
 
   const openSheets = useMemo(
     () =>
@@ -285,16 +280,15 @@ export function Home() {
             This section lists open and rejected timesheets that still need to be submitted. Click a
             time period to open the sheet and complete it.
           </p>
-          {(allSheets.isLoading || dashboard.isLoading) && (
+          {dashboard.isLoading && (
             <p className="muted home-panel-pad">Loading timesheets…</p>
           )}
-          {(allSheets.error || dashboard.error) && (
+          {dashboard.error && (
             <p className="error home-panel-pad">
-              {(allSheets.error as Error | undefined)?.message ||
-                (dashboard.error as Error | undefined)?.message}
+              {(dashboard.error as Error | undefined)?.message}
             </p>
           )}
-          {!allSheets.isLoading && !dashboard.isLoading && openSheets.length === 0 ? (
+          {!dashboard.isLoading && openSheets.length === 0 ? (
             <EmptyIllustration label="No open or rejected timesheets." />
           ) : openSheets.length > 0 ? (
             <div className="home-table-wrap">

@@ -97,12 +97,16 @@ function CategoriesEmptyState() {
 export function DocumentUpload() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  // BUG-10: share cache with Mapping/Operations via acme-demo prefix.
   const categories = useQuery({ queryKey: ["document-categories"], queryFn: listDocumentCategories });
   const policies = useQuery({ queryKey: ["retention-policies"], queryFn: listRetentionPolicies });
-  const clients = useQuery({ queryKey: ["clients"], queryFn: listClients });
-  const implementations = useQuery({ queryKey: ["implementations"], queryFn: () => listImplementations() });
-  const vendors = useQuery({ queryKey: ["vendors"], queryFn: listVendors });
-  const projects = useQuery({ queryKey: ["projects"], queryFn: listProjects });
+  const clients = useQuery({ queryKey: ["acme-demo", "clients"], queryFn: listClients });
+  const implementations = useQuery({
+    queryKey: ["acme-demo", "implementations"],
+    queryFn: () => listImplementations(),
+  });
+  const vendors = useQuery({ queryKey: ["acme-demo", "vendors"], queryFn: listVendors });
+  const projects = useQuery({ queryKey: ["acme-demo", "projects"], queryFn: listProjects });
 
   const upload = useMutation({
     mutationFn: uploadRepositoryDocument,

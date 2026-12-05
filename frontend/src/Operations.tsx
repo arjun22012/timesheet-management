@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { Link } from "react-router";
 import { z } from "zod";
@@ -802,18 +802,40 @@ export function MappingPage() {
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
   const email = session?.email ?? "";
   const queryClient = useQueryClient();
-  const clients = useQuery({ queryKey: ["acme-demo", "clients"], queryFn: listClients });
+  // PERF-03: skip commercial-graph fetches until a data feature tile is open.
+  const needChains = activeFeature === "chains" || activeFeature === "project" || activeFeature === "docs";
+  const needLinks = activeFeature === "links" || activeFeature === "assign";
+  const needProject = activeFeature === "project";
+  const needAssign = activeFeature === "assign";
+  const clients = useQuery({
+    queryKey: ["acme-demo", "clients"],
+    queryFn: listClients,
+    enabled: needChains || needProject,
+  });
   const implementations = useQuery({
     queryKey: ["acme-demo", "implementations"],
     queryFn: () => listImplementations(),
+    enabled: needChains || needProject,
   });
-  const vendors = useQuery({ queryKey: ["acme-demo", "vendors"], queryFn: listVendors });
-  const projects = useQuery({ queryKey: ["acme-demo", "projects"], queryFn: listProjects });
-  const workers = useQuery({ queryKey: ["acme-demo", "workers"], queryFn: listWorkers });
+  const vendors = useQuery({
+    queryKey: ["acme-demo", "vendors"],
+    queryFn: listVendors,
+    enabled: needChains || needProject,
+  });
+  const projects = useQuery({
+    queryKey: ["acme-demo", "projects"],
+    queryFn: listProjects,
+    enabled: needChains || needProject || needAssign || needLinks || activeFeature === "docs",
+  });
+  const workers = useQuery({
+    queryKey: ["acme-demo", "workers"],
+    queryFn: listWorkers,
+    enabled: needLinks || needAssign,
+  });
   const assignments = useQuery({
     queryKey: ["timesheet-assignments", email, session?.tenantSlug],
     queryFn: () => listTimesheetAssignments(email),
-    enabled: Boolean(email && session?.tenantSlug),
+    enabled: Boolean(email && session?.tenantSlug) && (needLinks || needAssign),
   });
 
   const projectForm = useForm<ProjectForm>({
@@ -838,7 +860,7 @@ export function MappingPage() {
   const clientImplementations = useQuery({
     queryKey: ["acme-demo", "implementations", selectedClient],
     queryFn: () => listImplementations(selectedClient),
-    enabled: Boolean(selectedClient),
+    enabled: needProject && Boolean(selectedClient),
   });
   const eligibleVendors = vendors.data?.filter(
     (vendor) =>
@@ -869,7 +891,7 @@ export function MappingPage() {
   const privateDetails = useQuery({
     queryKey: ["worker-private", selectedWorkerId],
     queryFn: () => getWorkerPrivate(selectedWorkerId),
-    enabled: Boolean(selectedWorkerId),
+    enabled: needAssign && Boolean(selectedWorkerId),
   });
   useEffect(() => {
     if (!privateDetails.data?.visa_expiry_date) return;
@@ -883,6 +905,43 @@ export function MappingPage() {
       queryClient.invalidateQueries({ queryKey: ["timesheet-assignments"] });
     },
   });
+
+  const mappingTiles = useMemo(
+    (): FeatureTile[] => [
+      {
+        id: "guide",
+        title: "How mapping works",
+        description: "Client → implementation → vendor → project, then worker allocation.",
+      },
+      {
+        id: "chains",
+        title: "Project chains",
+        description: "Review current commercial project chains.",
+        meta: `${projects.data?.length ?? 0} projects`,
+      },
+      {
+        id: "links",
+        title: "Worker links",
+        description: "See worker ↔ project ↔ client assignments.",
+      },
+      {
+        id: "project",
+        title: "Create project",
+        description: "Map a new project through the commercial chain.",
+      },
+      {
+        id: "assign",
+        title: "Assign worker",
+        description: "Link an employee to a project for timesheets.",
+      },
+      {
+        id: "docs",
+        title: "Contract documents",
+        description: "Upload project contract files.",
+      },
+    ],
+    [projects.data?.length],
+  );
 
   const clientName = (id: string) =>
     clients.data?.find((item) => item.id === id)?.display_name ?? id.slice(0, 8);
@@ -908,41 +967,7 @@ export function MappingPage() {
       subtitle="Choose a mapping feature below to review chains, create projects, assign workers, or attach contracts."
     >
       <FeatureHub
-        tiles={
-          [
-            {
-              id: "guide",
-              title: "How mapping works",
-              description: "Client → implementation → vendor → project, then worker allocation.",
-            },
-            {
-              id: "chains",
-              title: "Project chains",
-              description: "Review current commercial project chains.",
-              meta: `${projects.data?.length ?? 0} projects`,
-            },
-            {
-              id: "links",
-              title: "Worker links",
-              description: "See worker ↔ project ↔ client assignments.",
-            },
-            {
-              id: "project",
-              title: "Create project",
-              description: "Map a new project through the commercial chain.",
-            },
-            {
-              id: "assign",
-              title: "Assign worker",
-              description: "Link an employee to a project for timesheets.",
-            },
-            {
-              id: "docs",
-              title: "Contract documents",
-              description: "Upload project contract files.",
-            },
-          ] satisfies FeatureTile[]
-        }
+        tiles={mappingTiles}
         activeId={activeFeature}
         onSelect={setActiveFeature}
       />

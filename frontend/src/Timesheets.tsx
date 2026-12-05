@@ -488,10 +488,22 @@ export function Timesheets() {
     setActiveFeature(null);
   };
 
+  // PERF-01: load heavy lists only when the matching hub feature (or sheet) is open.
+  const needOverview = activeFeature === "overview" || activeFeature === null;
+  const needSetups =
+    activeFeature === "setups" ||
+    activeFeature === "generate" ||
+    activeFeature === "invites" ||
+    activeFeature === "assignment" ||
+    activeFeature === "overview";
+  const needSheets = activeFeature === "manage" || activeFeature === "sheet" || Boolean(selectedId);
+  const needGenerate = activeFeature === "generate" || activeFeature === "manage";
+  const needPolicy = activeFeature === "policy" || activeFeature === "assignment";
+
   const dashboard = useQuery({
     queryKey: ["timesheet-dashboard", userEmail, session?.tenantSlug],
     queryFn: () => getTimesheetDashboard(userEmail),
-    enabled,
+    enabled: enabled && needOverview,
   });
   const sheets = useQuery({
     queryKey: [
@@ -510,12 +522,12 @@ export function Timesheets() {
         period_start: filterStart || undefined,
         period_end: filterEnd || undefined,
       }),
-    enabled,
+    enabled: enabled && needSheets,
   });
   const workers = useQuery({
     queryKey: ["workers", session?.tenantSlug],
     queryFn: listWorkers,
-    enabled: enabled && isAdmin,
+    enabled: enabled && isAdmin && needGenerate,
   });
   const selected = useQuery({
     queryKey: ["timesheet", selectedId, userEmail],
@@ -525,22 +537,22 @@ export function Timesheets() {
   const policies = useQuery({
     queryKey: ["timesheet-policies", userEmail, session?.tenantSlug],
     queryFn: () => listTimesheetPolicies(userEmail),
-    enabled: enabled && isAdmin,
+    enabled: enabled && isAdmin && needPolicy,
   });
   const setups = useQuery({
     queryKey: ["timesheet-setups", userEmail, session?.tenantSlug],
     queryFn: () => listTimesheetSetups(userEmail),
-    enabled,
+    enabled: enabled && (needSetups || needSheets || activeFeature === null),
   });
   const assignments = useQuery({
     queryKey: ["timesheet-assignments", userEmail, session?.tenantSlug],
     queryFn: () => listTimesheetAssignments(userEmail),
-    enabled: enabled && isAdmin,
+    enabled: enabled && isAdmin && needPolicy,
   });
   const staff = useQuery({
     queryKey: ["staff", userEmail, session?.tenantSlug],
     queryFn: () => listStaff(userEmail),
-    enabled: enabled && isAdmin,
+    enabled: enabled && isAdmin && needPolicy,
   });
   const clientReviewers = useMemo(
     () => reviewerOptions(staff.data, CLIENT_REVIEWER_ROLES),
@@ -553,17 +565,17 @@ export function Timesheets() {
   const versions = useQuery({
     queryKey: ["timesheet-versions", selectedId, userEmail],
     queryFn: () => listTimesheetVersions(selectedId!, userEmail),
-    enabled: Boolean(selectedId),
+    enabled: Boolean(selectedId && enabled),
   });
   const reviews = useQuery({
     queryKey: ["timesheet-reviews", selectedId, userEmail],
     queryFn: () => listTimesheetReviews(selectedId!, userEmail),
-    enabled: Boolean(selectedId),
+    enabled: Boolean(selectedId && enabled),
   });
   const notifications = useQuery({
     queryKey: ["timesheet-notifications", userEmail, session?.tenantSlug],
     queryFn: () => listTimesheetNotifications(userEmail),
-    enabled,
+    enabled: enabled && needOverview,
   });
 
   const mySetups = useMemo(() => setups.data ?? [], [setups.data]);

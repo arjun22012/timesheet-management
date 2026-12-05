@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import {
   allocatePayment,
@@ -47,6 +47,12 @@ export function Accounts() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedSources, setSelectedSources] = useState<string[]>([]);
   const [comment, setComment] = useState("");
+  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  // PERF-02: only fetch billing lists for the open hub feature.
+  const wantRegister = activeFeature === "register" || activeFeature === "invoice";
+  const wantCalculate = activeFeature === "calculate";
+  const wantPayment = activeFeature === "payment";
+  const wantLedger = activeFeature === "ledger";
   const entities = useQuery({
     queryKey: ["legal-entities", email],
     queryFn: () => listLegalEntities(email),
@@ -55,47 +61,47 @@ export function Accounts() {
   const eligible = useQuery({
     queryKey: ["eligible-invoice-sources", email],
     queryFn: () => listEligibleInvoiceSources(email),
-    enabled: accountsEnabled && isFinance,
+    enabled: accountsEnabled && isFinance && wantCalculate,
   });
   const invoices = useQuery({
     queryKey: ["invoices", email],
     queryFn: () => listInvoices(email),
-    enabled: accountsEnabled,
+    enabled: accountsEnabled && (wantRegister || activeFeature === null),
   });
   const selected = useQuery({
     queryKey: ["invoice", selectedId, email],
     queryFn: () => getInvoice(selectedId!, email),
-    enabled: accountsEnabled && Boolean(selectedId),
+    enabled: accountsEnabled && Boolean(selectedId) && wantRegister,
   });
   const payments = useQuery({
     queryKey: ["payments", email],
     queryFn: () => listPayments(email),
-    enabled: accountsEnabled && isFinance,
+    enabled: accountsEnabled && isFinance && (wantPayment || wantLedger),
   });
   const history = useQuery({
     queryKey: ["payment-history", email],
     queryFn: () => getPaymentHistory(email),
-    enabled: accountsEnabled && isFinance,
+    enabled: accountsEnabled && isFinance && wantLedger,
   });
   const outstanding = useQuery({
     queryKey: ["outstanding", email],
     queryFn: () => getOutstandingBalances(email),
-    enabled: accountsEnabled && isFinance,
+    enabled: accountsEnabled && isFinance && wantLedger,
   });
   const aging = useQuery({
     queryKey: ["invoice-aging", email],
     queryFn: () => fetchInvoiceAging(email),
-    enabled: accountsEnabled && isFinance,
+    enabled: accountsEnabled && isFinance && wantLedger,
   });
   const projects = useQuery({
-    queryKey: ["projects"],
+    queryKey: ["acme-demo", "projects"],
     queryFn: listProjects,
-    enabled: accountsEnabled && isFinance,
+    enabled: accountsEnabled && isFinance && wantCalculate,
   });
   const assignments = useQuery({
     queryKey: ["billing-assignments", email],
     queryFn: () => listTimesheetAssignments(email),
-    enabled: accountsEnabled && isFinance,
+    enabled: accountsEnabled && isFinance && wantCalculate,
   });
   const refresh = (invoice?: InvoiceDetail) => {
     if (invoice) queryClient.setQueryData(["invoice", invoice.id, email], invoice);
@@ -122,7 +128,39 @@ export function Accounts() {
     mutationFn: () => sendInvoice(selected.data!.id, email),
     onSuccess: refresh,
   });
-  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+
+  const accountTiles = useMemo(
+    (): FeatureTile[] => [
+      {
+        id: "register",
+        title: "Invoice register",
+        description: "Browse draft through issued invoices for this workspace.",
+        meta: `${invoices.data?.length ?? 0} invoices`,
+      },
+      {
+        id: "calculate",
+        title: "Approved job sheets",
+        description: "Select approved time and calculate a draft invoice.",
+      },
+      {
+        id: "invoice",
+        title: "Selected invoice",
+        description: "Review, issue, credit, or download the active record.",
+        meta: selectedId ? "Open" : "None selected",
+      },
+      {
+        id: "payment",
+        title: "Record payment",
+        description: "Post a bank transfer against a client balance.",
+      },
+      {
+        id: "ledger",
+        title: "Payment ledger",
+        description: "Allocations and reversals for posted payments.",
+      },
+    ],
+    [invoices.data?.length, selectedId],
+  );
 
   if (!session?.email) {
     return (
@@ -159,37 +197,7 @@ export function Accounts() {
       </div>
 
       <FeatureHub
-        tiles={
-          [
-            {
-              id: "register",
-              title: "Invoice register",
-              description: "Browse draft through issued invoices for this workspace.",
-              meta: `${invoices.data?.length ?? 0} invoices`,
-            },
-            {
-              id: "calculate",
-              title: "Approved job sheets",
-              description: "Select approved time and calculate a draft invoice.",
-            },
-            {
-              id: "invoice",
-              title: "Selected invoice",
-              description: "Review, issue, credit, or download the active record.",
-              meta: selectedId ? "Open" : "None selected",
-            },
-            {
-              id: "payment",
-              title: "Record payment",
-              description: "Post a bank transfer against a client balance.",
-            },
-            {
-              id: "ledger",
-              title: "Payment ledger",
-              description: "Allocations and reversals for posted payments.",
-            },
-          ] satisfies FeatureTile[]
-        }
+        tiles={accountTiles}
         activeId={activeFeature}
         onSelect={(id) => {
           setActiveFeature(id);
