@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
@@ -31,6 +31,42 @@ from app.roles import ensure_system_roles, resolve_tenant_role
 from app.security import Actor, require_platform_admin
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform credentials"])
+
+
+def _active_elevated_count(
+    db: Session,
+    tenant_id: uuid.UUID,
+    *,
+    exclude_membership_id: uuid.UUID | None = None,
+) -> int:
+    """GAP-04: count active company admins / operations managers on a tenant."""
+    query = (
+        select(func.count())
+        .select_from(Membership)
+        .where(
+            Membership.tenant_id == tenant_id,
+            Membership.status == MembershipStatus.ACTIVE,
+            Membership.role.in_(tuple(ELEVATED_ROLE_CODES)),
+        )
+    )
+    if exclude_membership_id is not None:
+        query = query.where(Membership.id != exclude_membership_id)
+    return int(db.scalar(query) or 0)
+
+
+def _guard_last_elevated_admin(db: Session, membership: Membership) -> None:
+    if membership.role not in ELEVATED_ROLE_CODES:
+        return
+    if membership.status != MembershipStatus.ACTIVE:
+        return
+    if _active_elevated_count(db, membership.tenant_id, exclude_membership_id=membership.id) == 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Cannot remove or block the last active Company Administrator "
+                "or Operations Manager for this company"
+            ),
+        )
 
 
 class PlatformTenantRead(BaseModel):
@@ -249,11 +285,14 @@ def create_platform_credential(
         db.add(membership)
         db.flush()
     else:
+        # BUG-03: re-provisioning a DISABLED/INVITED row via invite must not stay DISABLED.
         membership.role = membership_role
         membership.custom_role_id = tenant_role.id
         if payload.password:
             membership.status = MembershipStatus.ACTIVE
             membership.accepted_at = datetime.now(UTC)
+        elif payload.send_invite:
+            membership.status = MembershipStatus.INVITED
 
     invite_url: str | None = None
     email_sent: bool | None = None
@@ -373,7 +412,13 @@ def update_platform_credential(
             membership.role = effective_membership_role(tenant_role)
             membership.custom_role_id = tenant_role.id
     if payload.status is not None:
-        membership.status = MembershipStatus(payload.status)
+        next_status = MembershipStatus(payload.status)
+        if (
+            next_status == MembershipStatus.DISABLED
+            and membership.status == MembershipStatus.ACTIVE
+        ):
+            _guard_last_elevated_admin(db, membership)
+        membership.status = next_status
         if membership.status == MembershipStatus.ACTIVE and membership.accepted_at is None:
             membership.accepted_at = datetime.now(UTC)
     if payload.password is not None:
@@ -419,6 +464,7 @@ def delete_platform_credential(
         raise HTTPException(status_code=404, detail="Credential not found")
     membership, user, tenant = row
     set_tenant_context(db, str(tenant.id))
+    _guard_last_elevated_admin(db, membership)
 
     email = user.email
     role = membership.role

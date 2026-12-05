@@ -372,6 +372,23 @@ def create_period_sheet(
     )
     if existing:
         return existing, False
+    # BUG-05: reject overlapping periods for the same setup (exact match already handled).
+    overlap = db.scalar(
+        select(Timesheet).where(
+            Timesheet.tenant_id == tenant_id,
+            Timesheet.setup_id == setup.id,
+            Timesheet.period_start <= end,
+            Timesheet.period_end >= start,
+        )
+    )
+    if overlap is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"Period {start.isoformat()}–{end.isoformat()} overlaps existing timesheet "
+                f"{overlap.period_start.isoformat()}–{overlap.period_end.isoformat()}"
+            ),
+        )
     sheet = Timesheet(
         tenant_id=tenant_id,
         setup_id=setup.id,
@@ -957,12 +974,15 @@ def generate_timesheets(
         raise HTTPException(status_code=422, detail="No periods fall inside the selected date range")
     start, end = windows[0][0], windows[-1][1]
 
+    # BUG-04: include every active setup (multi-project workers); order for determinism.
     setups = list(
         db.scalars(
-            select(TimesheetSetup).where(
+            select(TimesheetSetup)
+            .where(
                 TimesheetSetup.tenant_id == context.tenant.id,
                 TimesheetSetup.active.is_(True),
             )
+            .order_by(TimesheetSetup.effective_start.asc(), TimesheetSetup.id.asc())
         ).all()
     )
     if not payload.all_employees and payload.worker_ids:
@@ -970,14 +990,9 @@ def generate_timesheets(
         setups = [row for row in setups if row.worker_id in wanted]
 
     eligible: list[TimesheetSetup] = []
-    seen_workers: set[uuid.UUID] = set()
     for setup in setups:
         if end < setup.effective_start or (setup.effective_end and start > setup.effective_end):
             continue
-        if setup.worker_id in seen_workers:
-            # One setup per worker for a given generate run (first active setup wins).
-            continue
-        seen_workers.add(setup.worker_id)
         eligible.append(setup)
 
     created_ids: list[uuid.UUID] = []
@@ -1016,7 +1031,7 @@ def generate_timesheets(
         period_end=end,
         created_count=len(created_ids),
         existing_count=existing_count,
-        eligible_employees=len(eligible),
+        eligible_employees=len({setup.worker_id for setup in eligible}),
         timesheet_ids=created_ids,
     )
 

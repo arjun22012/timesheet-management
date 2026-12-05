@@ -206,6 +206,27 @@ def login(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
+    # BUG-02: blocked (DISABLED) memberships must not produce an empty company session.
+    is_platform_admin = user.email.lower() in settings.admin_email_set
+    if not is_platform_admin:
+        active = db.scalar(
+            select(Membership.id).where(
+                Membership.user_id == user.id,
+                Membership.status == MembershipStatus.ACTIVE,
+            ).limit(1)
+        )
+        if active is None:
+            blocked = db.scalar(
+                select(Membership.id).where(
+                    Membership.user_id == user.id,
+                    Membership.status == MembershipStatus.DISABLED,
+                ).limit(1)
+            )
+            if blocked is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="This account is blocked. Contact your company administrator.",
+                )
     return _login_result(user, settings, db)
 
 

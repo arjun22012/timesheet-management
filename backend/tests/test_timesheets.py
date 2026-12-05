@@ -506,3 +506,37 @@ def test_admin_generate_weekly_biweekly_and_custom_ranges(
     assert custom.json()["period_start"] == "2026-08-03"
     assert custom.json()["period_end"] == "2026-08-09"
 
+
+def test_generate_rejects_overlapping_periods_across_modes(
+    client: TestClient,
+    engine: Engine,
+) -> None:
+    """BUG-05: weekly sheet then overlapping custom range must 422."""
+    chain = setup_timesheet_chain(client, engine)
+    admin_headers = {"X-User-Email": chain["admin_email"]}
+    weekly = client.post(
+        "/api/v1/t/timeco/timesheets/generate",
+        json={
+            "mode": "WEEKLY",
+            "start_date": "2026-09-07",
+            "end_date": "2026-09-13",
+            "all_employees": True,
+        },
+        headers=admin_headers,
+    )
+    assert weekly.status_code == 201, weekly.text
+    assert weekly.json()["created_count"] == 1
+
+    overlap = client.post(
+        "/api/v1/t/timeco/timesheets/generate",
+        json={
+            "mode": "CUSTOM",
+            "start_date": "2026-09-10",
+            "end_date": "2026-09-12",
+            "all_employees": True,
+        },
+        headers=admin_headers,
+    )
+    assert overlap.status_code == 422
+    assert "overlap" in overlap.json()["detail"].lower()
+

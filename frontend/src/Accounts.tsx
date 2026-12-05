@@ -28,65 +28,74 @@ import {
   submitInvoiceReview,
   type InvoiceDetail,
 } from "./api";
+import { sessionHasAnyPermission, sessionHasPermission } from "./authSession";
 import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
 import { useAuth } from "./auth";
 import { formatMoney } from "./format";
-
-const identities = {
-  finance: "finance@acme-demo.local",
-  administrator: "owner@acme.local",
-  client: "client-reviewer@acme-demo.local",
-};
 
 const money = (minor: number, currency = "USD") => formatMoney(minor, currency);
 
 export function Accounts() {
   const queryClient = useQueryClient();
   const { session } = useAuth();
-  const email = session?.email ?? identities.finance;
+  // BUG-01: never impersonate a hard-coded finance mailbox when the session is missing.
+  const email = session?.email ?? "";
+  const canViewAccounts = sessionHasAnyPermission(session, ["accounts.read", "accounts.manage"]);
+  // BUG-01: mutation/setup UI requires accounts.manage (elevated + FINANCE_MANAGER legacy).
+  const isFinance = sessionHasPermission(session, "accounts.manage");
+  const accountsEnabled = Boolean(email) && canViewAccounts;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedSources, setSelectedSources] = useState<string[]>([]);
   const [comment, setComment] = useState("");
   const entities = useQuery({
     queryKey: ["legal-entities", email],
     queryFn: () => listLegalEntities(email),
+    enabled: accountsEnabled && isFinance,
   });
   const eligible = useQuery({
     queryKey: ["eligible-invoice-sources", email],
     queryFn: () => listEligibleInvoiceSources(email),
+    enabled: accountsEnabled && isFinance,
   });
   const invoices = useQuery({
     queryKey: ["invoices", email],
     queryFn: () => listInvoices(email),
+    enabled: accountsEnabled,
   });
   const selected = useQuery({
     queryKey: ["invoice", selectedId, email],
     queryFn: () => getInvoice(selectedId!, email),
-    enabled: Boolean(selectedId),
+    enabled: accountsEnabled && Boolean(selectedId),
   });
   const payments = useQuery({
     queryKey: ["payments", email],
     queryFn: () => listPayments(email),
+    enabled: accountsEnabled && isFinance,
   });
   const history = useQuery({
     queryKey: ["payment-history", email],
     queryFn: () => getPaymentHistory(email),
+    enabled: accountsEnabled && isFinance,
   });
   const outstanding = useQuery({
     queryKey: ["outstanding", email],
     queryFn: () => getOutstandingBalances(email),
+    enabled: accountsEnabled && isFinance,
   });
   const aging = useQuery({
     queryKey: ["invoice-aging", email],
     queryFn: () => fetchInvoiceAging(email),
+    enabled: accountsEnabled && isFinance,
   });
   const projects = useQuery({
     queryKey: ["projects"],
     queryFn: listProjects,
+    enabled: accountsEnabled && isFinance,
   });
   const assignments = useQuery({
     queryKey: ["billing-assignments", email],
     queryFn: () => listTimesheetAssignments(email),
+    enabled: accountsEnabled && isFinance,
   });
   const refresh = (invoice?: InvoiceDetail) => {
     if (invoice) queryClient.setQueryData(["invoice", invoice.id, email], invoice);
@@ -113,8 +122,32 @@ export function Accounts() {
     mutationFn: () => sendInvoice(selected.data!.id, email),
     onSuccess: refresh,
   });
-  const isFinance = true;
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
+
+  if (!session?.email) {
+    return (
+      <section className="page-stack">
+        <div className="page-heading">
+          <p className="eyebrow">Accounts receivable</p>
+          <h1>Invoices and payments</h1>
+          <p>Sign in to view billing for your company workspace.</p>
+        </div>
+      </section>
+    );
+  }
+
+  if (!canViewAccounts) {
+    return (
+      <section className="page-stack">
+        <div className="page-heading">
+          <p className="eyebrow">Accounts receivable</p>
+          <h1>Invoices and payments</h1>
+          <p>Your role does not include accounts access for this workspace.</p>
+          <p className="session-inline">Signed in as {email}</p>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="page-stack">
@@ -122,7 +155,7 @@ export function Accounts() {
         <p className="eyebrow">Accounts receivable</p>
         <h1>Invoices and payments</h1>
         <p>Choose a billing feature below to work with invoices, payments, or setup.</p>
-        {session?.email && <p className="session-inline">Signed in as {email}</p>}
+        <p className="session-inline">Signed in as {email}</p>
       </div>
 
       <FeatureHub

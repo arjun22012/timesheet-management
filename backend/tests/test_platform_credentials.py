@@ -152,3 +152,76 @@ def test_non_platform_admin_cannot_access_credentials(client: TestClient) -> Non
         },
     )
     assert created.status_code == 403
+
+
+def test_blocked_credential_cannot_login_and_invite_reopens_disabled(
+    client: TestClient,
+) -> None:
+    """BUG-02 / BUG-03: DISABLED blocks password login; invite recreate → INVITED."""
+    slug, _ = _active_company(client, "Block Co", "block.owner@example.com")
+    headers = admin_headers("platform-cred-block-login")
+    created = client.post(
+        "/api/v1/platform/credentials",
+        headers=headers,
+        json={
+            "tenant_slug": slug,
+            "email": "block.ops@example.com",
+            "display_name": "Block Ops",
+            "role": "OPERATIONS_MANAGER",
+            "password": "BlockOps-Pass-2026!!",
+            "send_invite": False,
+        },
+    )
+    assert created.status_code == 201
+    membership_id = created.json()["membership_id"]
+
+    blocked = client.patch(
+        f"/api/v1/platform/credentials/{membership_id}",
+        headers=headers,
+        json={"status": "DISABLED"},
+    )
+    assert blocked.status_code == 200
+
+    denied = client.post(
+        "/api/v1/auth/login",
+        json={"email": "block.ops@example.com", "password": "BlockOps-Pass-2026!!"},
+    )
+    assert denied.status_code == 403
+    assert "blocked" in denied.json()["detail"].lower()
+
+    reopened = client.post(
+        "/api/v1/platform/credentials",
+        headers=headers,
+        json={
+            "tenant_slug": slug,
+            "email": "block.ops@example.com",
+            "display_name": "Block Ops",
+            "role": "OPERATIONS_MANAGER",
+            "send_invite": True,
+        },
+    )
+    assert reopened.status_code == 201
+    assert reopened.json()["status"] == "INVITED"
+
+
+def test_cannot_delete_or_block_last_elevated_admin(client: TestClient) -> None:
+    """GAP-04: last COMPANY_ADMIN / OPERATIONS_MANAGER cannot be removed."""
+    slug, _ = _active_company(client, "Solo Co", "solo.owner@example.com")
+    headers = admin_headers("platform-cred-last-admin")
+    listed = client.get("/api/v1/platform/credentials", headers=headers)
+    owner = next(
+        row
+        for row in listed.json()
+        if row["email"] == "solo.owner@example.com" and row["tenant_slug"] == slug
+    )
+    blocked = client.patch(
+        f"/api/v1/platform/credentials/{owner['membership_id']}",
+        headers=headers,
+        json={"status": "DISABLED"},
+    )
+    assert blocked.status_code == 409
+    deleted = client.delete(
+        f"/api/v1/platform/credentials/{owner['membership_id']}",
+        headers=headers,
+    )
+    assert deleted.status_code == 409
