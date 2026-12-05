@@ -126,11 +126,12 @@ describe("password login", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "User credentials" })).toBeVisible();
     });
-    expect(screen.getByRole("heading", { name: "Companies" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Company filter" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Company credentials" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Employee list" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Add user" })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Credentials" })).toBeVisible();
+    expect(screen.queryByRole("navigation", { name: "Primary navigation" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Collapse|Expand sidebar/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Company applications" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Timesheets" })).not.toBeInTheDocument();
@@ -203,9 +204,10 @@ describe("platform credentials screen", () => {
       expect(screen.getByText("Ada Admin")).toBeVisible();
     });
     expect(screen.getByText("Wes Worker")).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Companies" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Company filter" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Company credentials" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Employee list" })).toBeVisible();
+    expect(screen.queryByRole("navigation", { name: "Primary navigation" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Edit" }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: "Block" }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: "Activate" }).length).toBeGreaterThan(0);

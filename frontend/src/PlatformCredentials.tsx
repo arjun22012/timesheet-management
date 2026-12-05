@@ -320,187 +320,175 @@ export function PlatformCredentials() {
     );
   }
 
+  const selectedLabel =
+    companies.find((company) => company.slug === selectedCompany)?.name ?? "all companies";
+
   return (
     <div className="page-stack platform-credentials">
-      <div className="platform-cred-layout">
-        <aside className="card form-section platform-company-panel" aria-label="Company credentials">
-          <div className="form-section-heading">
-            <h2>Companies</h2>
-            <p className="muted">Company credentials overview. Select one to filter the user lists.</p>
-          </div>
-          {(tenants.isLoading || credentials.isLoading) && <p className="muted">Loading companies…</p>}
-          {(tenants.error || credentials.error) && (
-            <p className="error" role="alert">
-              {(tenants.error || credentials.error)?.message}
-            </p>
-          )}
-          {!tenants.isLoading && !credentials.isLoading && companies.length === 0 && (
-            <p className="muted">No companies yet.</p>
-          )}
-          {companies.length > 0 && (
-            <ul className="platform-company-list">
-              <li>
-                <button
-                  type="button"
-                  className={!selectedCompany ? "active" : ""}
-                  aria-pressed={!selectedCompany}
-                  onClick={() => setSelectedCompany("")}
-                >
-                  <strong>All companies</strong>
-                  <span>
-                    {(credentials.data ?? []).length} users · {companies.length} companies
-                  </span>
-                </button>
-              </li>
-              {companies.map((company) => (
-                <li key={company.slug}>
-                  <button
-                    type="button"
-                    className={selectedCompany === company.slug ? "active" : ""}
-                    aria-pressed={selectedCompany === company.slug}
-                    onClick={() => {
-                      setSelectedCompany(company.slug);
-                      setTenantSlug(company.slug);
-                    }}
-                  >
-                    <strong>
-                      {company.name}
-                      <span className={`badge ${company.status.toLowerCase()}`}>{company.status}</span>
-                    </strong>
-                    <span>
-                      {company.total} users · {company.admins} admins · {company.active} active ·{" "}
-                      {company.blocked} blocked
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </aside>
-
-        <div className="platform-user-panels">
-          <section className="card form-section">
-            <div className="form-section-heading">
-              <h2>Add user</h2>
-              <p className="muted">
-                Create a company administrator or operations manager login. Set a temporary password,
-                or send an enrollment email.
-              </p>
-            </div>
-            <form className="form-grid" onSubmit={onCreate}>
-              <label className="field">
-                <span>Company</span>
-                <select
-                  value={tenantSlug}
-                  onChange={(event) => setTenantSlug(event.target.value)}
-                  required
-                >
-                  <option value="">Select company</option>
-                  {tenants.data?.map((tenant) => (
-                    <option key={tenant.id} value={tenant.slug}>
-                      {tenant.display_name} ({tenant.slug}) · {tenant.status}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
-                <span>Role</span>
-                <select value={role} onChange={(event) => setRole(event.target.value)}>
-                  {ROLE_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
-                <span>Full name</span>
-                <input
-                  value={displayName}
-                  onChange={(event) => setDisplayName(event.target.value)}
-                  required
-                  minLength={2}
-                />
-              </label>
-              <label className="field">
-                <span>Email</span>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  required
-                />
-              </label>
-              <label className="field">
-                <span>Temporary password (optional)</span>
-                <input
-                  type="password"
-                  minLength={8}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="Leave blank to invite"
-                />
-              </label>
-              <label className="checkbox form-span">
-                <input
-                  type="checkbox"
-                  checked={sendInvite}
-                  onChange={(event) => setSendInvite(event.target.checked)}
-                  disabled={Boolean(password.trim())}
-                />
-                <span>Send enrollment email when no password is set</span>
-              </label>
-              {create.error && <p className="error form-span">{(create.error as Error).message}</p>}
-              <div className="form-actions form-span">
-                <button type="submit" disabled={create.isPending || !tenantSlug}>
-                  {create.isPending ? "Creating…" : "Add user"}
-                </button>
-              </div>
-            </form>
-          </section>
-
-          {notice && (
-            <p className="success-note" role="status">
-              {notice}
-            </p>
-          )}
-
-          <section className="card form-section">
-            <div className="form-section-heading">
-              <h2>Company credentials</h2>
-              <p className="muted">
-                Company administrators and operations managers
-                {selectedCompany ? ` for ${selectedCompany}` : " across all companies"}.
-              </p>
-            </div>
-            <label className="field filter-field">
-              <span>Filter users</span>
-              <input
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-                placeholder="Search email, name, company, role, status"
-              />
-            </label>
-            {credentials.isLoading && <p className="muted">Loading credentials…</p>}
-            {credentials.error && (
-              <p className="error">{(credentials.error as Error).message}</p>
-            )}
-            {!credentials.isLoading && renderUserRows(companyAdmins)}
-          </section>
-
-          <section className="card form-section">
-            <div className="form-section-heading">
-              <h2>Employee list</h2>
-              <p className="muted">
-                Non-admin memberships
-                {selectedCompany ? ` for ${selectedCompany}` : " across all companies"}. Edit email
-                or password, block, activate, or delete.
-              </p>
-            </div>
-            {!credentials.isLoading && renderUserRows(employees)}
-          </section>
+      <section className="card form-section platform-filter-card" aria-label="Company filter">
+        <div className="form-section-heading">
+          <h2>Company filter</h2>
+          <p className="muted">
+            {(credentials.data ?? []).length} users across {companies.length} companies. Select a
+            company to narrow both lists below.
+          </p>
         </div>
-      </div>
+        {(tenants.isLoading || credentials.isLoading) && <p className="muted">Loading companies…</p>}
+        {(tenants.error || credentials.error) && (
+          <p className="error" role="alert">
+            {(tenants.error || credentials.error)?.message}
+          </p>
+        )}
+        {!tenants.isLoading && !credentials.isLoading && companies.length === 0 && (
+          <p className="muted">No companies yet.</p>
+        )}
+        {companies.length > 0 && (
+          <div className="platform-filter-bar" role="toolbar" aria-label="Filter by company">
+            <button
+              type="button"
+              className={`platform-filter-chip${!selectedCompany ? " active" : ""}`}
+              aria-pressed={!selectedCompany}
+              onClick={() => setSelectedCompany("")}
+            >
+              All companies
+              <span className="platform-filter-meta">{(credentials.data ?? []).length}</span>
+            </button>
+            {companies.map((company) => (
+              <button
+                key={company.slug}
+                type="button"
+                className={`platform-filter-chip${selectedCompany === company.slug ? " active" : ""}`}
+                aria-pressed={selectedCompany === company.slug}
+                title={`${company.total} users · ${company.admins} admins · ${company.active} active · ${company.blocked} blocked`}
+                onClick={() => {
+                  setSelectedCompany(company.slug);
+                  setTenantSlug(company.slug);
+                }}
+              >
+                {company.name}
+                <span className="platform-filter-meta">{company.total}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="card form-section">
+        <div className="form-section-heading">
+          <h2>Add user</h2>
+          <p className="muted">
+            Provision a company administrator or operations manager. Set a temporary password, or
+            send an enrollment email.
+          </p>
+        </div>
+        <form className="form-grid" onSubmit={onCreate}>
+          <label className="field">
+            <span>Company</span>
+            <select
+              value={tenantSlug}
+              onChange={(event) => setTenantSlug(event.target.value)}
+              required
+            >
+              <option value="">Select company</option>
+              {tenants.data?.map((tenant) => (
+                <option key={tenant.id} value={tenant.slug}>
+                  {tenant.display_name} ({tenant.slug}) · {tenant.status}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Role</span>
+            <select value={role} onChange={(event) => setRole(event.target.value)}>
+              {ROLE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Full name</span>
+            <input
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+              required
+              minLength={2}
+            />
+          </label>
+          <label className="field">
+            <span>Email</span>
+            <input
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              required
+            />
+          </label>
+          <label className="field">
+            <span>Temporary password (optional)</span>
+            <input
+              type="password"
+              minLength={8}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="Leave blank to invite"
+            />
+          </label>
+          <label className="checkbox form-span">
+            <input
+              type="checkbox"
+              checked={sendInvite}
+              onChange={(event) => setSendInvite(event.target.checked)}
+              disabled={Boolean(password.trim())}
+            />
+            <span>Send enrollment email when no password is set</span>
+          </label>
+          {create.error && <p className="error form-span">{(create.error as Error).message}</p>}
+          <div className="form-actions form-span">
+            <button type="submit" disabled={create.isPending || !tenantSlug}>
+              {create.isPending ? "Creating…" : "Add user"}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {notice && (
+        <p className="success-note" role="status">
+          {notice}
+        </p>
+      )}
+
+      <section className="card form-section">
+        <div className="form-section-heading">
+          <h2>Company credentials</h2>
+          <p className="muted">
+            Company administrators and operations managers for {selectedLabel}.
+          </p>
+        </div>
+        <label className="field filter-field">
+          <span>Search users</span>
+          <input
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            placeholder="Search email, name, company, role, status"
+          />
+        </label>
+        {credentials.isLoading && <p className="muted">Loading credentials…</p>}
+        {credentials.error && <p className="error">{(credentials.error as Error).message}</p>}
+        {!credentials.isLoading && renderUserRows(companyAdmins)}
+      </section>
+
+      <section className="card form-section">
+        <div className="form-section-heading">
+          <h2>Employee list</h2>
+          <p className="muted">
+            Non-admin memberships for {selectedLabel}. Edit email or password, block, activate, or
+            delete.
+          </p>
+        </div>
+        {!credentials.isLoading && renderUserRows(employees)}
+      </section>
 
       {editing && (
         <section className="card form-section">

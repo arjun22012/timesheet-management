@@ -138,8 +138,9 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
   }, [expanded]);
 
   const tenantLabel = session?.tenantSlug?.toUpperCase() || "PLATFORM";
-  const homeTarget =
-    session?.isPlatformAdmin || session?.persona === "platform_admin" ? "/platform" : "/home";
+  const isPlatformAdmin =
+    Boolean(session?.isPlatformAdmin) || session?.persona === "platform_admin";
+  const homeTarget = isPlatformAdmin ? "/platform" : "/home";
 
   const onLogout = () => {
     logout();
@@ -164,7 +165,15 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className={`staff-chrome ${expanded ? "sidebar-expanded" : "sidebar-collapsed"}`}>
+    <div
+      className={`staff-chrome ${
+        isPlatformAdmin
+          ? "platform-only"
+          : expanded
+            ? "sidebar-expanded"
+            : "sidebar-collapsed"
+      }`}
+    >
       <header className="staff-topbar">
         <div className="staff-topbar-left">
           <Link to={homeTarget} className="staff-brand">
@@ -216,47 +225,49 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
       </header>
 
       <div className="staff-body">
-        <nav className="staff-sidebar" aria-label="Primary navigation">
-          <button
-            type="button"
-            className="sidebar-toggle"
-            onClick={() => setExpanded((value) => !value)}
-            aria-expanded={expanded}
-            aria-controls="staff-sidebar-links"
-            title={expanded ? "Collapse sidebar" : "Expand sidebar"}
-          >
-            <Icon d={expanded ? "M15 6 9 12l6 6" : "M9 6l6 6-6 6"} />
-            {expanded ? <span>Collapse</span> : null}
-          </button>
+        {!isPlatformAdmin ? (
+          <nav className="staff-sidebar" aria-label="Primary navigation">
+            <button
+              type="button"
+              className="sidebar-toggle"
+              onClick={() => setExpanded((value) => !value)}
+              aria-expanded={expanded}
+              aria-controls="staff-sidebar-links"
+              title={expanded ? "Collapse sidebar" : "Expand sidebar"}
+            >
+              <Icon d={expanded ? "M15 6 9 12l6 6" : "M9 6l6 6-6 6"} />
+              {expanded ? <span>Collapse</span> : null}
+            </button>
 
-          <div id="staff-sidebar-links" className="sidebar-links">
-            {navItems.map((item) => {
-              const to = item.to === "/home" ? homeTarget : item.to;
-              const meta = iconFor(item.to);
-              const active = resolvedActive(item.to);
-              return (
-                <NavLink
-                  key={item.to}
-                  to={to}
-                  end={
-                    item.to === "/" ||
-                    item.to === "/home" ||
-                    item.to === "/documents" ||
-                    item.to.startsWith("/operations/")
-                  }
-                  className={`sidebar-link ${meta.tone}${active ? " active" : ""}`}
-                  title={item.label}
-                  aria-label={item.label}
-                >
-                  <span className="sidebar-link-icon" aria-hidden="true">
-                    <Icon d={meta.path} />
-                  </span>
-                  <span className="sidebar-link-label">{item.label}</span>
-                </NavLink>
-              );
-            })}
-          </div>
-        </nav>
+            <div id="staff-sidebar-links" className="sidebar-links">
+              {navItems.map((item) => {
+                const to = item.to === "/home" ? homeTarget : item.to;
+                const meta = iconFor(item.to);
+                const active = resolvedActive(item.to);
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={to}
+                    end={
+                      item.to === "/" ||
+                      item.to === "/home" ||
+                      item.to === "/documents" ||
+                      item.to.startsWith("/operations/")
+                    }
+                    className={`sidebar-link ${meta.tone}${active ? " active" : ""}`}
+                    title={item.label}
+                    aria-label={item.label}
+                  >
+                    <span className="sidebar-link-icon" aria-hidden="true">
+                      <Icon d={meta.path} />
+                    </span>
+                    <span className="sidebar-link-label">{item.label}</span>
+                  </NavLink>
+                );
+              })}
+            </div>
+          </nav>
+        ) : null}
         <div className="staff-main">{children}</div>
       </div>
     </div>
