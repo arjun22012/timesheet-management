@@ -89,7 +89,7 @@ describe("navItemsForSession role gates", () => {
       accessToken: "test.token",
     });
     expect(items.map((item) => item.to)).toEqual(["/platform"]);
-    expect(items.map((item) => item.label)).toEqual(["Dashboard"]);
+    expect(items.map((item) => item.label)).toEqual(["Credentials"]);
     expect(items.map((item) => item.to)).not.toContain("/");
     expect(items.map((item) => item.to)).not.toContain("/timesheets");
     expect(items.map((item) => item.to)).not.toContain("/staff");
@@ -108,7 +108,7 @@ describe("navItemsForSession role gates", () => {
       accessToken: "test.token",
     });
     expect(items.map((item) => item.to)).toEqual(["/platform"]);
-    expect(items.map((item) => item.label)).toEqual(["Dashboard"]);
+    expect(items.map((item) => item.label)).toEqual(["Credentials"]);
     expect(items.map((item) => item.to)).not.toContain("/home");
     expect(items.map((item) => item.to)).not.toContain("/staff");
     expect(items.map((item) => item.to)).not.toContain("/operations/clients");

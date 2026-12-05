@@ -86,6 +86,17 @@ def test_platform_admin_lists_creates_and_updates_credentials(
     assert row["status"] == "ACTIVE"
     assert row["has_password"] is True
 
+    deleted = client.delete(
+        f"/api/v1/platform/credentials/{membership_id}",
+        headers=headers,
+    )
+    assert deleted.status_code == 200
+    assert deleted.json()["email"] == "ops.cred.updated@example.com"
+    after_delete = client.get("/api/v1/platform/credentials", headers=headers)
+    assert membership_id not in {
+        item["membership_id"] for item in after_delete.json()
+    }
+
 
 def test_platform_admin_email_change_rejects_duplicates(client: TestClient) -> None:
     slug, _ = _active_company(client, "Mail Co", "mail.owner@example.com")

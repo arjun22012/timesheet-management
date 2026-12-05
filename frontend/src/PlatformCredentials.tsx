@@ -3,10 +3,12 @@ import { useMemo, useState, type FormEvent } from "react";
 
 import {
   createPlatformCredential,
+  deletePlatformCredential,
   listPlatformCredentials,
   listPlatformTenants,
   updatePlatformCredential,
   type PlatformCredential,
+  type PlatformTenant,
 } from "./api";
 
 const ROLE_OPTIONS = [
@@ -17,11 +19,61 @@ const ROLE_OPTIONS = [
 const ELEVATED_ROLES: ReadonlySet<string> = new Set(ROLE_OPTIONS.map((option) => option.value));
 
 function formatRole(role: string): string {
-  return ROLE_OPTIONS.find((option) => option.value === role)?.label
+  return (
+    ROLE_OPTIONS.find((option) => option.value === role)?.label
     ?? role
       .split("_")
       .map((part) => part.charAt(0) + part.slice(1).toLowerCase())
-      .join(" ");
+      .join(" ")
+  );
+}
+
+function companySummary(
+  tenants: PlatformTenant[],
+  credentials: PlatformCredential[],
+): Array<{
+  slug: string;
+  name: string;
+  status: string;
+  total: number;
+  active: number;
+  blocked: number;
+  admins: number;
+}> {
+  const bySlug = new Map(
+    tenants.map((tenant) => [
+      tenant.slug,
+      {
+        slug: tenant.slug,
+        name: tenant.display_name,
+        status: tenant.status,
+        total: 0,
+        active: 0,
+        blocked: 0,
+        admins: 0,
+      },
+    ]),
+  );
+  for (const row of credentials) {
+    let entry = bySlug.get(row.tenant_slug);
+    if (!entry) {
+      entry = {
+        slug: row.tenant_slug,
+        name: row.tenant_name,
+        status: "UNKNOWN",
+        total: 0,
+        active: 0,
+        blocked: 0,
+        admins: 0,
+      };
+      bySlug.set(row.tenant_slug, entry);
+    }
+    entry.total += 1;
+    if (row.status === "ACTIVE") entry.active += 1;
+    if (row.status === "DISABLED") entry.blocked += 1;
+    if (ELEVATED_ROLES.has(row.role)) entry.admins += 1;
+  }
+  return Array.from(bySlug.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function PlatformCredentials() {
@@ -31,6 +83,7 @@ export function PlatformCredentials() {
     queryKey: ["platform-credentials"],
     queryFn: listPlatformCredentials,
   });
+  const [selectedCompany, setSelectedCompany] = useState<string>("");
   const [tenantSlug, setTenantSlug] = useState("");
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -45,12 +98,21 @@ export function PlatformCredentials() {
   const [editStatus, setEditStatus] = useState("ACTIVE");
   const [editPassword, setEditPassword] = useState("");
   const [filter, setFilter] = useState("");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const companies = useMemo(
+    () => companySummary(tenants.data ?? [], credentials.data ?? []),
+    [credentials.data, tenants.data],
+  );
 
   const filtered = useMemo(() => {
     const rows = credentials.data ?? [];
+    const companyScoped = selectedCompany
+      ? rows.filter((row) => row.tenant_slug === selectedCompany)
+      : rows;
     const q = filter.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
+    if (!q) return companyScoped;
+    return companyScoped.filter(
       (row) =>
         row.email.toLowerCase().includes(q)
         || row.display_name.toLowerCase().includes(q)
@@ -59,7 +121,16 @@ export function PlatformCredentials() {
         || row.role.toLowerCase().includes(q)
         || row.status.toLowerCase().includes(q),
     );
-  }, [credentials.data, filter]);
+  }, [credentials.data, filter, selectedCompany]);
+
+  const companyAdmins = useMemo(
+    () => filtered.filter((row) => ELEVATED_ROLES.has(row.role)),
+    [filtered],
+  );
+  const employees = useMemo(
+    () => filtered.filter((row) => !ELEVATED_ROLES.has(row.role)),
+    [filtered],
+  );
 
   const create = useMutation({
     mutationFn: () =>
@@ -105,6 +176,22 @@ export function PlatformCredentials() {
     },
   });
 
+  const remove = useMutation({
+    mutationFn: (membershipId: string) => deletePlatformCredential(membershipId),
+    onSuccess: (result) => {
+      setDeletingId(null);
+      if (editing?.membership_id === result.membership_id) {
+        setEditing(null);
+      }
+      setNotice(`Deleted credentials for ${result.email}.`);
+      queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
+    },
+    onError: (error: Error) => {
+      setDeletingId(null);
+      setNotice(error.message);
+    },
+  });
+
   function onCreate(event: FormEvent) {
     event.preventDefault();
     setNotice(null);
@@ -116,7 +203,9 @@ export function PlatformCredentials() {
     setEditName(row.display_name);
     setEditEmail(row.email);
     setEditRole(ELEVATED_ROLES.has(row.role) ? row.role : "COMPANY_ADMIN");
-    setEditStatus(row.status === "DISABLED" ? "DISABLED" : row.status === "INVITED" ? "INVITED" : "ACTIVE");
+    setEditStatus(
+      row.status === "DISABLED" ? "DISABLED" : row.status === "INVITED" ? "INVITED" : "ACTIVE",
+    );
     setEditPassword("");
     setNotice(null);
   }
@@ -126,9 +215,7 @@ export function PlatformCredentials() {
     updatePlatformCredential(row.membership_id, { status })
       .then((result) => {
         setNotice(
-          status === "DISABLED"
-            ? `Blocked ${result.email}.`
-            : `Activated ${result.email}.`,
+          status === "DISABLED" ? `Blocked ${result.email}.` : `Activated ${result.email}.`,
         );
         queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
       })
@@ -137,173 +224,283 @@ export function PlatformCredentials() {
       });
   }
 
-  return (
-    <div className="page-stack">
-      <section className="card form-section">
-        <div className="form-section-heading">
-          <h2>Create credential</h2>
-          <p className="muted">
-            Provision a company admin or operations login. Set a temporary password, or send an
-            enrollment email.
-          </p>
-        </div>
-        <form className="form-grid" onSubmit={onCreate}>
-          <label className="field">
-            <span>Company</span>
-            <select
-              value={tenantSlug}
-              onChange={(event) => setTenantSlug(event.target.value)}
-              required
-            >
-              <option value="">Select company</option>
-              {tenants.data?.map((tenant) => (
-                <option key={tenant.id} value={tenant.slug}>
-                  {tenant.display_name} ({tenant.slug}) · {tenant.status}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>Role</span>
-            <select value={role} onChange={(event) => setRole(event.target.value)}>
-              {ROLE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>Full name</span>
-            <input
-              value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
-              required
-              minLength={2}
-            />
-          </label>
-          <label className="field">
-            <span>Email</span>
-            <input
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              required
-            />
-          </label>
-          <label className="field">
-            <span>Temporary password (optional)</span>
-            <input
-              type="password"
-              minLength={8}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="Leave blank to invite"
-            />
-          </label>
-          <label className="checkbox form-span">
-            <input
-              type="checkbox"
-              checked={sendInvite}
-              onChange={(event) => setSendInvite(event.target.checked)}
-              disabled={Boolean(password.trim())}
-            />
-            <span>Send enrollment email when no password is set</span>
-          </label>
-          {create.error && <p className="error form-span">{(create.error as Error).message}</p>}
-          <div className="form-actions form-span">
-            <button type="submit" disabled={create.isPending || !tenantSlug}>
-              {create.isPending ? "Creating…" : "Create credential"}
-            </button>
-          </div>
-        </form>
-      </section>
+  function confirmDelete(row: PlatformCredential) {
+    setNotice(null);
+    setDeletingId(row.membership_id);
+  }
 
-      <section className="card form-section">
-        <div className="form-section-heading">
-          <h2>Directory</h2>
-          <p className="muted">
-            Name, email, company, role, and status across tenants. Block, activate, or update
-            login details — no company operational data.
-          </p>
-        </div>
-        <label className="field filter-field">
-          <span>Filter</span>
-          <input
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            placeholder="Search email, name, company, role, status"
-          />
-        </label>
-        {notice && (
-          <p className="success-note" role="status">
-            {notice}
-          </p>
-        )}
-        {credentials.isLoading && <p className="muted">Loading credentials…</p>}
-        {credentials.error && <p className="error">{(credentials.error as Error).message}</p>}
-        {filtered.length === 0 && !credentials.isLoading && (
-          <p className="muted">No credentials match this filter.</p>
-        )}
-        {filtered.length > 0 && (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Company</th>
-                  <th scope="col">Name</th>
-                  <th scope="col">Email</th>
-                  <th scope="col">Role</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Password</th>
-                  <th scope="col">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((row) => (
-                  <tr key={row.membership_id}>
-                    <td>
-                      {row.tenant_name}
-                      <div className="muted">{row.tenant_slug}</div>
-                    </td>
-                    <td>{row.display_name}</td>
-                    <td>{row.email}</td>
-                    <td>{formatRole(row.role)}</td>
-                    <td>
-                      <span className={`badge ${row.status.toLowerCase()}`}>{row.status}</span>
-                    </td>
-                    <td>{row.has_password ? "Set" : "Not set"}</td>
-                    <td>
-                      <div className="button-row">
-                        <button type="button" className="ghost-ink" onClick={() => startEdit(row)}>
-                          Edit
+  function renderUserRows(rows: PlatformCredential[]) {
+    if (rows.length === 0) {
+      return <p className="muted">No users in this group.</p>;
+    }
+    return (
+      <div className="table-wrap">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Company</th>
+              <th scope="col">Name</th>
+              <th scope="col">Email</th>
+              <th scope="col">Role</th>
+              <th scope="col">Status</th>
+              <th scope="col">Password</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.membership_id}>
+                <td>
+                  {row.tenant_name}
+                  <div className="muted">{row.tenant_slug}</div>
+                </td>
+                <td>{row.display_name}</td>
+                <td>{row.email}</td>
+                <td>{formatRole(row.role)}</td>
+                <td>
+                  <span className={`badge ${row.status.toLowerCase()}`}>{row.status}</span>
+                </td>
+                <td>{row.has_password ? "Set" : "Not set"}</td>
+                <td>
+                  {deletingId === row.membership_id ? (
+                    <div className="button-row">
+                      <button
+                        type="button"
+                        disabled={remove.isPending}
+                        onClick={() => remove.mutate(row.membership_id)}
+                      >
+                        {remove.isPending ? "Deleting…" : "Confirm delete"}
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost-ink"
+                        disabled={remove.isPending}
+                        onClick={() => setDeletingId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="button-row">
+                      <button type="button" className="ghost-ink" onClick={() => startEdit(row)}>
+                        Edit
+                      </button>
+                      {row.status === "DISABLED" ? (
+                        <button
+                          type="button"
+                          className="ghost-ink"
+                          onClick={() => quickStatus(row, "ACTIVE")}
+                        >
+                          Activate
                         </button>
-                        {row.status === "DISABLED" ? (
-                          <button
-                            type="button"
-                            className="ghost-ink"
-                            onClick={() => quickStatus(row, "ACTIVE")}
-                          >
-                            Activate
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="ghost-ink"
-                            onClick={() => quickStatus(row, "DISABLED")}
-                          >
-                            Block
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      ) : (
+                        <button
+                          type="button"
+                          className="ghost-ink"
+                          onClick={() => quickStatus(row, "DISABLED")}
+                        >
+                          Block
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="ghost-ink"
+                        onClick={() => confirmDelete(row)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page-stack platform-credentials">
+      <div className="platform-cred-layout">
+        <aside className="card form-section platform-company-panel" aria-label="Company credentials">
+          <div className="form-section-heading">
+            <h2>Companies</h2>
+            <p className="muted">Company credentials overview. Select one to filter the user lists.</p>
           </div>
-        )}
-      </section>
+          {(tenants.isLoading || credentials.isLoading) && <p className="muted">Loading companies…</p>}
+          {(tenants.error || credentials.error) && (
+            <p className="error" role="alert">
+              {(tenants.error || credentials.error)?.message}
+            </p>
+          )}
+          {!tenants.isLoading && !credentials.isLoading && companies.length === 0 && (
+            <p className="muted">No companies yet.</p>
+          )}
+          {companies.length > 0 && (
+            <ul className="platform-company-list">
+              <li>
+                <button
+                  type="button"
+                  className={!selectedCompany ? "active" : ""}
+                  aria-pressed={!selectedCompany}
+                  onClick={() => setSelectedCompany("")}
+                >
+                  <strong>All companies</strong>
+                  <span>
+                    {(credentials.data ?? []).length} users · {companies.length} companies
+                  </span>
+                </button>
+              </li>
+              {companies.map((company) => (
+                <li key={company.slug}>
+                  <button
+                    type="button"
+                    className={selectedCompany === company.slug ? "active" : ""}
+                    aria-pressed={selectedCompany === company.slug}
+                    onClick={() => {
+                      setSelectedCompany(company.slug);
+                      setTenantSlug(company.slug);
+                    }}
+                  >
+                    <strong>
+                      {company.name}
+                      <span className={`badge ${company.status.toLowerCase()}`}>{company.status}</span>
+                    </strong>
+                    <span>
+                      {company.total} users · {company.admins} admins · {company.active} active ·{" "}
+                      {company.blocked} blocked
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </aside>
+
+        <div className="platform-user-panels">
+          <section className="card form-section">
+            <div className="form-section-heading">
+              <h2>Add user</h2>
+              <p className="muted">
+                Create a company administrator or operations manager login. Set a temporary password,
+                or send an enrollment email.
+              </p>
+            </div>
+            <form className="form-grid" onSubmit={onCreate}>
+              <label className="field">
+                <span>Company</span>
+                <select
+                  value={tenantSlug}
+                  onChange={(event) => setTenantSlug(event.target.value)}
+                  required
+                >
+                  <option value="">Select company</option>
+                  {tenants.data?.map((tenant) => (
+                    <option key={tenant.id} value={tenant.slug}>
+                      {tenant.display_name} ({tenant.slug}) · {tenant.status}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>Role</span>
+                <select value={role} onChange={(event) => setRole(event.target.value)}>
+                  {ROLE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>Full name</span>
+                <input
+                  value={displayName}
+                  onChange={(event) => setDisplayName(event.target.value)}
+                  required
+                  minLength={2}
+                />
+              </label>
+              <label className="field">
+                <span>Email</span>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>Temporary password (optional)</span>
+                <input
+                  type="password"
+                  minLength={8}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="Leave blank to invite"
+                />
+              </label>
+              <label className="checkbox form-span">
+                <input
+                  type="checkbox"
+                  checked={sendInvite}
+                  onChange={(event) => setSendInvite(event.target.checked)}
+                  disabled={Boolean(password.trim())}
+                />
+                <span>Send enrollment email when no password is set</span>
+              </label>
+              {create.error && <p className="error form-span">{(create.error as Error).message}</p>}
+              <div className="form-actions form-span">
+                <button type="submit" disabled={create.isPending || !tenantSlug}>
+                  {create.isPending ? "Creating…" : "Add user"}
+                </button>
+              </div>
+            </form>
+          </section>
+
+          {notice && (
+            <p className="success-note" role="status">
+              {notice}
+            </p>
+          )}
+
+          <section className="card form-section">
+            <div className="form-section-heading">
+              <h2>Company credentials</h2>
+              <p className="muted">
+                Company administrators and operations managers
+                {selectedCompany ? ` for ${selectedCompany}` : " across all companies"}.
+              </p>
+            </div>
+            <label className="field filter-field">
+              <span>Filter users</span>
+              <input
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+                placeholder="Search email, name, company, role, status"
+              />
+            </label>
+            {credentials.isLoading && <p className="muted">Loading credentials…</p>}
+            {credentials.error && (
+              <p className="error">{(credentials.error as Error).message}</p>
+            )}
+            {!credentials.isLoading && renderUserRows(companyAdmins)}
+          </section>
+
+          <section className="card form-section">
+            <div className="form-section-heading">
+              <h2>Employee list</h2>
+              <p className="muted">
+                Non-admin memberships
+                {selectedCompany ? ` for ${selectedCompany}` : " across all companies"}. Edit email
+                or password, block, activate, or delete.
+              </p>
+            </div>
+            {!credentials.isLoading && renderUserRows(employees)}
+          </section>
+        </div>
+      </div>
 
       {editing && (
         <section className="card form-section">
@@ -370,12 +567,44 @@ export function PlatformCredentials() {
             </label>
             {update.error && <p className="error form-span">{(update.error as Error).message}</p>}
             <div className="button-row form-span">
-              <button type="submit" disabled={update.isPending}>
+              <button type="submit" disabled={update.isPending || remove.isPending}>
                 {update.isPending ? "Saving…" : "Save changes"}
               </button>
-              <button type="button" className="ghost-ink" onClick={() => setEditing(null)}>
+              <button
+                type="button"
+                className="ghost-ink"
+                disabled={remove.isPending}
+                onClick={() => setEditing(null)}
+              >
                 Cancel
               </button>
+              {deletingId === editing.membership_id ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate(editing.membership_id)}
+                  >
+                    {remove.isPending ? "Deleting…" : "Confirm delete"}
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost-ink"
+                    disabled={remove.isPending}
+                    onClick={() => setDeletingId(null)}
+                  >
+                    Keep user
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="ghost-ink"
+                  onClick={() => confirmDelete(editing)}
+                >
+                  Delete user
+                </button>
+              )}
             </div>
           </form>
         </section>

@@ -1395,6 +1395,14 @@ export function updatePlatformCredential(
   });
 }
 
+export function deletePlatformCredential(
+  membershipId: string,
+): Promise<PlatformCredentialWriteResult> {
+  return request(`/platform/credentials/${membershipId}`, {
+    method: "DELETE",
+  });
+}
+
 export function listMemberships(email: string): Promise<MembershipTenant[]> {
   return request("/auth/memberships", {
     headers: { "X-User-Email": email },

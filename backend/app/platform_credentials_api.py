@@ -401,3 +401,54 @@ def update_platform_credential(
         role=membership.role,
         status=membership.status.value,
     )
+
+
+@router.delete("/credentials/{membership_id}", response_model=PlatformCredentialWriteResult)
+def delete_platform_credential(
+    membership_id: uuid.UUID,
+    actor: Actor = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+) -> PlatformCredentialWriteResult:
+    row = db.execute(
+        select(Membership, User, Tenant)
+        .join(User, User.id == Membership.user_id)
+        .join(Tenant, Tenant.id == Membership.tenant_id)
+        .where(Membership.id == membership_id)
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Credential not found")
+    membership, user, tenant = row
+    set_tenant_context(db, str(tenant.id))
+
+    email = user.email
+    role = membership.role
+    status_value = membership.status.value
+    remaining = db.scalars(
+        select(Membership).where(
+            Membership.user_id == user.id,
+            Membership.id != membership.id,
+        )
+    ).all()
+    db.delete(membership)
+    if not remaining:
+        # Remove orphaned login details so the email can be re-provisioned cleanly.
+        user.password_hash = None
+        user.email_verified = False
+
+    db.add(
+        AuditEvent(
+            tenant_id=tenant.id,
+            actor_id=actor.user.id,
+            action="platform.credential.delete",
+            resource_type="membership",
+            resource_id=str(membership_id),
+            reason=role,
+        )
+    )
+    db.commit()
+    return PlatformCredentialWriteResult(
+        membership_id=membership_id,
+        email=email,
+        role=role,
+        status=status_value,
+    )

@@ -103,7 +103,6 @@ describe("password login", () => {
       token_type: "bearer",
       app_name: "GFT Connect",
     });
-    vi.mocked(api.listApplications).mockResolvedValue([]);
     vi.mocked(api.listPlatformCredentials).mockResolvedValue([]);
     vi.mocked(api.listPlatformTenants).mockResolvedValue([]);
 
@@ -125,11 +124,14 @@ describe("password login", () => {
       });
     });
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Platform dashboard" })).toBeVisible();
+      expect(screen.getByRole("heading", { name: "User credentials" })).toBeVisible();
     });
-    expect(screen.getByRole("button", { name: "Dashboard" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Credentials" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Company applications" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Companies" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Company credentials" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Employee list" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Add user" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Credentials" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Company applications" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Timesheets" })).not.toBeInTheDocument();
   });
@@ -142,11 +144,47 @@ describe("password login", () => {
   });
 });
 
-describe("platform activate refresh", () => {
+describe("platform credentials screen", () => {
   beforeEach(() => {
     clearAuthSession();
-    vi.mocked(api.listPlatformCredentials).mockResolvedValue([]);
-    vi.mocked(api.listPlatformTenants).mockResolvedValue([]);
+    vi.mocked(api.listPlatformCredentials).mockResolvedValue([
+      {
+        membership_id: "mem-admin",
+        tenant_id: "tenant-1",
+        tenant_slug: "example",
+        tenant_name: "Example Ltd",
+        user_id: "user-1",
+        email: "ada@example.com",
+        display_name: "Ada Admin",
+        role: "COMPANY_ADMIN",
+        status: "ACTIVE",
+        has_password: true,
+        invited_at: new Date().toISOString(),
+        accepted_at: new Date().toISOString(),
+      },
+      {
+        membership_id: "mem-worker",
+        tenant_id: "tenant-1",
+        tenant_slug: "example",
+        tenant_name: "Example Ltd",
+        user_id: "user-2",
+        email: "worker@example.com",
+        display_name: "Wes Worker",
+        role: "WORKER",
+        status: "DISABLED",
+        has_password: true,
+        invited_at: new Date().toISOString(),
+        accepted_at: new Date().toISOString(),
+      },
+    ]);
+    vi.mocked(api.listPlatformTenants).mockResolvedValue([
+      {
+        id: "tenant-1",
+        slug: "example",
+        display_name: "Example Ltd",
+        status: "ACTIVE",
+      },
+    ]);
     setAuthSession({
       email: "admin@gftconnect.com",
       displayName: "GFT Connect Super Admin",
@@ -159,30 +197,20 @@ describe("platform activate refresh", () => {
     });
   });
 
-  it("keeps activate action available for approved applications", async () => {
-    vi.mocked(api.listApplications).mockResolvedValue([
-      {
-        id: "app-1",
-        legal_name: "Example Ltd",
-        trading_name: null,
-        admin_name: "Ada",
-        admin_email: "ada@example.com",
-        jurisdiction: "GB",
-        status: "APPROVED",
-        decision_reason: null,
-        tenant_id: "tenant-1",
-        tenant_status: "APPROVED",
-        created_at: new Date().toISOString(),
-      },
-    ]);
+  it("shows organized company and employee credential lists with actions", async () => {
     renderApp("/platform");
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Company applications" })).toBeVisible();
+      expect(screen.getByText("Ada Admin")).toBeVisible();
     });
-    fireEvent.click(screen.getByRole("button", { name: "Company applications" }));
-    await waitFor(() => {
-      expect(screen.getByText("Example Ltd")).toBeVisible();
-    });
-    expect(screen.getAllByRole("button", { name: /Activate and send invite/i }).length).toBeGreaterThan(0);
+    expect(screen.getByText("Wes Worker")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Companies" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Company credentials" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Employee list" })).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Edit" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Block" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Activate" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Delete" }).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Company applications/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Application queue/i)).not.toBeInTheDocument();
   });
 });

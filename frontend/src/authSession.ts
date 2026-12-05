@@ -272,7 +272,7 @@ export function navItemsForSession(
   // Super admin is always credentials-only — even if a leftover tenant membership
   // is attached to the login response or a stale local session.
   if (session.isPlatformAdmin || session.persona === "platform_admin") {
-    return [{ to: "/platform", label: "Dashboard" }];
+    return [{ to: "/platform", label: "Credentials" }];
   }
 
   const granted = permissionsForSession(session);
