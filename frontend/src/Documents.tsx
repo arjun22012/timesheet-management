@@ -363,7 +363,7 @@ export function DocumentRepository() {
             {documents.data.map((document) => (
               <FeatureRecordRow
                 key={document.id}
-                title={document.title}
+                title={document.title ?? "Untitled document"}
                 meta={[
                   { label: "Status", value: formatFeatureCode(document.status) },
                   {
