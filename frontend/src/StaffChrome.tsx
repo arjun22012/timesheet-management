@@ -123,7 +123,7 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
   const [expanded, setExpanded] = useState(readExpandedPreference);
 
   const unread = useQuery({
-    queryKey: ["unread-count", email, session?.tenantSlug],
+    queryKey: ["unread-count", email],
     queryFn: () => getUnreadNotificationCount(email),
     enabled: Boolean(email && session?.tenantSlug),
     refetchInterval: 60_000,

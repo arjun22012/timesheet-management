@@ -62,20 +62,21 @@ export function Accounts() {
   const [promptPaymentId, setPromptPaymentId] = useState<string | null>(null);
   // PERF-02: only fetch billing lists for the open hub feature.
   const wantRegister = activeFeature === "register" || activeFeature === "invoice";
-  const wantCalculate = activeFeature === "calculate" || activeFeature === "setup";
+  const wantCalculateSheet = activeFeature === "calculate";
   const wantPayment = activeFeature === "payment";
   const wantLedger = activeFeature === "ledger";
   const wantSetup = activeFeature === "setup";
-  // PERF-R2: entities only for billing setup; invoices only when register/invoice open.
+  // Rates/projects needed for calculate + setup; entities also for calculate draft (P0-1).
+  const wantBillingGraph = wantCalculateSheet || wantSetup;
   const entities = useQuery({
     queryKey: ["legal-entities", email],
     queryFn: () => listLegalEntities(email),
-    enabled: accountsEnabled && isFinance && wantSetup,
+    enabled: accountsEnabled && isFinance && (wantSetup || wantCalculateSheet),
   });
   const eligible = useQuery({
     queryKey: ["eligible-invoice-sources", email],
     queryFn: () => listEligibleInvoiceSources(email),
-    enabled: accountsEnabled && isFinance && wantCalculate,
+    enabled: accountsEnabled && isFinance && wantCalculateSheet,
   });
   const invoices = useQuery({
     queryKey: ["invoices", email],
@@ -110,12 +111,12 @@ export function Accounts() {
   const projects = useQuery({
     queryKey: ["acme-demo", "projects"],
     queryFn: listProjects,
-    enabled: accountsEnabled && isFinance && (wantCalculate || wantSetup),
+    enabled: accountsEnabled && isFinance && wantBillingGraph,
   });
   const assignments = useQuery({
-    queryKey: ["billing-assignments", email],
+    queryKey: ["timesheet-assignments", email],
     queryFn: () => listTimesheetAssignments(email),
-    enabled: accountsEnabled && isFinance && (wantCalculate || wantSetup),
+    enabled: accountsEnabled && isFinance && wantBillingGraph,
   });
   const refresh = (invoice?: InvoiceDetail) => {
     if (invoice) queryClient.setQueryData(["invoice", invoice.id, email], invoice);
@@ -231,7 +232,7 @@ export function Accounts() {
         }}
       />
 
-      {isFinance && (entities.data?.length ?? 0) === 0 && (
+      {isFinance && entities.isSuccess && entities.data.length === 0 && (
         <div className="card form-section empty-state">
           <div className="form-section-heading">
             <h2>Billing setup required</h2>
@@ -510,40 +511,59 @@ export function Accounts() {
             onClose={() => setActiveFeature(null)}
             wide
           >
-            {payments.data?.map((payment) => (
-              <article className="application" key={payment.id}>
-                <div>
-                  <span className="badge">{payment.status}</span>
-                  <strong>{money(payment.amount_minor, payment.currency)}</strong>
-                  <p>{payment.external_reference}</p>
-                </div>
-                {payment.status === "POSTED" && selected.data?.invoice_number && (
-                  <div className="button-row">
-                    <button
-                      onClick={() => {
-                        setPromptPaymentId(payment.id);
-                        setAllocateAmount("");
-                        setPromptKind("allocate");
-                      }}
-                    >
-                      Allocate
-                    </button>
-                    <button
-                      className="secondary"
-                      onClick={() => {
-                        setPromptPaymentId(payment.id);
-                        setReverseReason("");
-                        setPromptKind("reverse");
-                      }}
-                    >
-                      Reverse
-                    </button>
-                  </div>
-                )}
-              </article>
-            ))}
-            <p>{history.data?.length ?? 0} payment history record(s)</p>
-            <p>{outstanding.data?.length ?? 0} invoice(s) with outstanding balances</p>
+            {payments.data?.length ? (
+              <FeatureRecordList label="Payments">
+                {payments.data.map((payment) => (
+                  <FeatureRecordRow
+                    key={payment.id}
+                    title={money(payment.amount_minor, payment.currency)}
+                    meta={[
+                      { label: "Status", value: formatFeatureCode(payment.status) },
+                      { label: "Reference", value: payment.external_reference || "—" },
+                    ]}
+                    actions={
+                      payment.status === "POSTED" && selected.data?.invoice_number ? (
+                        <div className="button-row">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPromptPaymentId(payment.id);
+                              setAllocateAmount("");
+                              setPromptKind("allocate");
+                            }}
+                          >
+                            Allocate
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary"
+                            onClick={() => {
+                              setPromptPaymentId(payment.id);
+                              setReverseReason("");
+                              setPromptKind("reverse");
+                            }}
+                          >
+                            Reverse
+                          </button>
+                        </div>
+                      ) : null
+                    }
+                  />
+                ))}
+              </FeatureRecordList>
+            ) : (
+              <p className="muted">No payments posted yet.</p>
+            )}
+            <dl className="feature-record-meta">
+              <div className="feature-record-meta-item">
+                <dt>History</dt>
+                <dd>{history.data?.length ?? 0} record(s)</dd>
+              </div>
+              <div className="feature-record-meta-item">
+                <dt>Outstanding</dt>
+                <dd>{outstanding.data?.length ?? 0} invoice(s)</dd>
+              </div>
+            </dl>
             {aging.data && (
               <div className="aging-grid" style={{ marginTop: "1rem" }}>
                 {aging.data.buckets.map((bucket) => (

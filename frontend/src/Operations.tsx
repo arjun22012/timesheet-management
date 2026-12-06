@@ -950,14 +950,16 @@ export function MappingPage() {
   const email = session?.email ?? "";
   const queryClient = useQueryClient();
   // PERF-03: skip commercial-graph fetches until a data feature tile is open.
-  const needChains = activeFeature === "chains" || activeFeature === "project" || activeFeature === "docs";
+  // P1-6: docs only needs projects — do not pull full chain.
+  const needChains = activeFeature === "chains" || activeFeature === "project";
   const needLinks = activeFeature === "links" || activeFeature === "assign";
   const needProject = activeFeature === "project";
   const needAssign = activeFeature === "assign";
   const clients = useQuery({
     queryKey: ["acme-demo", "clients"],
     queryFn: listClients,
-    enabled: needChains || needProject,
+    // P0-2: links dialog resolves client names.
+    enabled: needChains || needProject || needLinks,
   });
   const implementations = useQuery({
     queryKey: ["acme-demo", "implementations"],

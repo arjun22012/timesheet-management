@@ -43,6 +43,9 @@ export function FeatureHub({ tiles, activeId, onSelect }: FeatureHubProps) {
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** Topmost open dialog owns Escape/Tab; nested confirmations stack above hubs. */
+const featureDialogStack: symbol[] = [];
+
 type FeatureDialogProps = {
   open: boolean;
   title: string;
@@ -63,27 +66,47 @@ export function FeatureDialog({
   const titleId = useId();
   const descriptionId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
+    const stackId = Symbol("feature-dialog");
+    featureDialogStack.push(stackId);
     const previousOverflow = document.body.style.overflow;
     const previouslyFocused =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     document.body.style.overflow = "hidden";
 
+    const isTop = () => featureDialogStack[featureDialogStack.length - 1] === stackId;
+
     const focusPanel = () => {
       const panel = panelRef.current;
-      if (!panel) return;
-      const first = panel.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      if (!panel || !isTop()) return;
+      // Prefer body controls so Close does not steal first focus.
+      const body = panel.querySelector<HTMLElement>(".feature-dialog-body");
+      const first =
+        body?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ??
+        panel.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
       (first ?? panel).focus();
     };
     const frame = window.requestAnimationFrame(focusPanel);
 
+    // Mark underlay dialogs inert while this one is on top.
+    const underlays = [...document.querySelectorAll<HTMLElement>(".feature-dialog-root")].filter(
+      (node) => node !== rootRef.current,
+    );
+    underlays.forEach((node) => {
+      node.setAttribute("inert", "");
+      node.setAttribute("aria-hidden", "true");
+    });
+
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!isTop()) return;
       if (event.key === "Escape") {
         event.preventDefault();
+        event.stopPropagation();
         onCloseRef.current();
         return;
       }
@@ -108,19 +131,30 @@ export function FeatureDialog({
       }
     };
 
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.cancelAnimationFrame(frame);
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-      previouslyFocused?.focus();
+      const wasTop = isTop();
+      const index = featureDialogStack.lastIndexOf(stackId);
+      if (index >= 0) featureDialogStack.splice(index, 1);
+      underlays.forEach((node) => {
+        node.removeAttribute("inert");
+        node.removeAttribute("aria-hidden");
+      });
+      if (featureDialogStack.length === 0) {
+        document.body.style.overflow = previousOverflow;
+      }
+      window.removeEventListener("keydown", onKeyDown, true);
+      if (wasTop) {
+        previouslyFocused?.focus();
+      }
     };
   }, [open]);
 
   if (!open || typeof document === "undefined") return null;
 
   return createPortal(
-    <div className="feature-dialog-root">
+    <div className="feature-dialog-root" ref={rootRef}>
       <button
         type="button"
         className="feature-dialog-backdrop"
@@ -190,6 +224,8 @@ const FEATURE_CODE_LABELS: Record<string, string> = {
   ISSUED: "Issued",
   PAID: "Paid",
   PARTIALLY_PAID: "Partially paid",
+  POSTED: "Posted",
+  REVERSED: "Reversed",
   VOID: "Void",
   PLANNED: "Planned",
   CLOUD: "Cloud",

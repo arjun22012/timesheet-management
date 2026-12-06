@@ -559,10 +559,11 @@ export function Timesheets() {
     queryFn: () => listTimesheetPolicies(userEmail),
     enabled: enabled && isAdmin && needPolicy,
   });
+  // P1-5: Manage uses sheets only — do not pull setups unless a setup-related tile is open.
   const setups = useQuery({
     queryKey: ["timesheet-setups", userEmail, session?.tenantSlug],
     queryFn: () => listTimesheetSetups(userEmail),
-    enabled: enabled && (needSetups || needSheets),
+    enabled: enabled && needSetups,
   });
   const assignments = useQuery({
     queryKey: ["timesheet-assignments", userEmail, session?.tenantSlug],

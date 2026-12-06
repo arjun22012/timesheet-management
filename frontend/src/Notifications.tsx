@@ -34,8 +34,9 @@ export function Notifications() {
     queryFn: () => listInboxNotifications(email),
     enabled: Boolean(email) && activeFeature === "inbox",
   });
+  // Share unread cache with StaffChrome badge (P1-2).
   const unread = useQuery({
-    queryKey: ["inbox-unread", email],
+    queryKey: ["unread-count", email],
     queryFn: () => getUnreadNotificationCount(email),
     enabled: Boolean(email),
   });
@@ -47,7 +48,7 @@ export function Notifications() {
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["inbox-notifications"] });
-    queryClient.invalidateQueries({ queryKey: ["inbox-unread"] });
+    queryClient.invalidateQueries({ queryKey: ["unread-count"] });
     queryClient.invalidateQueries({ queryKey: ["notification-preferences"] });
   };
 

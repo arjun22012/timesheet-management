@@ -584,11 +584,18 @@ function EmployeeOnboarding() {
   const canManageWorkers = role === "COMPANY_ADMIN" || role === "OPERATIONS_MANAGER";
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
   const queryClient = useQueryClient();
-  const workers = useQuery({ queryKey: ["acme-demo", "workers"], queryFn: listWorkers });
+  // P1-1: defer workforce masters until a hub tile needs them.
+  const needWorkers = activeFeature === "profile" || activeFeature === "allocate";
+  const needProjects = activeFeature === "allocate";
+  const workers = useQuery({
+    queryKey: ["acme-demo", "workers"],
+    queryFn: listWorkers,
+    enabled: needWorkers,
+  });
   const projects = useQuery({
     queryKey: ["acme-demo", "projects"],
     queryFn: listProjects,
-    enabled: canManageWorkers,
+    enabled: canManageWorkers && needProjects,
   });
   const [passportEntry, setPassportEntry] = useState<PhotoEntryMode>("locked");
   const [visaEntry, setVisaEntry] = useState<PhotoEntryMode>("locked");
@@ -1006,7 +1013,13 @@ function EmployeeOnboarding() {
 function ProjectOnboarding() {
   const queryClient = useQueryClient();
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
-  const clients = useQuery({ queryKey: ["acme-demo", "clients"], queryFn: listClients });
+  const wantProject = activeFeature === "project";
+  const wantDocs = activeFeature === "docs";
+  const clients = useQuery({
+    queryKey: ["acme-demo", "clients"],
+    queryFn: listClients,
+    enabled: wantProject,
+  });
   const form = useForm<ProjectForm>({
     resolver: zodResolver(projectSchema),
     defaultValues: {
@@ -1026,10 +1039,18 @@ function ProjectOnboarding() {
   const implementations = useQuery({
     queryKey: ["acme-demo", "implementations", selectedClient],
     queryFn: () => listImplementations(selectedClient),
-    enabled: Boolean(selectedClient),
+    enabled: wantProject && Boolean(selectedClient),
   });
-  const vendors = useQuery({ queryKey: ["acme-demo", "vendors"], queryFn: listVendors });
-  const projects = useQuery({ queryKey: ["acme-demo", "projects"], queryFn: listProjects });
+  const vendors = useQuery({
+    queryKey: ["acme-demo", "vendors"],
+    queryFn: listVendors,
+    enabled: wantProject,
+  });
+  const projects = useQuery({
+    queryKey: ["acme-demo", "projects"],
+    queryFn: listProjects,
+    enabled: wantProject || wantDocs,
+  });
   const eligibleVendors = vendors.data?.filter(
     (vendor) => vendor.client_id === selectedClient && vendor.implementation_id === selectedImplementation,
   );

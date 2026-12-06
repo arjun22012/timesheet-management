@@ -101,20 +101,21 @@ export function Home() {
 
   // PERF-04: dashboard + announcements first; defer setup/policy enrichment until dashboard settles.
   const homeReady = Boolean(email && session?.tenantSlug);
+  // Share cache keys with Timesheets hub (P1-2).
   const dashboard = useQuery({
-    queryKey: ["timesheet-dashboard-home", email, session?.tenantSlug],
+    queryKey: ["timesheet-dashboard", email, session?.tenantSlug],
     queryFn: () => getTimesheetDashboard(email),
     enabled: homeReady,
   });
 
   const setups = useQuery({
-    queryKey: ["home-setups", email, session?.tenantSlug],
+    queryKey: ["timesheet-setups", email, session?.tenantSlug],
     queryFn: () => listTimesheetSetups(email),
     enabled: homeReady && dashboard.isSuccess,
   });
 
   const policies = useQuery({
-    queryKey: ["home-policies", email, session?.tenantSlug],
+    queryKey: ["timesheet-policies", email, session?.tenantSlug],
     queryFn: () => listTimesheetPolicies(email),
     enabled: homeReady && dashboard.isSuccess,
   });
