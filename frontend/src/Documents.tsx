@@ -3,7 +3,45 @@ import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
-import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
+import {
+  FeatureDialog,
+  FeatureHub,
+  FeatureRecordList,
+  FeatureRecordRow,
+  type FeatureTile,
+} from "./FeatureWorkspace";
+
+const CODE_LABELS: Record<string, string> = {
+  MSA: "MSA",
+  PO: "PO",
+  OTHER_CONTRACT: "Other contract",
+  CONFIDENTIAL: "Confidential",
+  INTERNAL: "Internal",
+  PUBLIC: "Public",
+  ARCHIVE: "Archive",
+  DELETE: "Delete",
+  PENDING: "Pending",
+  COMPLETED: "Completed",
+  FAILED: "Failed",
+};
+
+function humanizeCode(value: string): string {
+  if (CODE_LABELS[value]) return CODE_LABELS[value];
+  return value
+    .toLowerCase()
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function nextNumberedName(base: string, existing: string[] | undefined): string {
+  const used = new Set(existing ?? []);
+  if (!used.has(base)) return base;
+  let index = 2;
+  while (used.has(`${base} ${index}`)) index += 1;
+  return `${base} ${index}`;
+}
 
 import {
   createDocumentCategory,
@@ -592,12 +630,15 @@ export function DocumentSettings() {
         description="Document types and sensitivity for repository intake."
         onClose={() => setActiveFeature(null)}
       >
-        <div className="button-row">
+        <div className="feature-dialog-toolbar">
           <button
             type="button"
             onClick={() =>
               createDocumentCategory({
-                name: `Custom contracts ${Date.now()}`,
+                name: nextNumberedName(
+                  "Custom contracts",
+                  categories.data?.map((item) => item.name),
+                ),
                 allowed_document_types: ["OTHER_CONTRACT"],
                 expiry_required: false,
                 sensitivity: "CONFIDENTIAL",
@@ -607,20 +648,26 @@ export function DocumentSettings() {
             Add custom contract category
           </button>
         </div>
+        <p className="feature-dialog-section-label">Configured categories</p>
         {categories.data && categories.data.length > 0 ? (
-          <div className="doc-config-list">
-            <ul>
-              {categories.data.map((item) => (
-                <li key={item.id}>
-                  <strong>{item.name}</strong>
-                  <span className="muted">
-                    {" "}
-                    · {item.allowed_document_types.join(", ")} · {item.sensitivity}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <FeatureRecordList>
+            {categories.data.map((item) => (
+              <FeatureRecordRow
+                key={item.id}
+                title={item.name}
+                meta={[
+                  {
+                    label: "Document type",
+                    value: item.allowed_document_types.map(humanizeCode).join(", "),
+                  },
+                  {
+                    label: "Sensitivity",
+                    value: humanizeCode(item.sensitivity),
+                  },
+                ]}
+              />
+            ))}
+          </FeatureRecordList>
         ) : (
           <p className="muted">No categories yet.</p>
         )}
@@ -632,12 +679,15 @@ export function DocumentSettings() {
         description="Archive and disposal rules for stored contracts."
         onClose={() => setActiveFeature(null)}
       >
-        <div className="button-row">
+        <div className="feature-dialog-toolbar">
           <button
             type="button"
             onClick={() =>
               createRetentionPolicy({
-                name: `Seven-year archive ${Date.now()}`,
+                name: nextNumberedName(
+                  "Seven-year archive",
+                  policies.data?.map((item) => item.name),
+                ),
                 retention_days: 2557,
                 disposal_action: "ARCHIVE",
                 review_required: true,
@@ -647,20 +697,26 @@ export function DocumentSettings() {
             Add seven-year retention policy
           </button>
         </div>
+        <p className="feature-dialog-section-label">Configured policies</p>
         {policies.data && policies.data.length > 0 ? (
-          <div className="doc-config-list">
-            <ul>
-              {policies.data.map((item) => (
-                <li key={item.id}>
-                  <strong>{item.name}</strong>
-                  <span className="muted">
-                    {" "}
-                    · {item.retention_days} days · {item.disposal_action}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <FeatureRecordList>
+            {policies.data.map((item) => (
+              <FeatureRecordRow
+                key={item.id}
+                title={item.name}
+                meta={[
+                  {
+                    label: "Retention",
+                    value: `${item.retention_days} days`,
+                  },
+                  {
+                    label: "Disposal action",
+                    value: humanizeCode(item.disposal_action),
+                  },
+                ]}
+              />
+            ))}
+          </FeatureRecordList>
         ) : (
           <p className="muted">No retention policies yet.</p>
         )}
@@ -672,22 +728,31 @@ export function DocumentSettings() {
         description="Outstanding disposal jobs for this tenant."
         onClose={() => setActiveFeature(null)}
       >
+        <p className="feature-dialog-section-label">Outstanding requests</p>
         {disposals.isLoading && <p className="muted">Loading disposal requests…</p>}
         {disposals.data && disposals.data.length > 0 ? (
-          <div className="doc-config-list">
-            <ul>
-              {disposals.data.map((item) => (
-                <li key={item.id}>
-                  <strong>{item.status}</strong>
-                  <span className="muted">
-                    {" "}
-                    · {item.id.slice(0, 8)}
-                    {item.reason ? ` · ${item.reason}` : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <FeatureRecordList>
+            {disposals.data.map((item) => (
+              <FeatureRecordRow
+                key={item.id}
+                title={humanizeCode(item.status)}
+                meta={[
+                  {
+                    label: "Request",
+                    value: item.id.slice(0, 8),
+                  },
+                  ...(item.reason
+                    ? [
+                        {
+                          label: "Reason",
+                          value: item.reason,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            ))}
+          </FeatureRecordList>
         ) : (
           <p className="muted">No disposal requests.</p>
         )}

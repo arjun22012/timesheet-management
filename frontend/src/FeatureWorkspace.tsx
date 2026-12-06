@@ -136,10 +136,12 @@ export function FeatureDialog({
         tabIndex={-1}
       >
         <div className="form-section-heading feature-dialog-head">
-          <div>
-            <h2 id={titleId}>{title}</h2>
+          <div className="feature-dialog-heading-copy">
+            <h2 id={titleId} className="feature-dialog-title">
+              {title}
+            </h2>
             {description ? (
-              <p id={descriptionId} className="muted">
+              <p id={descriptionId} className="feature-dialog-subtitle">
                 {description}
               </p>
             ) : null}
@@ -157,4 +159,45 @@ export function FeatureDialog({
     </div>,
     document.body,
   );
+}
+
+type FeatureRecordMeta = {
+  label: string;
+  value: string;
+};
+
+type FeatureRecordRowProps = {
+  title: string;
+  meta?: FeatureRecordMeta[];
+  children?: ReactNode;
+};
+
+/** Shared readable list row for FeatureDialog bodies (name + labeled meta). */
+export function FeatureRecordRow({ title, meta, children }: FeatureRecordRowProps) {
+  return (
+    <li className="feature-record-row">
+      <div className="feature-record-copy">
+        <p className="feature-record-title">{title}</p>
+        {meta && meta.length > 0 ? (
+          <dl className="feature-record-meta">
+            {meta.map((item) => (
+              <div className="feature-record-meta-item" key={`${item.label}-${item.value}`}>
+                <dt>{item.label}</dt>
+                <dd>{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+        {children}
+      </div>
+    </li>
+  );
+}
+
+type FeatureRecordListProps = {
+  children: ReactNode;
+};
+
+export function FeatureRecordList({ children }: FeatureRecordListProps) {
+  return <ul className="feature-record-list">{children}</ul>;
 }
