@@ -27,6 +27,7 @@ import {
   FeatureHub,
   FeatureRecordList,
   FeatureRecordRow,
+  formatFeatureCode,
   type FeatureTile,
 } from "./FeatureWorkspace";
 
@@ -472,7 +473,7 @@ export function ClientsPage() {
             title: item.display_name,
             meta: [
               { label: "Code", value: item.code },
-              { label: "Status", value: item.status },
+              { label: "Status", value: formatFeatureCode(item.status) },
             ],
           }))}
         />
@@ -674,7 +675,7 @@ export function ImplementationsPage() {
             title: item.name,
             meta: [
               { label: "Code", value: item.code },
-              { label: "Status", value: item.status },
+              { label: "Status", value: formatFeatureCode(item.status) },
             ],
           }))}
         />
@@ -933,7 +934,7 @@ export function VendorsPage() {
             title: item.legal_name,
             meta: [
               { label: "Code", value: item.code },
-              { label: "Status", value: item.status },
+              { label: "Status", value: formatFeatureCode(item.status) },
             ],
           }))}
         />
