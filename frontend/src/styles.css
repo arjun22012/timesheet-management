@@ -2513,8 +2513,11 @@ input.field-locked[type="date"] {
 .feature-dialog-body .form-grid {
   gap: 0.9rem 1rem;
 }
+/* FD-03: nested section titles stay quieter than the dialog chrome title. */
 .feature-dialog-body .form-grid h2,
-.feature-dialog-body .form-section-heading h2 {
+.feature-dialog-body .form-section-heading h2,
+.feature-dialog-body .timesheet-editor h3,
+.feature-dialog-body > h3 {
   border: 0;
   color: var(--ink);
   font-family: var(--font-sans);

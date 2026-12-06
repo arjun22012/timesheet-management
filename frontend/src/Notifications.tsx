@@ -28,10 +28,11 @@ export function Notifications() {
   const email = session?.email ?? "";
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
 
+  // PERF-R6: full inbox only when opened; unread badge stays lightweight.
   const notifications = useQuery({
     queryKey: ["inbox-notifications", email],
     queryFn: () => listInboxNotifications(email),
-    enabled: Boolean(email) && (activeFeature === "inbox" || activeFeature === null),
+    enabled: Boolean(email) && activeFeature === "inbox",
   });
   const unread = useQuery({
     queryKey: ["inbox-unread", email],

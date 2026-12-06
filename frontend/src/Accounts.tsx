@@ -66,10 +66,11 @@ export function Accounts() {
   const wantPayment = activeFeature === "payment";
   const wantLedger = activeFeature === "ledger";
   const wantSetup = activeFeature === "setup";
+  // PERF-R2: entities only for billing setup; invoices only when register/invoice open.
   const entities = useQuery({
     queryKey: ["legal-entities", email],
     queryFn: () => listLegalEntities(email),
-    enabled: accountsEnabled && isFinance,
+    enabled: accountsEnabled && isFinance && wantSetup,
   });
   const eligible = useQuery({
     queryKey: ["eligible-invoice-sources", email],
@@ -79,7 +80,7 @@ export function Accounts() {
   const invoices = useQuery({
     queryKey: ["invoices", email],
     queryFn: () => listInvoices(email),
-    enabled: accountsEnabled && (wantRegister || activeFeature === null),
+    enabled: accountsEnabled && wantRegister,
   });
   const selected = useQuery({
     queryKey: ["invoice", selectedId, email],
@@ -148,7 +149,7 @@ export function Accounts() {
         id: "register",
         title: "Invoice register",
         description: "Browse draft through issued invoices for this workspace.",
-        meta: `${invoices.data?.length ?? 0} invoices`,
+        meta: invoices.data ? `${invoices.data.length} invoices` : undefined,
       },
       {
         id: "calculate",
@@ -177,12 +178,12 @@ export function Accounts() {
               id: "setup",
               title: "Billing setup",
               description: "Legal entities, invoice numbering, terms, and rates.",
-              meta: `${entities.data?.length ?? 0} entities`,
+              meta: entities.data ? `${entities.data.length} entities` : undefined,
             } satisfies FeatureTile,
           ]
         : []),
     ],
-    [invoices.data?.length, selectedId, isFinance, entities.data?.length],
+    [invoices.data, selectedId, isFinance, entities.data],
   );
 
   if (!session?.email) {

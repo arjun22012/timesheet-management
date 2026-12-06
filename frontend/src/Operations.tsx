@@ -302,10 +302,11 @@ function FormSection({
 export function ClientsPage() {
   const queryClient = useQueryClient();
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  // PERF-R3: list masters only when the list dialog is open.
   const clients = useQuery({
     queryKey: ["acme-demo", "clients"],
     queryFn: listClients,
-    enabled: activeFeature === "list" || activeFeature === null,
+    enabled: activeFeature === "list",
   });
   const form = useForm<ClientForm>({
     resolver: zodResolver(clientSchema),
@@ -342,10 +343,10 @@ export function ClientsPage() {
         id: "list",
         title: "Current clients",
         description: "Review clients already on this workspace.",
-        meta: `${clients.data?.length ?? 0} clients`,
+        meta: clients.data ? `${clients.data.length} clients` : undefined,
       },
     ],
-    [clients.data?.length],
+    [clients.data],
   );
 
   return (
@@ -493,7 +494,7 @@ export function ImplementationsPage() {
   const implementations = useQuery({
     queryKey: ["acme-demo", "implementations"],
     queryFn: () => listImplementations(),
-    enabled: activeFeature === "list" || activeFeature === null,
+    enabled: activeFeature === "list",
   });
   const form = useForm<ImplementationForm>({
     resolver: zodResolver(implementationSchema),
@@ -540,10 +541,10 @@ export function ImplementationsPage() {
         id: "list",
         title: "Current implementations",
         description: "Review implementations already on this workspace.",
-        meta: `${implementations.data?.length ?? 0} records`,
+        meta: implementations.data ? `${implementations.data.length} records` : undefined,
       },
     ],
-    [implementations.data?.length],
+    [implementations.data],
   );
 
   return (
@@ -722,7 +723,7 @@ export function VendorsPage() {
   const vendors = useQuery({
     queryKey: ["acme-demo", "vendors"],
     queryFn: listVendors,
-    enabled: activeFeature === "list" || activeFeature === null,
+    enabled: activeFeature === "list",
   });
   const mutation = useMutation({
     mutationFn: (value: VendorForm) =>
@@ -753,10 +754,10 @@ export function VendorsPage() {
         id: "list",
         title: "Current vendors",
         description: "Review vendors already on this workspace.",
-        meta: `${vendors.data?.length ?? 0} vendors`,
+        meta: vendors.data ? `${vendors.data.length} vendors` : undefined,
       },
     ],
-    [vendors.data?.length],
+    [vendors.data],
   );
 
   return (
@@ -1063,7 +1064,7 @@ export function MappingPage() {
         id: "chains",
         title: "Project chains",
         description: "Review current commercial project chains.",
-        meta: `${projects.data?.length ?? 0} projects`,
+        meta: projects.data ? `${projects.data.length} projects` : undefined,
       },
       {
         id: "links",
@@ -1086,7 +1087,7 @@ export function MappingPage() {
         description: "Upload project contract files.",
       },
     ],
-    [projects.data?.length],
+    [projects.data],
   );
 
   const clientName = (id: string) =>

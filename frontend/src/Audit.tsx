@@ -15,6 +15,8 @@ export function Audit() {
   const [exporting, setExporting] = useState(false);
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
 
+  // PERF-R5: audit stream only when a hub tile is open.
+  const wantAuditData = activeFeature === "filters" || activeFeature === "events";
   const events = useQuery({
     queryKey: ["audit-events", email, action, resourceType],
     queryFn: () =>
@@ -22,7 +24,7 @@ export function Audit() {
         action: action.trim() || undefined,
         resourceType: resourceType.trim() || undefined,
       }),
-    enabled: Boolean(email),
+    enabled: Boolean(email) && wantAuditData,
   });
 
   const actions = useMemo(() => {
@@ -46,10 +48,10 @@ export function Audit() {
         id: "events",
         title: "Event log",
         description: "Immutable activity for this company workspace.",
-        meta: `${events.data?.length ?? 0} events`,
+        meta: events.data ? `${events.data.length} events` : undefined,
       },
     ],
-    [events.data?.length],
+    [events.data],
   );
 
   return (

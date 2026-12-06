@@ -220,25 +220,33 @@ function Editor({
   const projectLabel = (code: string | null | undefined) => {
     if (!code) return "—";
     const match = fillProjects.find((row) => row.code === code);
-    return match ? `${match.code} · ${match.name}` : code;
+    return match ? `${match.code} (${match.name})` : code;
   };
 
   return (
     <div className="timesheet-editor">
       <div className="panel-header">
         <div>
-          <h3>
-            Version {sheet.version.version_number} · {statusLabel(sheet.status)}
-          </h3>
-          <p className="muted">
-            {(liveTotal / 60).toFixed(2)} hours calculated
-            {editable
-              ? " · fill the weekday grid from your active projects, then save and submit"
-              : ""}
-          </p>
+          <h3>Version {sheet.version.version_number}</h3>
+          <dl className="feature-record-meta timesheet-editor-meta">
+            <div className="feature-record-meta-item">
+              <dt>Status</dt>
+              <dd>{statusLabel(sheet.status)}</dd>
+            </div>
+            <div className="feature-record-meta-item">
+              <dt>Hours</dt>
+              <dd>{(liveTotal / 60).toFixed(2)}</dd>
+            </div>
+          </dl>
+          {editable ? (
+            <p className="muted">
+              Fill the weekday grid from your active projects, then save and submit.
+            </p>
+          ) : null}
           {fillProjects.length > 0 && (
             <p className="muted">
-              Active projects: {fillProjects.map((row) => `${row.code} (${row.name})`).join(" · ")}
+              Active projects:{" "}
+              {fillProjects.map((row) => `${row.code} (${row.name})`).join(", ")}
             </p>
           )}
         </div>
@@ -287,7 +295,7 @@ function Editor({
                           >
                             {fillProjects.map((project) => (
                               <option key={project.id} value={project.code}>
-                                {project.code} · {project.name}
+                                {project.code} ({project.name})
                               </option>
                             ))}
                           </select>
@@ -497,7 +505,8 @@ export function Timesheets() {
   };
 
   // PERF-01: load heavy lists only when the matching hub feature (or sheet) is open.
-  const needOverview = activeFeature === "overview" || activeFeature === null;
+  // PERF-R1: idle hub must not prefetch overview/setups/sheets.
+  const needOverview = activeFeature === "overview";
   const needSetups =
     activeFeature === "setups" ||
     activeFeature === "generate" ||
@@ -553,7 +562,7 @@ export function Timesheets() {
   const setups = useQuery({
     queryKey: ["timesheet-setups", userEmail, session?.tenantSlug],
     queryFn: () => listTimesheetSetups(userEmail),
-    enabled: enabled && (needSetups || needSheets || activeFeature === null),
+    enabled: enabled && (needSetups || needSheets),
   });
   const assignments = useQuery({
     queryKey: ["timesheet-assignments", userEmail, session?.tenantSlug],
@@ -731,13 +740,15 @@ export function Timesheets() {
           id: "overview",
           title: "Overview",
           description: "Active setups, pending work, review load, and alerts.",
-          meta: `${dashboard.data?.pending_timesheets.length ?? 0} pending`,
+          meta: dashboard.data
+            ? `${dashboard.data.pending_timesheets.length} pending`
+            : undefined,
         },
         {
           id: "setups",
           title: "Project setups",
           description: "Review timing setups and open a pay period for an employee.",
-          meta: `${mySetups.length} active`,
+          meta: setups.data ? `${mySetups.length} active` : undefined,
         },
         {
           id: "generate",
@@ -748,7 +759,7 @@ export function Timesheets() {
           id: "manage",
           title: "Manage timesheets",
           description: "Filter, open, and act on employee timesheet periods.",
-          meta: `${sheets.data?.length ?? 0} listed`,
+          meta: sheets.data ? `${sheets.data.length} listed` : undefined,
         },
         {
           id: "policy",
@@ -778,13 +789,13 @@ export function Timesheets() {
           id: "setups",
           title: "Open a period",
           description: "Choose a pay period date and open your timesheet.",
-          meta: `${mySetups.length} setup(s)`,
+          meta: setups.data ? `${mySetups.length} setup(s)` : undefined,
         },
         {
           id: "manage",
           title: "My timesheets",
           description: "Open a generated timesheet to enter hours or check status.",
-          meta: `${sheets.data?.length ?? 0} sheet(s)`,
+          meta: sheets.data ? `${sheets.data.length} sheet(s)` : undefined,
         },
       ];
     }
@@ -798,15 +809,16 @@ export function Timesheets() {
         id: "manage",
         title: "Review timesheets",
         description: "Open submitted timesheets assigned to you.",
-        meta: `${sheets.data?.length ?? 0} listed`,
+        meta: sheets.data ? `${sheets.data.length} listed` : undefined,
       },
     ];
   }, [
-    dashboard.data?.pending_timesheets.length,
+    dashboard.data,
     isAdmin,
     isEmployee,
     mySetups.length,
-    sheets.data?.length,
+    setups.data,
+    sheets.data,
   ]);
 
   if (!session) {
@@ -1254,16 +1266,7 @@ export function Timesheets() {
         }
         description={
           selected.data
-            ? [
-                selected.data.employee_name,
-                statusLabel(selected.data.status),
-                selected.data.employee_number
-                  ? `ID ${selected.data.employee_number}`
-                  : null,
-                selected.data.department,
-              ]
-                .filter(Boolean)
-                .join(" · ")
+            ? `${selected.data.employee_name} — ${statusLabel(selected.data.status)}`
             : undefined
         }
         onClose={closeFeature}
@@ -1271,6 +1274,24 @@ export function Timesheets() {
       >
         {selected.data && (
           <>
+            <dl className="feature-record-meta">
+              {selected.data.employee_number ? (
+                <div className="feature-record-meta-item">
+                  <dt>Employee ID</dt>
+                  <dd>{selected.data.employee_number}</dd>
+                </div>
+              ) : null}
+              {selected.data.department ? (
+                <div className="feature-record-meta-item">
+                  <dt>Department</dt>
+                  <dd>{selected.data.department}</dd>
+                </div>
+              ) : null}
+              <div className="feature-record-meta-item">
+                <dt>Status</dt>
+                <dd>{statusLabel(selected.data.status)}</dd>
+              </div>
+            </dl>
             <Editor
               key={selected.data.version.id}
               sheet={selected.data}
@@ -1361,14 +1382,29 @@ export function Timesheets() {
                 </div>
               </div>
             )}
-            <h3>Version history</h3>
-            <p className="muted">
-              {versions.data
-                ?.map((item) => `v${item.version_number} ${item.state} (${item.total_minutes / 60}h)`)
-                .join(" · ") || "None"}
-            </p>
-            <h3>Review history</h3>
-            <p className="muted">{reviews.data?.length ?? 0} recorded decision(s)</p>
+            <div className="feature-record-block">
+              <p className="feature-dialog-section-label">Version history</p>
+              {versions.data?.length ? (
+                <FeatureRecordList>
+                  {versions.data.map((item) => (
+                    <FeatureRecordRow
+                      key={item.id}
+                      title={`Version ${item.version_number}`}
+                      meta={[
+                        { label: "State", value: statusLabel(item.state) },
+                        { label: "Hours", value: String(item.total_minutes / 60) },
+                      ]}
+                    />
+                  ))}
+                </FeatureRecordList>
+              ) : (
+                <p className="muted">No versions yet.</p>
+              )}
+            </div>
+            <div className="feature-record-block">
+              <p className="feature-dialog-section-label">Review history</p>
+              <p className="muted">{reviews.data?.length ?? 0} recorded decision(s)</p>
+            </div>
             {(review.error || adminDecision.error || withdraw.error || correction.error) && (
               <p className="error" role="alert">
                 {(review.error || adminDecision.error || withdraw.error || correction.error)?.message}

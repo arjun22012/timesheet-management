@@ -94,12 +94,13 @@ export function Staff() {
     display_name: string;
   } | null>(null);
 
-  // PERF: directory list for hub meta / directory tile; roles for invite+matrix; catalog only for matrix.
-  const needDirectory = activeFeature === "directory" || activeFeature === null;
+  // PERF: directory only when opened; roles for invite+matrix+directory; catalog only for matrix.
+  const needDirectory = activeFeature === "directory";
   const needRoles =
     activeFeature === "matrix" ||
     activeFeature === "invite" ||
-    activeFeature === "directory";
+    activeFeature === "directory" ||
+    activeFeature === "edit";
   const needCatalog = activeFeature === "matrix";
 
   const staff = useQuery({
@@ -149,10 +150,10 @@ export function Staff() {
         id: "directory",
         title: "Company directory",
         description: "Review active and pending memberships for this workspace.",
-        meta: `${staff.data?.length ?? 0} users`,
+        meta: staff.data ? `${staff.data.length} users` : undefined,
       },
     ],
-    [staff.data?.length],
+    [staff.data],
   );
 
   useEffect(() => {

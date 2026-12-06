@@ -99,11 +99,12 @@ export function DocumentUpload() {
   const navigate = useNavigate();
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
   // BUG-10: share cache with Mapping/Operations via acme-demo prefix.
+  // PERF-R4: category catalog only when upload form is open.
   const needForm = activeFeature === "upload";
   const categories = useQuery({
     queryKey: ["document-categories"],
     queryFn: listDocumentCategories,
-    enabled: needForm || activeFeature === null,
+    enabled: needForm,
   });
   const policies = useQuery({
     queryKey: ["retention-policies"],
@@ -284,7 +285,7 @@ export function DocumentRepository() {
   const documents = useQuery({
     queryKey: ["repository-documents", query],
     queryFn: () => listRepositoryDocuments(query),
-    enabled: activeFeature === "browse" || activeFeature === null || Boolean(selected),
+    enabled: activeFeature === "browse" || Boolean(selected),
   });
   const versions = useQuery({
     queryKey: ["document-versions", selected],
@@ -302,10 +303,10 @@ export function DocumentRepository() {
         id: "browse",
         title: "Browse contracts",
         description: "Search, open, and govern stored contract files.",
-        meta: `${documents.data?.length ?? 0} documents`,
+        meta: documents.data ? `${documents.data.length} documents` : undefined,
       },
     ],
-    [documents.data?.length],
+    [documents.data],
   );
 
   const refresh = () => {
@@ -552,7 +553,7 @@ export function DocumentRepository() {
 export function DocumentSettings() {
   const queryClient = useQueryClient();
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
-  const wantCategories = activeFeature === "categories" || activeFeature === null;
+  const wantCategories = activeFeature === "categories";
   const wantRetention = activeFeature === "retention";
   const wantDisposal = activeFeature === "disposal";
   const categories = useQuery({
@@ -563,7 +564,7 @@ export function DocumentSettings() {
   const policies = useQuery({
     queryKey: ["retention-policies"],
     queryFn: listRetentionPolicies,
-    enabled: wantRetention || activeFeature === null,
+    enabled: wantRetention,
   });
   const disposals = useQuery({
     queryKey: ["disposal-jobs"],
@@ -577,22 +578,22 @@ export function DocumentSettings() {
         id: "categories",
         title: "Categories",
         description: "Document types and sensitivity for repository intake.",
-        meta: `${categories.data?.length ?? 0} categories`,
+        meta: categories.data ? `${categories.data.length} categories` : undefined,
       },
       {
         id: "retention",
         title: "Retention policies",
         description: "Archive and disposal rules for stored contracts.",
-        meta: `${policies.data?.length ?? 0} policies`,
+        meta: policies.data ? `${policies.data.length} policies` : undefined,
       },
       {
         id: "disposal",
         title: "Disposal requests",
         description: "Review outstanding disposal jobs for this tenant.",
-        meta: `${disposals.data?.length ?? 0} requests`,
+        meta: disposals.data ? `${disposals.data.length} requests` : undefined,
       },
     ],
-    [categories.data?.length, policies.data?.length, disposals.data?.length],
+    [categories.data, policies.data, disposals.data],
   );
 
   return (
