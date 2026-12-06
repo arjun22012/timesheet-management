@@ -4,46 +4,6 @@ import type { FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import {
-  FeatureDialog,
-  FeatureHub,
-  FeatureRecordList,
-  FeatureRecordRow,
-  type FeatureTile,
-} from "./FeatureWorkspace";
-
-const CODE_LABELS: Record<string, string> = {
-  MSA: "MSA",
-  PO: "PO",
-  OTHER_CONTRACT: "Other contract",
-  CONFIDENTIAL: "Confidential",
-  INTERNAL: "Internal",
-  PUBLIC: "Public",
-  ARCHIVE: "Archive",
-  DELETE: "Delete",
-  PENDING: "Pending",
-  COMPLETED: "Completed",
-  FAILED: "Failed",
-};
-
-function humanizeCode(value: string): string {
-  if (CODE_LABELS[value]) return CODE_LABELS[value];
-  return value
-    .toLowerCase()
-    .split(/[_\s]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
-function nextNumberedName(base: string, existing: string[] | undefined): string {
-  const used = new Set(existing ?? []);
-  if (!used.has(base)) return base;
-  let index = 2;
-  while (used.has(`${base} ${index}`)) index += 1;
-  return `${base} ${index}`;
-}
-
-import {
   createDocumentCategory,
   createLegalHold,
   createRetentionPolicy,
@@ -63,6 +23,22 @@ import {
   retryDocumentExtraction,
   uploadRepositoryDocument,
 } from "./api";
+import {
+  FeatureDialog,
+  FeatureHub,
+  FeatureRecordList,
+  FeatureRecordRow,
+  formatFeatureCode,
+  type FeatureTile,
+} from "./FeatureWorkspace";
+
+function nextNumberedName(base: string, existing: string[] | undefined): string {
+  const used = new Set(existing ?? []);
+  if (!used.has(base)) return base;
+  let index = 2;
+  while (used.has(`${base} ${index}`)) index += 1;
+  return `${base} ${index}`;
+}
 
 function CategoriesEmptyState() {
   const queryClient = useQueryClient();
@@ -382,34 +358,43 @@ export function DocumentRepository() {
         </label>
         {documents.isLoading && <p className="muted">Loading…</p>}
         {documents.error && <p className="error">{documents.error.message}</p>}
-        <div className="doc-repository-list">
-          {documents.data?.map((document) => (
-            <article className="application" key={document.id}>
-              <div>
-                <span className="badge">{document.status}</span>
-                <h3>{document.title}</h3>
-                <p>
-                  {document.document_type} · expires {document.expiration_date ?? "not set"}
-                </p>
-              </div>
-              <div className="button-row">
-                <button
-                  type="button"
-                  onClick={() => setSelected(document.id)}
-                >
-                  Govern
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => downloadRepositoryDocument(document.id)}
-                >
-                  Download
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
+        {documents.data && documents.data.length > 0 ? (
+          <FeatureRecordList label="Matching documents">
+            {documents.data.map((document) => (
+              <FeatureRecordRow
+                key={document.id}
+                title={document.title}
+                meta={[
+                  { label: "Status", value: formatFeatureCode(document.status) },
+                  {
+                    label: "Document type",
+                    value: formatFeatureCode(document.document_type),
+                  },
+                  {
+                    label: "Expires",
+                    value: document.expiration_date ?? "Not set",
+                  },
+                ]}
+                actions={
+                  <>
+                    <button type="button" onClick={() => setSelected(document.id)}>
+                      Govern
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => downloadRepositoryDocument(document.id)}
+                    >
+                      Download
+                    </button>
+                  </>
+                }
+              />
+            ))}
+          </FeatureRecordList>
+        ) : (
+          !documents.isLoading && <p className="muted">No documents match this search.</p>
+        )}
 
         {selected && (
           <div className="stack-gap" style={{ marginTop: "1rem" }}>
@@ -658,11 +643,11 @@ export function DocumentSettings() {
                 meta={[
                   {
                     label: "Document type",
-                    value: item.allowed_document_types.map(humanizeCode).join(", "),
+                    value: item.allowed_document_types.map(formatFeatureCode).join(", "),
                   },
                   {
                     label: "Sensitivity",
-                    value: humanizeCode(item.sensitivity),
+                    value: formatFeatureCode(item.sensitivity),
                   },
                 ]}
               />
@@ -711,7 +696,7 @@ export function DocumentSettings() {
                   },
                   {
                     label: "Disposal action",
-                    value: humanizeCode(item.disposal_action),
+                    value: formatFeatureCode(item.disposal_action),
                   },
                 ]}
               />
@@ -735,7 +720,7 @@ export function DocumentSettings() {
             {disposals.data.map((item) => (
               <FeatureRecordRow
                 key={item.id}
-                title={humanizeCode(item.status)}
+                title={formatFeatureCode(item.status)}
                 meta={[
                   {
                     label: "Request",

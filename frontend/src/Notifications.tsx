@@ -9,11 +9,17 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
   updateNotificationPreferences,
-  type InboxNotification,
   type NotificationPreference,
 } from "./api";
 import { useAuth } from "./auth";
-import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
+import {
+  FeatureDialog,
+  FeatureHub,
+  FeatureRecordList,
+  FeatureRecordRow,
+  formatFeatureCode,
+  type FeatureTile,
+} from "./FeatureWorkspace";
 import { formatDateTime } from "./format";
 
 export function Notifications() {
@@ -119,16 +125,39 @@ export function Notifications() {
           </p>
         )}
         {notifications.data?.length === 0 && <p className="muted">No notifications yet.</p>}
-        <ul className="notification-list">
-          {notifications.data?.map((item) => (
-            <NotificationRow
-              key={item.id}
-              item={item}
-              onRead={() => markRead.mutate(item.id)}
-              pending={markRead.isPending}
-            />
-          ))}
-        </ul>
+        {notifications.data && notifications.data.length > 0 ? (
+          <FeatureRecordList label="Alerts">
+            {notifications.data.map((item) => (
+              <FeatureRecordRow
+                key={item.id}
+                title={item.title}
+                meta={[
+                  { label: "Type", value: formatFeatureCode(item.event_type) },
+                  { label: "When", value: formatDateTime(item.created_at) },
+                  { label: "Status", value: formatFeatureCode(item.status) },
+                ]}
+                actions={
+                  item.status === "UNREAD" ? (
+                    <button
+                      type="button"
+                      disabled={markRead.isPending}
+                      onClick={() => markRead.mutate(item.id)}
+                    >
+                      Mark read
+                    </button>
+                  ) : undefined
+                }
+              >
+                <p className="muted">{item.body}</p>
+                {item.link_path ? (
+                  <p>
+                    <Link to={item.link_path}>Open related workspace</Link>
+                  </p>
+                ) : null}
+              </FeatureRecordRow>
+            ))}
+          </FeatureRecordList>
+        ) : null}
       </FeatureDialog>
 
       <FeatureDialog
@@ -143,63 +172,39 @@ export function Notifications() {
             {preferences.error.message}
           </p>
         )}
-        <ul className="preference-list">
-          {preferences.data?.map((row) => (
-            <li key={row.event_type}>
-              <strong>{row.event_type}</strong>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={row.in_app_enabled}
-                  disabled={savePreferences.isPending}
-                  onChange={() => togglePreference(row.event_type, "in_app_enabled")}
-                />
-                In-app
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={row.email_enabled}
-                  disabled={savePreferences.isPending}
-                  onChange={() => togglePreference(row.event_type, "email_enabled")}
-                />
-                Email
-              </label>
-            </li>
-          ))}
-        </ul>
+        {preferences.data && preferences.data.length > 0 ? (
+          <FeatureRecordList label="Event channels">
+            {preferences.data.map((row) => (
+              <FeatureRecordRow
+                key={row.event_type}
+                title={formatFeatureCode(row.event_type)}
+                actions={
+                  <div className="button-row">
+                    <label className="checkbox">
+                      <input
+                        type="checkbox"
+                        checked={row.in_app_enabled}
+                        disabled={savePreferences.isPending}
+                        onChange={() => togglePreference(row.event_type, "in_app_enabled")}
+                      />
+                      <span>In-app</span>
+                    </label>
+                    <label className="checkbox">
+                      <input
+                        type="checkbox"
+                        checked={row.email_enabled}
+                        disabled={savePreferences.isPending}
+                        onChange={() => togglePreference(row.event_type, "email_enabled")}
+                      />
+                      <span>Email</span>
+                    </label>
+                  </div>
+                }
+              />
+            ))}
+          </FeatureRecordList>
+        ) : null}
       </FeatureDialog>
     </section>
-  );
-}
-
-function NotificationRow({
-  item,
-  onRead,
-  pending,
-}: {
-  item: InboxNotification;
-  onRead: () => void;
-  pending: boolean;
-}) {
-  return (
-    <li className={`notification-item ${item.status.toLowerCase()}`}>
-      <div>
-        <p className="eyebrow">{item.event_type}</p>
-        <h3>{item.title}</h3>
-        <p>{item.body}</p>
-        <small>{formatDateTime(item.created_at)}</small>
-        {item.link_path && (
-          <p>
-            <Link to={item.link_path}>Open related workspace</Link>
-          </p>
-        )}
-      </div>
-      {item.status === "UNREAD" && (
-        <button type="button" disabled={pending} onClick={onRead}>
-          Mark read
-        </button>
-      )}
-    </li>
   );
 }

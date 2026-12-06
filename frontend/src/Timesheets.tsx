@@ -34,7 +34,13 @@ import {
   withdrawTimesheet,
 } from "./api";
 import { useAuth } from "./auth";
-import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
+import {
+  FeatureDialog,
+  FeatureHub,
+  FeatureRecordList,
+  FeatureRecordRow,
+  type FeatureTile,
+} from "./FeatureWorkspace";
 import { APP_LOCALE, formatIsoDateLabel } from "./format";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -892,26 +898,39 @@ export function Timesheets() {
                 />
               </label>
             )}
-            {mySetups.map((setup) => (
-              <div className="list-row" key={setup.id}>
-                <div>
-                  <strong>Setup {setup.id.slice(0, 8)}</strong>
-                  <p className="muted">
-                    Project {setup.project_id.slice(0, 8)} · effective {setup.effective_start}
-                    {setup.effective_end ? ` → ${setup.effective_end}` : ""}
-                  </p>
-                </div>
-                {(isEmployee || isAdmin) && (
-                  <button
-                    type="button"
-                    disabled={period.isPending || !periodDate}
-                    onClick={() => period.mutate({ setupId: setup.id, anchor: periodDate })}
-                  >
-                    Open period
-                  </button>
-                )}
-              </div>
-            ))}
+            {mySetups.length > 0 ? (
+              <FeatureRecordList label="My setups">
+                {mySetups.map((setup) => (
+                  <FeatureRecordRow
+                    key={setup.id}
+                    title={`Setup ${setup.id.slice(0, 8)}`}
+                    meta={[
+                      {
+                        label: "Project",
+                        value: setup.project_id.slice(0, 8),
+                      },
+                      {
+                        label: "Effective",
+                        value: setup.effective_end
+                          ? `${setup.effective_start} → ${setup.effective_end}`
+                          : setup.effective_start,
+                      },
+                    ]}
+                    actions={
+                      (isEmployee || isAdmin) ? (
+                        <button
+                          type="button"
+                          disabled={period.isPending || !periodDate}
+                          onClick={() => period.mutate({ setupId: setup.id, anchor: periodDate })}
+                        >
+                          Open period
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                ))}
+              </FeatureRecordList>
+            ) : null}
             {period.error && (
               <p className="error" role="alert">
                 {period.error.message}
@@ -1004,21 +1023,29 @@ export function Timesheets() {
             </label>
           </div>
           {!allEmployees && (
-            <div className="stack-gap">
-              {(workers.data ?? []).map((worker) => (
-                <label key={worker.id} className="list-row">
-                  <span>
-                    {worker.employee_number} · {worker.legal_first_name} {worker.legal_last_name}
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={selectedWorkerIds.includes(worker.id)}
-                    onChange={() => toggleWorker(worker.id)}
-                  />
-                </label>
-              ))}
-              {workers.data?.length === 0 && <p className="muted">No employees found.</p>}
-            </div>
+            <>
+              {(workers.data ?? []).length > 0 ? (
+                <FeatureRecordList label="Select employees">
+                  {(workers.data ?? []).map((worker) => (
+                    <FeatureRecordRow
+                      key={worker.id}
+                      title={`${worker.legal_first_name} ${worker.legal_last_name}`}
+                      meta={[{ label: "ID", value: worker.employee_number }]}
+                      actions={
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${worker.legal_first_name} ${worker.legal_last_name}`}
+                          checked={selectedWorkerIds.includes(worker.id)}
+                          onChange={() => toggleWorker(worker.id)}
+                        />
+                      }
+                    />
+                  ))}
+                </FeatureRecordList>
+              ) : (
+                <p className="muted">No employees found.</p>
+              )}
+            </>
           )}
           <p className="muted">
             About <strong>{eligibleGenerateCount}</strong> employee(s) will receive timesheets.
@@ -1117,7 +1144,7 @@ export function Timesheets() {
                 <option value="">All employees</option>
                 {(workers.data ?? []).map((worker) => (
                   <option key={worker.id} value={worker.id}>
-                    {worker.employee_number} · {worker.legal_first_name} {worker.legal_last_name}
+                    {worker.legal_first_name} {worker.legal_last_name} ({worker.employee_number})
                   </option>
                 ))}
               </select>
@@ -1191,43 +1218,52 @@ export function Timesheets() {
               </tbody>
             </table>
           </div>
-        ) : (
-          <div className="stack-gap">
-            {sheets.data?.map((sheet) => (
-              <article className="list-row" key={sheet.id}>
-                <div>
-                  <span className={`badge ${sheet.status.toLowerCase()}`}>
-                    {statusLabel(sheet.status)}
-                  </span>
-                  <h3>
-                    {sheet.period_start} – {sheet.period_end}
-                  </h3>
-                  <p className="muted">
-                    {((sheet.total_minutes ?? 0) / 60).toFixed(2)} hours
-                    {sheet.department ? ` · ${sheet.department}` : ""}
-                  </p>
-                </div>
-                <button type="button" className="ghost-ink" onClick={() => selectSheet(sheet.id)}>
-                  {selectedId === sheet.id ? "Selected" : "Open"}
-                </button>
-              </article>
+        ) : sheets.data && sheets.data.length > 0 ? (
+          <FeatureRecordList label="Timesheets">
+            {sheets.data.map((sheet) => (
+              <FeatureRecordRow
+                key={sheet.id}
+                title={`${sheet.period_start} – ${sheet.period_end}`}
+                meta={[
+                  { label: "Status", value: statusLabel(sheet.status) },
+                  {
+                    label: "Hours",
+                    value: ((sheet.total_minutes ?? 0) / 60).toFixed(2),
+                  },
+                  ...(sheet.department
+                    ? [{ label: "Department", value: sheet.department }]
+                    : []),
+                ]}
+                actions={
+                  <button type="button" className="ghost-ink" onClick={() => selectSheet(sheet.id)}>
+                    {selectedId === sheet.id ? "Selected" : "Open"}
+                  </button>
+                }
+              />
             ))}
-          </div>
-        )}
+          </FeatureRecordList>
+        ) : null}
       </FeatureDialog>
 
       <FeatureDialog
         open={activeFeature === "sheet" && Boolean(selected.data)}
         title={
           selected.data
-            ? `${selected.data.employee_name ? `${selected.data.employee_name} · ` : ""}${selected.data.period_start} – ${selected.data.period_end}`
+            ? `${selected.data.period_start} – ${selected.data.period_end}`
             : "Timesheet"
         }
         description={
           selected.data
-            ? `Status ${statusLabel(selected.data.status)}${
-                selected.data.employee_number ? ` · ID ${selected.data.employee_number}` : ""
-              }${selected.data.department ? ` · ${selected.data.department}` : ""}`
+            ? [
+                selected.data.employee_name,
+                statusLabel(selected.data.status),
+                selected.data.employee_number
+                  ? `ID ${selected.data.employee_number}`
+                  : null,
+                selected.data.department,
+              ]
+                .filter(Boolean)
+                .join(" · ")
             : undefined
         }
         onClose={closeFeature}
@@ -1427,7 +1463,7 @@ export function Timesheets() {
                   <option value="">Select assignment</option>
                   {assignments.data?.map((item) => (
                     <option key={item.id} value={item.id}>
-                      {item.role_title} · {item.start_date}
+                      {item.role_title} (from {item.start_date})
                     </option>
                   ))}
                 </select>
@@ -1461,7 +1497,7 @@ export function Timesheets() {
                   </option>
                   {clientReviewers.map((member) => (
                     <option key={member.membership_id} value={member.email}>
-                      {member.display_name} · {member.email}
+                      {member.display_name} ({member.email})
                     </option>
                   ))}
                 </select>
@@ -1476,7 +1512,7 @@ export function Timesheets() {
                   </option>
                   {employerReviewers.map((member) => (
                     <option key={member.membership_id} value={member.email}>
-                      {member.display_name} · {member.email}
+                      {member.display_name} ({member.email})
                     </option>
                   ))}
                 </select>
@@ -1500,25 +1536,45 @@ export function Timesheets() {
             onClose={closeFeature}
           >
             <div className="stack-gap">
-              {setups.data?.map((setup) => (
-                <button
-                  type="button"
-                  key={setup.id}
-                  onClick={() =>
-                    inviteTimesheetWorker(setup.id, "Employee", userEmail).then((result) =>
-                      setInviteNotice(
-                        result.email_sent
-                          ? `Invitation sent to ${result.email}`
-                          : result.invite_url
-                            ? `Share link: ${result.invite_url}`
-                            : `Invitation created for ${result.email}`,
-                      ),
-                    )
-                  }
-                >
-                  Invite portal user for setup {setup.id.slice(0, 8)}
-                </button>
-              ))}
+              {setups.data && setups.data.length > 0 ? (
+                <FeatureRecordList label="Setups">
+                  {setups.data.map((setup) => (
+                    <FeatureRecordRow
+                      key={setup.id}
+                      title={`Setup ${setup.id.slice(0, 8)}`}
+                      meta={[
+                        {
+                          label: "Effective",
+                          value: setup.effective_end
+                            ? `${setup.effective_start} → ${setup.effective_end}`
+                            : setup.effective_start,
+                        },
+                      ]}
+                      actions={
+                        <button
+                          type="button"
+                          onClick={() =>
+                            inviteTimesheetWorker(setup.id, "Employee", userEmail).then(
+                              (result) =>
+                                setInviteNotice(
+                                  result.email_sent
+                                    ? `Invitation sent to ${result.email}`
+                                    : result.invite_url
+                                      ? `Share link: ${result.invite_url}`
+                                      : `Invitation created for ${result.email}`,
+                                ),
+                            )
+                          }
+                        >
+                          Invite portal user
+                        </button>
+                      }
+                    />
+                  ))}
+                </FeatureRecordList>
+              ) : (
+                <p className="muted">No timesheet setups yet.</p>
+              )}
               <button
                 type="button"
                 className="secondary"

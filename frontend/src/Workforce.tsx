@@ -675,7 +675,7 @@ function EmployeeOnboarding() {
             <ul className="plain-list">
               {workers.data.map((worker) => (
                 <li key={worker.id}>
-                  {worker.employee_number} · {worker.legal_first_name} {worker.legal_last_name} ·{" "}
+                  {worker.legal_first_name} {worker.legal_last_name} ({worker.employee_number}) —{" "}
                   {worker.status}
                 </li>
               ))}
@@ -685,7 +685,7 @@ function EmployeeOnboarding() {
         <DocumentUpload
           owners={(workers.data ?? []).map((worker) => ({
             id: worker.id,
-            label: `${worker.employee_number} · ${worker.legal_first_name} ${worker.legal_last_name}`,
+            label: `${worker.legal_first_name} ${worker.legal_last_name} (${worker.employee_number})`,
           }))}
           ownerLabel="Employee"
           documentTypes={["PASSPORT", "VISA"]}
@@ -941,7 +941,7 @@ function EmployeeOnboarding() {
               <option value="">Select employee</option>
               {workers.data?.map((worker) => (
                 <option key={worker.id} value={worker.id}>
-                  {worker.employee_number} · {worker.legal_first_name} {worker.legal_last_name}
+                  {worker.legal_first_name} {worker.legal_last_name} ({worker.employee_number})
                 </option>
               ))}
             </select>
@@ -953,7 +953,7 @@ function EmployeeOnboarding() {
                 <p>
                   Passport expiry:{" "}
                   <strong>{privateDetails.data.passport_expiry_date ?? "Not set"}</strong>
-                  {" · "}
+                  {" — "}
                   Visa expiry: <strong>{privateDetails.data.visa_expiry_date ?? "Not set"}</strong>
                 </p>
               )}
@@ -967,7 +967,7 @@ function EmployeeOnboarding() {
               <option value="">Select project</option>
               {projects.data?.map((project) => (
                 <option key={project.id} value={project.id}>
-                  {project.code} · {project.name}
+                  {project.name} ({project.code})
                 </option>
               ))}
             </select>
@@ -1197,7 +1197,7 @@ function ProjectOnboarding() {
         owners={
           projects.data?.map((project) => ({
             id: project.id,
-            label: `${project.code} · ${project.name}`,
+            label: `${project.name} (${project.code})`,
           })) ?? []
         }
         ownerLabel="Project"

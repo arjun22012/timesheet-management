@@ -21,7 +21,14 @@ import {
   uploadProjectDocument,
 } from "./api";
 import { useAuth } from "./auth";
-import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
+import {
+  FeatureDialog,
+  FeatureDialogLinks,
+  FeatureHub,
+  FeatureRecordList,
+  FeatureRecordRow,
+  type FeatureTile,
+} from "./FeatureWorkspace";
 
 const phone = z.string().regex(/^\+[1-9]\d{7,14}$/, "Use E.164 format").or(z.literal(""));
 const optionalUrl = z.url("Enter a complete URL").or(z.literal(""));
@@ -254,23 +261,20 @@ function OnboardingPage({
   );
 }
 
-function RecordSummary({ title, rows }: { title: string; rows?: string[] }) {
+function RecordSummary({
+  records,
+}: {
+  records?: { id: string; title: string; meta?: { label: string; value: string }[] }[];
+}) {
+  if (!records?.length) {
+    return <p className="muted">No records yet.</p>;
+  }
   return (
-    <aside className="card form-section record-summary">
-      <div className="form-section-heading">
-        <h2>{title}</h2>
-        <p className="muted">Existing records in this workspace.</p>
-      </div>
-      {!rows?.length ? (
-        <p className="muted">No records yet.</p>
-      ) : (
-        <ul>
-          {rows.map((row) => (
-            <li key={row}>{row}</li>
-          ))}
-        </ul>
-      )}
-    </aside>
+    <FeatureRecordList label="Existing records">
+      {records.map((record) => (
+        <FeatureRecordRow key={record.id} title={record.title} meta={record.meta} />
+      ))}
+    </FeatureRecordList>
   );
 }
 
@@ -463,8 +467,14 @@ export function ClientsPage() {
         onClose={() => setActiveFeature(null)}
       >
         <RecordSummary
-          title="Current clients"
-          rows={clients.data?.map((item) => `${item.code} · ${item.display_name}`)}
+          records={clients.data?.map((item) => ({
+            id: item.id,
+            title: item.display_name,
+            meta: [
+              { label: "Code", value: item.code },
+              { label: "Status", value: item.status },
+            ],
+          }))}
         />
       </FeatureDialog>
     </OnboardingPage>
@@ -659,8 +669,14 @@ export function ImplementationsPage() {
         onClose={() => setActiveFeature(null)}
       >
         <RecordSummary
-          title="Current implementations"
-          rows={implementations.data?.map((item) => `${item.code} · ${item.name}`)}
+          records={implementations.data?.map((item) => ({
+            id: item.id,
+            title: item.name,
+            meta: [
+              { label: "Code", value: item.code },
+              { label: "Status", value: item.status },
+            ],
+          }))}
         />
       </FeatureDialog>
     </OnboardingPage>
@@ -912,8 +928,14 @@ export function VendorsPage() {
         onClose={() => setActiveFeature(null)}
       >
         <RecordSummary
-          title="Current vendors"
-          rows={vendors.data?.map((item) => `${item.code} · ${item.legal_name}`)}
+          records={vendors.data?.map((item) => ({
+            id: item.id,
+            title: item.legal_name,
+            meta: [
+              { label: "Code", value: item.code },
+              { label: "Status", value: item.status },
+            ],
+          }))}
         />
       </FeatureDialog>
     </OnboardingPage>
@@ -1074,12 +1096,12 @@ export function MappingPage() {
     vendors.data?.find((item) => item.id === id)?.legal_name ?? id.slice(0, 8);
   const projectName = (id: string) => {
     const project = projects.data?.find((item) => item.id === id);
-    return project ? `${project.code} · ${project.name}` : id.slice(0, 8);
+    return project ? `${project.name} (${project.code})` : id.slice(0, 8);
   };
   const workerName = (id: string) => {
     const worker = workers.data?.find((item) => item.id === id);
     return worker
-      ? `${worker.employee_number} · ${worker.legal_first_name} ${worker.legal_last_name}`
+      ? `${worker.legal_first_name} ${worker.legal_last_name} (${worker.employee_number})`
       : id.slice(0, 8);
   };
 
@@ -1104,16 +1126,15 @@ export function MappingPage() {
         <p className="muted">
           Create masters under Clients, Implementations, and Vendors first when needed.
         </p>
-        <p className="muted">
-          Related pages:{" "}
-          <Link to="/operations/clients">Clients</Link>
-          {" · "}
-          <Link to="/operations/implementations">Implementations</Link>
-          {" · "}
-          <Link to="/operations/vendors">Vendors</Link>
-          {" · "}
-          <Link to="/workforce/employees">Employees</Link>
-        </p>
+        <p className="feature-dialog-section-label">Related pages</p>
+        <FeatureDialogLinks
+          links={[
+            { to: "/operations/clients", label: "Clients" },
+            { to: "/operations/implementations", label: "Implementations" },
+            { to: "/operations/vendors", label: "Vendors" },
+            { to: "/workforce/employees", label: "Employees" },
+          ]}
+        />
       </FeatureDialog>
 
       <FeatureDialog
@@ -1123,7 +1144,6 @@ export function MappingPage() {
         onClose={() => setActiveFeature(null)}
         wide
       >
-      <aside className="record-summary">
         <p className="muted">Each project inherits its client, implementation, and vendor.</p>
         {projects.isLoading && <p className="muted">Loading projects…</p>}
         {projects.error && (
@@ -1135,21 +1155,24 @@ export function MappingPage() {
           <p className="muted">No projects yet. Open Create project to add one.</p>
         )}
         {!!projects.data?.length && (
-          <ul>
+          <FeatureRecordList label="Project chains">
             {projects.data.map((project) => (
-              <li key={project.id}>
-                <strong>{project.code}</strong> · {project.name}
-                {" — "}
-                {clientName(project.client_id)}
-                {" → "}
-                {implementationName(project.implementation_id)}
-                {" → "}
-                {vendorName(project.vendor_id)}
-              </li>
+              <FeatureRecordRow
+                key={project.id}
+                title={project.name}
+                meta={[
+                  { label: "Code", value: project.code },
+                  { label: "Client", value: clientName(project.client_id) },
+                  {
+                    label: "Implementation",
+                    value: implementationName(project.implementation_id),
+                  },
+                  { label: "Vendor", value: vendorName(project.vendor_id) },
+                ]}
+              />
             ))}
-          </ul>
+          </FeatureRecordList>
         )}
-      </aside>
       </FeatureDialog>
 
       <FeatureDialog
@@ -1159,7 +1182,6 @@ export function MappingPage() {
         onClose={() => setActiveFeature(null)}
         wide
       >
-      <aside className="record-summary">
         {assignments.isLoading && <p className="muted">Loading assignments…</p>}
         {assignments.error && (
           <p className="error" role="alert">
@@ -1170,21 +1192,20 @@ export function MappingPage() {
           <p className="muted">No worker assignments yet. Open Assign worker to create one.</p>
         )}
         {!!assignments.data?.length && (
-          <ul>
+          <FeatureRecordList label="Assignments">
             {assignments.data.map((row) => (
-              <li key={row.id}>
-                {workerName(row.worker_id)}
-                {" → "}
-                {projectName(row.project_id)}
-                {" → "}
-                {clientName(row.client_id)}
-                {" · "}
-                {row.role_title}
-              </li>
+              <FeatureRecordRow
+                key={row.id}
+                title={workerName(row.worker_id)}
+                meta={[
+                  { label: "Project", value: projectName(row.project_id) },
+                  { label: "Client", value: clientName(row.client_id) },
+                  { label: "Role", value: row.role_title },
+                ]}
+              />
             ))}
-          </ul>
+          </FeatureRecordList>
         )}
-      </aside>
       </FeatureDialog>
 
       <FeatureDialog
@@ -1318,7 +1339,7 @@ export function MappingPage() {
               <option value="">Select employee</option>
               {workers.data?.map((worker) => (
                 <option key={worker.id} value={worker.id}>
-                  {worker.employee_number} · {worker.legal_first_name} {worker.legal_last_name}
+                  {worker.legal_first_name} {worker.legal_last_name} ({worker.employee_number})
                 </option>
               ))}
             </select>
@@ -1330,7 +1351,7 @@ export function MappingPage() {
                 <p>
                   Passport expiry:{" "}
                   <strong>{privateDetails.data.passport_expiry_date ?? "Not set"}</strong>
-                  {" · "}
+                  {" — "}
                   Visa expiry: <strong>{privateDetails.data.visa_expiry_date ?? "Not set"}</strong>
                 </p>
               )}
@@ -1344,7 +1365,7 @@ export function MappingPage() {
               <option value="">Select project</option>
               {projects.data?.map((project) => (
                 <option key={project.id} value={project.id}>
-                  {project.code} · {project.name} · {clientName(project.client_id)}
+                  {project.name} ({project.code}, {clientName(project.client_id)})
                 </option>
               ))}
             </select>
@@ -1426,7 +1447,7 @@ function ProjectDocumentUpload({
           <option value="">Select project</option>
           {projects.map((project) => (
             <option key={project.id} value={project.id}>
-              {project.code} · {project.name}
+              {project.name} ({project.code})
             </option>
           ))}
         </select>

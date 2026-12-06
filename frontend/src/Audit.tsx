@@ -177,8 +177,8 @@ function AuditRow({ row }: { row: AuditEvent }) {
         <code>{row.action}</code>
       </td>
       <td>
-        {row.resource_type}
-        <small> · {row.resource_id.slice(0, 8)}</small>
+        <div>{row.resource_type}</div>
+        <div className="muted">{row.resource_id.slice(0, 8)}</div>
       </td>
       <td>{row.actor_email ?? "system"}</td>
       <td>

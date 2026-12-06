@@ -362,7 +362,7 @@ export function PlatformCredentials() {
                 type="button"
                 className={`platform-filter-chip${selectedCompany === company.slug ? " active" : ""}`}
                 aria-pressed={selectedCompany === company.slug}
-                title={`${company.total} users · ${company.admins} admins · ${company.active} active · ${company.blocked} blocked`}
+                title={`${company.total} users — ${company.admins} admins, ${company.active} active, ${company.blocked} blocked`}
                 onClick={() => {
                   setSelectedCompany(company.slug);
                   setTenantSlug(company.slug);
@@ -426,7 +426,7 @@ export function PlatformCredentials() {
               <option value="">Select company</option>
               {tenants.data?.map((tenant) => (
                 <option key={tenant.id} value={tenant.slug}>
-                  {tenant.display_name} ({tenant.slug}) · {tenant.status}
+                  {tenant.display_name} ({tenant.slug}, {tenant.status})
                 </option>
               ))}
             </select>
@@ -520,7 +520,13 @@ export function PlatformCredentials() {
       <FeatureDialog
         open={activeFeature === "edit" && Boolean(editing)}
         title="Edit credential"
-        description={editing ? `${editing.email} · ${editing.tenant_name}` : undefined}
+        description={
+          editing
+            ? [editing.display_name, editing.email, editing.tenant_name]
+                .filter(Boolean)
+                .join(" — ")
+            : undefined
+        }
         onClose={() => {
           setEditing(null);
           setActiveFeature(null);

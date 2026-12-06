@@ -503,7 +503,7 @@ export function Staff() {
                       {elevatedRoles.map((item) => (
                         <th key={item.id} scope="col" className="role-matrix-role elevated">
                           <div className="role-matrix-role-title">{item.display_name}</div>
-                          <div className="role-matrix-role-meta">Elevated · read-only</div>
+                          <div className="role-matrix-role-meta">Elevated, read-only</div>
                         </th>
                       ))}
                       {customRoles.map((item) => (
@@ -525,9 +525,9 @@ export function Staff() {
                           </label>
                           <div className="role-matrix-role-meta">
                             <code>{item.code}</code>
-                            {" · "}
+                            {" — "}
                             {item.is_active ? "Active" : "Inactive"}
-                            {" · "}
+                            {", "}
                             {item.assignment_count} assigned
                           </div>
                           <div className="role-matrix-role-actions">

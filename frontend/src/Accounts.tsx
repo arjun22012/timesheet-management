@@ -29,7 +29,14 @@ import {
   type InvoiceDetail,
 } from "./api";
 import { sessionHasAnyPermission, sessionHasPermission } from "./authSession";
-import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
+import {
+  FeatureDialog,
+  FeatureHub,
+  FeatureRecordList,
+  FeatureRecordRow,
+  formatFeatureCode,
+  type FeatureTile,
+} from "./FeatureWorkspace";
 import { useAuth } from "./auth";
 import { formatMoney } from "./format";
 
@@ -289,24 +296,41 @@ export function Accounts() {
         description="Draft through issued invoices for this workspace."
         onClose={() => setActiveFeature(null)}
       >
-          {invoices.data?.map((invoice) => (
-            <article className="application" key={invoice.id}>
-              <div>
-                <span className="badge">{invoice.status}</span>
-                <h3>{invoice.invoice_number ?? `Draft ${invoice.id.slice(0, 8)}`}</h3>
-                <p>{money(invoice.total_minor, invoice.currency)} · due {invoice.due_date ?? "on issue"}</p>
-              </div>
-              <button
-                onClick={() => {
-                  setSelectedId(invoice.id);
-                  setActiveFeature("invoice");
-                }}
-              >
-                Open
-              </button>
-            </article>
-          ))}
-          {invoices.error && <p className="error">{invoices.error.message}</p>}
+        {invoices.data && invoices.data.length > 0 ? (
+          <FeatureRecordList label="Invoices">
+            {invoices.data.map((invoice) => (
+              <FeatureRecordRow
+                key={invoice.id}
+                title={invoice.invoice_number ?? `Draft ${invoice.id.slice(0, 8)}`}
+                meta={[
+                  { label: "Status", value: formatFeatureCode(invoice.status) },
+                  {
+                    label: "Total",
+                    value: money(invoice.total_minor, invoice.currency),
+                  },
+                  {
+                    label: "Due",
+                    value: invoice.due_date ?? "On issue",
+                  },
+                ]}
+                actions={
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedId(invoice.id);
+                      setActiveFeature("invoice");
+                    }}
+                  >
+                    Open
+                  </button>
+                }
+              />
+            ))}
+          </FeatureRecordList>
+        ) : (
+          <p className="muted">No invoices yet.</p>
+        )}
+        {invoices.error && <p className="error">{invoices.error.message}</p>}
       </FeatureDialog>
 
         {isFinance && (
@@ -321,12 +345,18 @@ export function Accounts() {
                 <input
                   type="checkbox"
                   checked={selectedSources.includes(source.version_id)}
-                  onChange={(event) => setSelectedSources((prior) =>
-                    event.target.checked
-                      ? [...prior, source.version_id]
-                      : prior.filter((id) => id !== source.version_id))}
+                  onChange={(event) =>
+                    setSelectedSources((prior) =>
+                      event.target.checked
+                        ? [...prior, source.version_id]
+                        : prior.filter((id) => id !== source.version_id),
+                    )
+                  }
                 />
-                <span>{source.period_start}–{source.period_end} · {source.total_minutes / 60}h</span>
+                <span>
+                  Period {source.period_start} to {source.period_end}
+                  <span className="muted"> — {(source.total_minutes / 60).toFixed(2)} hours</span>
+                </span>
               </label>
             ))}
             <button disabled={!selectedSources.length || !entities.data?.length} onClick={() => {
@@ -355,21 +385,50 @@ export function Accounts() {
       >
       {selected.data && (
         <>
-          <span className="badge">{selected.data.status}</span>
-          <h3>{selected.data.invoice_number ?? "Draft invoice"}</h3>
-          <p>
-            Net {money(selected.data.subtotal_minor, selected.data.currency)} · tax{" "}
-            {money(selected.data.tax_minor, selected.data.currency)} · total{" "}
-            {money(selected.data.total_minor, selected.data.currency)}
-          </p>
-          <p>
-            Paid {money(selected.data.allocated_minor, selected.data.currency)} · credited{" "}
-            {money(selected.data.credited_minor, selected.data.currency)} · outstanding{" "}
-            {money(selected.data.outstanding_minor, selected.data.currency)}
-          </p>
-          {selected.data.lines.map((line) => (
-            <p key={line.id}>{line.description} · {line.quantity_minutes / 60}h · {money(line.gross_minor)}</p>
-          ))}
+          <FeatureRecordList label="Invoice summary">
+            <FeatureRecordRow
+              title={selected.data.invoice_number ?? "Draft invoice"}
+              meta={[
+                { label: "Status", value: formatFeatureCode(selected.data.status) },
+                {
+                  label: "Net",
+                  value: money(selected.data.subtotal_minor, selected.data.currency),
+                },
+                {
+                  label: "Tax",
+                  value: money(selected.data.tax_minor, selected.data.currency),
+                },
+                {
+                  label: "Total",
+                  value: money(selected.data.total_minor, selected.data.currency),
+                },
+                {
+                  label: "Outstanding",
+                  value: money(selected.data.outstanding_minor, selected.data.currency),
+                },
+              ]}
+            />
+          </FeatureRecordList>
+          {selected.data.lines.length > 0 && (
+            <FeatureRecordList label="Line items">
+              {selected.data.lines.map((line) => (
+                <FeatureRecordRow
+                  key={line.id}
+                  title={line.description}
+                  meta={[
+                    {
+                      label: "Hours",
+                      value: (line.quantity_minutes / 60).toFixed(2),
+                    },
+                    {
+                      label: "Gross",
+                      value: money(line.gross_minor),
+                    },
+                  ]}
+                />
+              ))}
+            </FeatureRecordList>
+          )}
           {isFinance && (
             <>
               <label className="field">Accounts comment

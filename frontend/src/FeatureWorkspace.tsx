@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Link } from "react-router";
 
 export type FeatureTile = {
   id: string;
@@ -161,7 +162,37 @@ export function FeatureDialog({
   );
 }
 
-type FeatureRecordMeta = {
+const FEATURE_CODE_LABELS: Record<string, string> = {
+  MSA: "MSA",
+  PO: "PO",
+  OTHER_CONTRACT: "Other contract",
+  CONFIDENTIAL: "Confidential",
+  INTERNAL: "Internal",
+  PUBLIC: "Public",
+  ARCHIVE: "Archive",
+  DELETE: "Delete",
+  PENDING: "Pending",
+  COMPLETED: "Completed",
+  FAILED: "Failed",
+  ACTIVE: "Active",
+  INACTIVE: "Inactive",
+  DRAFT: "Draft",
+  ISSUED: "Issued",
+  PAID: "Paid",
+};
+
+/** Turn enum-like codes into sentence-case labels for dialog meta. */
+export function formatFeatureCode(value: string): string {
+  if (FEATURE_CODE_LABELS[value]) return FEATURE_CODE_LABELS[value];
+  return value
+    .toLowerCase()
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+export type FeatureRecordMeta = {
   label: string;
   value: string;
 };
@@ -169,26 +200,30 @@ type FeatureRecordMeta = {
 type FeatureRecordRowProps = {
   title: string;
   meta?: FeatureRecordMeta[];
+  actions?: ReactNode;
   children?: ReactNode;
 };
 
 /** Shared readable list row for FeatureDialog bodies (name + labeled meta). */
-export function FeatureRecordRow({ title, meta, children }: FeatureRecordRowProps) {
+export function FeatureRecordRow({ title, meta, actions, children }: FeatureRecordRowProps) {
   return (
     <li className="feature-record-row">
-      <div className="feature-record-copy">
-        <p className="feature-record-title">{title}</p>
-        {meta && meta.length > 0 ? (
-          <dl className="feature-record-meta">
-            {meta.map((item) => (
-              <div className="feature-record-meta-item" key={`${item.label}-${item.value}`}>
-                <dt>{item.label}</dt>
-                <dd>{item.value}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
-        {children}
+      <div className="feature-record-main">
+        <div className="feature-record-copy">
+          <p className="feature-record-title">{title}</p>
+          {meta && meta.length > 0 ? (
+            <dl className="feature-record-meta">
+              {meta.map((item) => (
+                <div className="feature-record-meta-item" key={`${item.label}-${item.value}`}>
+                  <dt>{item.label}</dt>
+                  <dd>{item.value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+          {children}
+        </div>
+        {actions ? <div className="feature-record-actions">{actions}</div> : null}
       </div>
     </li>
   );
@@ -196,8 +231,31 @@ export function FeatureRecordRow({ title, meta, children }: FeatureRecordRowProp
 
 type FeatureRecordListProps = {
   children: ReactNode;
+  label?: string;
 };
 
-export function FeatureRecordList({ children }: FeatureRecordListProps) {
-  return <ul className="feature-record-list">{children}</ul>;
+export function FeatureRecordList({ children, label }: FeatureRecordListProps) {
+  return (
+    <div className="feature-record-block">
+      {label ? <p className="feature-dialog-section-label">{label}</p> : null}
+      <ul className="feature-record-list">{children}</ul>
+    </div>
+  );
+}
+
+type FeatureDialogLinksProps = {
+  links: { to: string; label: string }[];
+};
+
+/** Quiet related-page links inside dialogs (replaces middot link jams). */
+export function FeatureDialogLinks({ links }: FeatureDialogLinksProps) {
+  return (
+    <nav className="feature-dialog-links" aria-label="Related pages">
+      {links.map((link) => (
+        <Link key={link.to} className="feature-dialog-link" to={link.to}>
+          {link.label}
+        </Link>
+      ))}
+    </nav>
+  );
 }
