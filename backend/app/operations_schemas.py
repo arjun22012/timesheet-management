@@ -88,6 +88,10 @@ class ClientRead(ClientCreate):
     updated_at: datetime
 
 
+class ClientUpdate(ClientCreate):
+    """Full replace payload for client edits (same fields as create)."""
+
+
 class ImplementationCreate(OperationalBase):
     client_id: uuid.UUID
     code: str = Field(min_length=2, max_length=30)
@@ -174,6 +178,10 @@ class ImplementationRead(ImplementationCreate):
     version: int
     created_at: datetime
     updated_at: datetime
+
+
+class ImplementationUpdate(ImplementationCreate):
+    """Full replace payload for implementation edits."""
 
 
 class VendorCreate(AddressFields, ContactFields):
@@ -267,3 +275,7 @@ class VendorRead(VendorCreate):
     version: int
     created_at: datetime
     updated_at: datetime
+
+
+class VendorUpdate(VendorCreate):
+    """Full replace payload for vendor edits."""

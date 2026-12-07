@@ -256,7 +256,22 @@ export interface Client {
   display_name: string;
   status: string;
   industry: string;
+  website?: string | null;
+  tax_identifier?: string | null;
+  address_line1?: string;
+  address_line2?: string | null;
+  city?: string;
+  region?: string | null;
+  postal_code?: string;
+  country?: string;
   primary_contact_name: string;
+  primary_contact_title?: string | null;
+  primary_contact_email?: string;
+  primary_contact_phone?: string | null;
+  billing_contact_name?: string | null;
+  billing_contact_email?: string | null;
+  notes?: string | null;
+  version?: number;
 }
 
 export interface Implementation {
@@ -264,8 +279,26 @@ export interface Implementation {
   client_id: string;
   code: string;
   name: string;
+  description?: string;
   status: string;
   technology_stack: string[];
+  hosting_model?: string;
+  source_control_url?: string | null;
+  data_classification?: string;
+  planned_start_date?: string | null;
+  target_go_live_date?: string | null;
+  project_manager_name?: string;
+  project_manager_email?: string;
+  project_manager_phone?: string | null;
+  support_model?: string;
+  support_timezone?: string;
+  support_hours?: string;
+  support_email?: string;
+  support_phone?: string | null;
+  escalation_contact_name?: string;
+  escalation_contact_email?: string;
+  escalation_contact_phone?: string | null;
+  version?: number;
 }
 
 export interface Vendor {
@@ -274,8 +307,40 @@ export interface Vendor {
   implementation_id: string;
   code: string;
   legal_name: string;
+  trading_name?: string | null;
+  vendor_type?: string;
   status: string;
+  website?: string | null;
+  address_line1?: string;
+  address_line2?: string | null;
+  city?: string;
+  region?: string | null;
+  postal_code?: string;
+  country?: string;
+  primary_contact_name?: string;
+  primary_contact_title?: string | null;
+  primary_contact_email?: string;
+  primary_contact_phone?: string | null;
+  technical_contact_name?: string;
+  technical_contact_email?: string;
+  technical_contact_phone?: string | null;
   technology_products: string[];
+  service_description?: string;
+  integration_method?: string;
+  data_access_level?: string;
+  support_tier?: string;
+  support_timezone?: string;
+  support_hours?: string;
+  support_email?: string;
+  support_phone?: string | null;
+  support_portal_url?: string | null;
+  escalation_contact_name?: string;
+  escalation_contact_email?: string;
+  escalation_contact_phone?: string | null;
+  contract_start_date?: string | null;
+  contract_end_date?: string | null;
+  notes?: string | null;
+  version?: number;
 }
 
 function tenantRequest<T>(path: string, init?: RequestInit): Promise<T> {
@@ -301,6 +366,17 @@ export function createClient(payload: unknown): Promise<Client> {
   });
 }
 
+export function updateClient(clientId: string, payload: unknown): Promise<Client> {
+  return tenantRequest(`/clients/${clientId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteClient(clientId: string): Promise<void> {
+  return tenantRequest(`/clients/${clientId}`, { method: "DELETE" });
+}
+
 export function createImplementation(payload: unknown): Promise<Implementation> {
   return tenantRequest("/implementations", {
     method: "POST",
@@ -309,12 +385,37 @@ export function createImplementation(payload: unknown): Promise<Implementation> 
   });
 }
 
+export function updateImplementation(
+  implementationId: string,
+  payload: unknown,
+): Promise<Implementation> {
+  return tenantRequest(`/implementations/${implementationId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteImplementation(implementationId: string): Promise<void> {
+  return tenantRequest(`/implementations/${implementationId}`, { method: "DELETE" });
+}
+
 export function createVendor(payload: unknown): Promise<Vendor> {
   return tenantRequest("/vendors", {
     method: "POST",
     headers: { "Idempotency-Key": crypto.randomUUID() },
     body: JSON.stringify(payload),
   });
+}
+
+export function updateVendor(vendorId: string, payload: unknown): Promise<Vendor> {
+  return tenantRequest(`/vendors/${vendorId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteVendor(vendorId: string): Promise<void> {
+  return tenantRequest(`/vendors/${vendorId}`, { method: "DELETE" });
 }
 
 export interface Worker {
@@ -338,9 +439,18 @@ export interface Project {
   vendor_id: string;
   code: string;
   name: string;
+  description?: string;
+  technology_stack?: string[];
   status: string;
   start_date: string;
   end_date: string | null;
+  location_type?: string;
+  location_city?: string | null;
+  location_country?: string;
+  manager_name?: string;
+  manager_email?: string;
+  manager_phone?: string | null;
+  version?: number;
 }
 
 export type IdentityProposedFields = Record<string, string>;
@@ -400,6 +510,10 @@ export function updateWorker(workerId: string, payload: unknown): Promise<Worker
   });
 }
 
+export function deleteWorker(workerId: string): Promise<void> {
+  return tenantRequest(`/workers/${workerId}`, { method: "DELETE" });
+}
+
 export function createProject(payload: unknown): Promise<Project> {
   return tenantRequest("/projects", {
     method: "POST",
@@ -408,10 +522,37 @@ export function createProject(payload: unknown): Promise<Project> {
   });
 }
 
-export function assignWorker(payload: unknown): Promise<unknown> {
+export function updateProject(projectId: string, payload: unknown): Promise<Project> {
+  return tenantRequest(`/projects/${projectId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteProject(projectId: string): Promise<void> {
+  return tenantRequest(`/projects/${projectId}`, { method: "DELETE" });
+}
+
+export function assignWorker(payload: unknown): Promise<WorkerAssignment> {
   return tenantRequest("/worker-project-assignments", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export function updateWorkerAssignment(
+  assignmentId: string,
+  payload: unknown,
+): Promise<WorkerAssignment> {
+  return tenantRequest(`/worker-project-assignments/${assignmentId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteWorkerAssignment(assignmentId: string): Promise<void> {
+  return tenantRequest(`/worker-project-assignments/${assignmentId}`, {
+    method: "DELETE",
   });
 }
 

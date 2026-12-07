@@ -5,7 +5,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -33,8 +33,10 @@ from app.workforce_schemas import (
     ExtractionRead,
     ProjectCreate,
     ProjectRead,
+    ProjectUpdate,
     WorkerAssignmentCreate,
     WorkerAssignmentRead,
+    WorkerAssignmentUpdate,
     WorkerCreate,
     WorkerPrivateRead,
     WorkerRead,
@@ -328,6 +330,102 @@ def create_project(
     return project
 
 
+@router.patch("/projects/{project_id}", response_model=ProjectRead)
+def update_project(
+    tenant_slug: str,
+    project_id: uuid.UUID,
+    payload: ProjectUpdate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> Project:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(db, context.membership, "workforce.manage", "Project update required")
+    project = db.scalar(
+        select(Project).where(
+            Project.id == project_id,
+            Project.tenant_id == context.tenant.id,
+        )
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    chain = db.scalar(
+        select(Vendor).where(
+            Vendor.id == payload.vendor_id,
+            Vendor.client_id == payload.client_id,
+            Vendor.implementation_id == payload.implementation_id,
+            Vendor.tenant_id == context.tenant.id,
+        )
+    )
+    if chain is None:
+        raise HTTPException(status_code=404, detail="Client/implementation/vendor chain not found")
+    for name, value in payload.model_dump().items():
+        setattr(project, name, value)
+    project.version += 1
+    project.updated_at = datetime.now(UTC)
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="project.update",
+            resource_type="project",
+            resource_id=str(project.id),
+        )
+    )
+    commit_or_conflict(db, project)
+    return project
+
+
+@router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_project(
+    tenant_slug: str,
+    project_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> None:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(db, context.membership, "workforce.manage", "Project delete required")
+    project = db.scalar(
+        select(Project).where(
+            Project.id == project_id,
+            Project.tenant_id == context.tenant.id,
+        )
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    dependent_assignments = db.scalar(
+        select(func.count())
+        .select_from(WorkerProjectAssignment)
+        .where(
+            WorkerProjectAssignment.project_id == project.id,
+            WorkerProjectAssignment.tenant_id == context.tenant.id,
+        )
+    )
+    if dependent_assignments:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Remove worker assignments for this project before deleting it",
+        )
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="project.delete",
+            resource_type="project",
+            resource_id=str(project.id),
+            reason=project.code,
+        )
+    )
+    db.delete(project)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Project is still referenced by other records",
+        ) from error
+
+
 @router.post(
     "/worker-project-assignments",
     response_model=WorkerAssignmentRead,
@@ -379,6 +477,136 @@ def assign_worker(
     )
     commit_or_conflict(db, assignment)
     return assignment
+
+
+@router.patch(
+    "/worker-project-assignments/{assignment_id}",
+    response_model=WorkerAssignmentRead,
+)
+def update_worker_assignment(
+    tenant_slug: str,
+    assignment_id: uuid.UUID,
+    payload: WorkerAssignmentUpdate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> WorkerProjectAssignment:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(db, context.membership, "workforce.manage", "Worker assignment update required")
+    assignment = db.scalar(
+        select(WorkerProjectAssignment).where(
+            WorkerProjectAssignment.id == assignment_id,
+            WorkerProjectAssignment.tenant_id == context.tenant.id,
+        )
+    )
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    worker = db.scalar(
+        select(Worker).where(
+            Worker.id == payload.worker_id,
+            Worker.tenant_id == context.tenant.id,
+        )
+    )
+    project = db.scalar(
+        select(Project).where(
+            Project.id == payload.project_id,
+            Project.tenant_id == context.tenant.id,
+        )
+    )
+    if worker is None or project is None:
+        raise HTTPException(status_code=404, detail="Worker or project not found")
+    assignment.worker_id = worker.id
+    assignment.project_id = project.id
+    assignment.client_id = project.client_id
+    assignment.implementation_id = project.implementation_id
+    assignment.vendor_id = project.vendor_id
+    assignment.role_title = payload.role_title
+    assignment.start_date = payload.start_date
+    assignment.end_date = payload.end_date
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="worker.project.assign.update",
+            resource_type="worker_project_assignment",
+            resource_id=str(assignment.id),
+        )
+    )
+    commit_or_conflict(db, assignment)
+    return assignment
+
+
+@router.delete(
+    "/worker-project-assignments/{assignment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_worker_assignment(
+    tenant_slug: str,
+    assignment_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> None:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(db, context.membership, "workforce.manage", "Worker assignment delete required")
+    assignment = db.scalar(
+        select(WorkerProjectAssignment).where(
+            WorkerProjectAssignment.id == assignment_id,
+            WorkerProjectAssignment.tenant_id == context.tenant.id,
+        )
+    )
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="worker.project.assign.delete",
+            resource_type="worker_project_assignment",
+            resource_id=str(assignment.id),
+        )
+    )
+    db.delete(assignment)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Assignment is still referenced by other records",
+        ) from error
+
+
+@router.delete("/workers/{worker_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_worker(
+    tenant_slug: str,
+    worker_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> None:
+    """Soft-delete a worker by marking INACTIVE (keeps history and assignments)."""
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(db, context.membership, "workforce.manage", "Worker delete required")
+    worker = db.scalar(
+        select(Worker).where(
+            Worker.id == worker_id,
+            Worker.tenant_id == context.tenant.id,
+        )
+    )
+    if worker is None:
+        raise HTTPException(status_code=404, detail="Worker not found")
+    worker.status = "INACTIVE"
+    worker.version += 1
+    worker.updated_at = datetime.now(UTC)
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="worker.delete",
+            resource_type="worker",
+            resource_id=str(worker.id),
+            reason="Soft-deleted (INACTIVE)",
+        )
+    )
+    commit_or_conflict(db, worker)
 
 
 def create_document(

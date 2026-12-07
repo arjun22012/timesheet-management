@@ -226,6 +226,10 @@ class ProjectRead(ProjectCreate):
     created_at: datetime
 
 
+class ProjectUpdate(ProjectCreate):
+    """Full replace payload for project edits."""
+
+
 class WorkerAssignmentCreate(WorkforceBase):
     worker_id: uuid.UUID
     project_id: uuid.UUID
@@ -235,6 +239,20 @@ class WorkerAssignmentCreate(WorkforceBase):
 
     @model_validator(mode="after")
     def validate_dates(self) -> "WorkerAssignmentCreate":
+        if self.end_date and self.end_date < self.start_date:
+            raise ValueError("assignment end date cannot precede start date")
+        return self
+
+
+class WorkerAssignmentUpdate(WorkforceBase):
+    worker_id: uuid.UUID
+    project_id: uuid.UUID
+    role_title: str = Field(min_length=2, max_length=120)
+    start_date: date
+    end_date: date | None = None
+
+    @model_validator(mode="after")
+    def validate_dates(self) -> "WorkerAssignmentUpdate":
         if self.end_date and self.end_date < self.start_date:
             raise ValueError("assignment end date cannot precede start date")
         return self

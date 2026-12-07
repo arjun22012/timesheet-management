@@ -1,7 +1,8 @@
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -10,13 +11,17 @@ from app.models import AuditEvent, Client, Implementation, Vendor
 from app.operations_schemas import (
     ClientCreate,
     ClientRead,
+    ClientUpdate,
     ImplementationCreate,
     ImplementationRead,
+    ImplementationUpdate,
     VendorCreate,
     VendorRead,
+    VendorUpdate,
 )
 from app.security import Actor, get_actor, resolve_tenant
 from app.services import claim_idempotency_key
+from app.workforce_models import Project, WorkerProjectAssignment
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["operational onboarding"])
 from app.permissions import require_permission
@@ -41,6 +46,50 @@ def commit_created(db: Session, resource: Client | Implementation | Vendor) -> N
             status_code=status.HTTP_409_CONFLICT,
             detail="A record with this code or relationship already exists",
         ) from error
+
+
+def commit_updated(db: Session, resource: Client | Implementation | Vendor) -> None:
+    try:
+        db.commit()
+        db.refresh(resource)
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A record with this code or relationship already exists",
+        ) from error
+
+
+def get_tenant_client(db: Session, tenant_id: uuid.UUID, client_id: uuid.UUID) -> Client:
+    client = db.scalar(
+        select(Client).where(Client.id == client_id, Client.tenant_id == tenant_id)
+    )
+    if client is None:
+        raise HTTPException(status_code=404, detail="Client not found")
+    return client
+
+
+def get_tenant_implementation(
+    db: Session, tenant_id: uuid.UUID, implementation_id: uuid.UUID
+) -> Implementation:
+    implementation = db.scalar(
+        select(Implementation).where(
+            Implementation.id == implementation_id,
+            Implementation.tenant_id == tenant_id,
+        )
+    )
+    if implementation is None:
+        raise HTTPException(status_code=404, detail="Implementation not found")
+    return implementation
+
+
+def get_tenant_vendor(db: Session, tenant_id: uuid.UUID, vendor_id: uuid.UUID) -> Vendor:
+    vendor = db.scalar(
+        select(Vendor).where(Vendor.id == vendor_id, Vendor.tenant_id == tenant_id)
+    )
+    if vendor is None:
+        raise HTTPException(status_code=404, detail="Vendor not found")
+    return vendor
 
 
 @router.get("/clients", response_model=list[ClientRead])
@@ -105,6 +154,88 @@ def create_client(
     )
     commit_created(db, client)
     return client
+
+
+@router.patch("/clients/{client_id}", response_model=ClientRead)
+def update_client(
+    tenant_slug: str,
+    client_id: uuid.UUID,
+    payload: ClientUpdate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> Client:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_manager(db, context.membership, "operations.clients")
+    client = get_tenant_client(db, context.tenant.id, client_id)
+    for name, value in payload.model_dump().items():
+        setattr(client, name, value)
+    client.version += 1
+    client.updated_at = datetime.now(UTC)
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="client.update",
+            resource_type="client",
+            resource_id=str(client.id),
+        )
+    )
+    commit_updated(db, client)
+    return client
+
+
+@router.delete("/clients/{client_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_client(
+    tenant_slug: str,
+    client_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> None:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_manager(db, context.membership, "operations.clients")
+    client = get_tenant_client(db, context.tenant.id, client_id)
+    dependent_implementations = db.scalar(
+        select(func.count())
+        .select_from(Implementation)
+        .where(
+            Implementation.client_id == client.id,
+            Implementation.tenant_id == context.tenant.id,
+        )
+    )
+    if dependent_implementations:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Remove implementations for this client before deleting it",
+        )
+    dependent_projects = db.scalar(
+        select(func.count())
+        .select_from(Project)
+        .where(Project.client_id == client.id, Project.tenant_id == context.tenant.id)
+    )
+    if dependent_projects:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Remove projects for this client before deleting it",
+        )
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="client.delete",
+            resource_type="client",
+            resource_id=str(client.id),
+            reason=client.code,
+        )
+    )
+    db.delete(client)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Client is still referenced by other records",
+        ) from error
 
 
 @router.get("/implementations", response_model=list[ImplementationRead])
@@ -182,6 +313,103 @@ def create_implementation(
     return implementation
 
 
+@router.patch("/implementations/{implementation_id}", response_model=ImplementationRead)
+def update_implementation(
+    tenant_slug: str,
+    implementation_id: uuid.UUID,
+    payload: ImplementationUpdate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> Implementation:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_manager(db, context.membership, "operations.implementations")
+    implementation = get_tenant_implementation(db, context.tenant.id, implementation_id)
+    client = db.scalar(
+        select(Client).where(
+            Client.id == payload.client_id,
+            Client.tenant_id == context.tenant.id,
+            Client.status == "ACTIVE",
+        )
+    )
+    if client is None:
+        raise HTTPException(status_code=404, detail="Active client not found")
+    for name, value in payload.model_dump().items():
+        setattr(implementation, name, value)
+    implementation.version += 1
+    implementation.updated_at = datetime.now(UTC)
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="implementation.update",
+            resource_type="implementation",
+            resource_id=str(implementation.id),
+        )
+    )
+    commit_updated(db, implementation)
+    return implementation
+
+
+@router.delete(
+    "/implementations/{implementation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_implementation(
+    tenant_slug: str,
+    implementation_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> None:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_manager(db, context.membership, "operations.implementations")
+    implementation = get_tenant_implementation(db, context.tenant.id, implementation_id)
+    dependent_vendors = db.scalar(
+        select(func.count())
+        .select_from(Vendor)
+        .where(
+            Vendor.implementation_id == implementation.id,
+            Vendor.tenant_id == context.tenant.id,
+        )
+    )
+    if dependent_vendors:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Remove vendors for this implementation before deleting it",
+        )
+    dependent_projects = db.scalar(
+        select(func.count())
+        .select_from(Project)
+        .where(
+            Project.implementation_id == implementation.id,
+            Project.tenant_id == context.tenant.id,
+        )
+    )
+    if dependent_projects:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Remove projects for this implementation before deleting it",
+        )
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="implementation.delete",
+            resource_type="implementation",
+            resource_id=str(implementation.id),
+            reason=implementation.code,
+        )
+    )
+    db.delete(implementation)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Implementation is still referenced by other records",
+        ) from error
+
+
 @router.get("/vendors", response_model=list[VendorRead])
 def list_vendors(
     tenant_slug: str,
@@ -254,3 +482,84 @@ def create_vendor(
     )
     commit_created(db, vendor)
     return vendor
+
+
+@router.patch("/vendors/{vendor_id}", response_model=VendorRead)
+def update_vendor(
+    tenant_slug: str,
+    vendor_id: uuid.UUID,
+    payload: VendorUpdate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> Vendor:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_manager(db, context.membership, "operations.vendors")
+    vendor = get_tenant_vendor(db, context.tenant.id, vendor_id)
+    implementation = db.scalar(
+        select(Implementation).where(
+            Implementation.id == payload.implementation_id,
+            Implementation.client_id == payload.client_id,
+            Implementation.tenant_id == context.tenant.id,
+        )
+    )
+    if implementation is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Implementation was not found for the selected client",
+        )
+    for name, value in payload.model_dump().items():
+        setattr(vendor, name, value)
+    vendor.version += 1
+    vendor.updated_at = datetime.now(UTC)
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="vendor.update",
+            resource_type="vendor",
+            resource_id=str(vendor.id),
+        )
+    )
+    commit_updated(db, vendor)
+    return vendor
+
+
+@router.delete("/vendors/{vendor_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_vendor(
+    tenant_slug: str,
+    vendor_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> None:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_manager(db, context.membership, "operations.vendors")
+    vendor = get_tenant_vendor(db, context.tenant.id, vendor_id)
+    dependent_projects = db.scalar(
+        select(func.count())
+        .select_from(Project)
+        .where(Project.vendor_id == vendor.id, Project.tenant_id == context.tenant.id)
+    )
+    if dependent_projects:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Remove projects for this vendor before deleting it",
+        )
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="vendor.delete",
+            resource_type="vendor",
+            resource_id=str(vendor.id),
+            reason=vendor.code,
+        )
+    )
+    db.delete(vendor)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Vendor is still referenced by other records",
+        ) from error

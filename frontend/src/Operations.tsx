@@ -11,6 +11,11 @@ import {
   createImplementation,
   createProject,
   createVendor,
+  deleteClient,
+  deleteImplementation,
+  deleteProject,
+  deleteVendor,
+  deleteWorkerAssignment,
   getWorkerPrivate,
   listClients,
   listImplementations,
@@ -18,15 +23,24 @@ import {
   listTimesheetAssignments,
   listVendors,
   listWorkers,
+  updateClient,
+  updateImplementation,
+  updateProject,
+  updateVendor,
+  updateWorkerAssignment,
   uploadProjectDocument,
+  type Client,
+  type Implementation,
+  type Project,
+  type Vendor,
 } from "./api";
 import { useAuth } from "./auth";
 import {
+  FeatureConfirmDialog,
   FeatureDialog,
   FeatureDialogLinks,
   FeatureHub,
-  FeatureRecordList,
-  FeatureRecordRow,
+  FeatureManageableRecords,
   formatFeatureCode,
   type FeatureTile,
 } from "./FeatureWorkspace";
@@ -186,6 +200,129 @@ type VendorForm = z.infer<typeof vendorSchema>;
 type ProjectForm = z.infer<typeof projectSchema>;
 type AssignmentForm = z.infer<typeof assignmentSchema>;
 
+function blank(value: string | null | undefined): string {
+  return value ?? "";
+}
+
+function dateInput(value: string | null | undefined): string {
+  return value ? value.slice(0, 10) : "";
+}
+
+function clientToForm(item: Client): ClientForm {
+  return {
+    code: item.code,
+    legal_name: item.legal_name,
+    display_name: item.display_name,
+    status: (item.status as ClientForm["status"]) || "ACTIVE",
+    industry: item.industry,
+    website: blank(item.website),
+    tax_identifier: blank(item.tax_identifier),
+    address_line1: blank(item.address_line1),
+    address_line2: blank(item.address_line2),
+    city: blank(item.city),
+    region: blank(item.region),
+    postal_code: blank(item.postal_code),
+    country: blank(item.country) || "US",
+    primary_contact_name: item.primary_contact_name,
+    primary_contact_title: blank(item.primary_contact_title),
+    primary_contact_email: blank(item.primary_contact_email),
+    primary_contact_phone: blank(item.primary_contact_phone),
+    billing_contact_name: blank(item.billing_contact_name),
+    billing_contact_email: blank(item.billing_contact_email),
+    notes: blank(item.notes),
+  };
+}
+
+function implementationToForm(item: Implementation): ImplementationForm {
+  return {
+    client_id: item.client_id,
+    code: item.code,
+    name: item.name,
+    description: blank(item.description),
+    status: (item.status as ImplementationForm["status"]) || "PLANNED",
+    technology_stack_text: (item.technology_stack ?? []).join(", "),
+    hosting_model: blank(item.hosting_model) || "CLOUD",
+    source_control_url: blank(item.source_control_url),
+    data_classification: blank(item.data_classification) || "CONFIDENTIAL",
+    planned_start_date: dateInput(item.planned_start_date),
+    target_go_live_date: dateInput(item.target_go_live_date),
+    project_manager_name: blank(item.project_manager_name),
+    project_manager_email: blank(item.project_manager_email),
+    project_manager_phone: blank(item.project_manager_phone),
+    support_model: blank(item.support_model) || "BUSINESS_HOURS",
+    support_timezone: blank(item.support_timezone) || "America/New_York",
+    support_hours: blank(item.support_hours),
+    support_email: blank(item.support_email),
+    support_phone: blank(item.support_phone),
+    escalation_contact_name: blank(item.escalation_contact_name),
+    escalation_contact_email: blank(item.escalation_contact_email),
+    escalation_contact_phone: blank(item.escalation_contact_phone),
+  };
+}
+
+function vendorToForm(item: Vendor): VendorForm {
+  return {
+    client_id: item.client_id,
+    implementation_id: item.implementation_id,
+    code: item.code,
+    legal_name: item.legal_name,
+    trading_name: blank(item.trading_name),
+    vendor_type: blank(item.vendor_type),
+    status: (item.status as VendorForm["status"]) || "ACTIVE",
+    website: blank(item.website),
+    address_line1: blank(item.address_line1),
+    address_line2: blank(item.address_line2),
+    city: blank(item.city),
+    region: blank(item.region),
+    postal_code: blank(item.postal_code),
+    country: blank(item.country) || "US",
+    primary_contact_name: blank(item.primary_contact_name),
+    primary_contact_title: blank(item.primary_contact_title),
+    primary_contact_email: blank(item.primary_contact_email),
+    primary_contact_phone: blank(item.primary_contact_phone),
+    technical_contact_name: blank(item.technical_contact_name),
+    technical_contact_email: blank(item.technical_contact_email),
+    technical_contact_phone: blank(item.technical_contact_phone),
+    technology_products_text: (item.technology_products ?? []).join(", "),
+    service_description: blank(item.service_description),
+    integration_method: blank(item.integration_method),
+    data_access_level: blank(item.data_access_level),
+    support_tier: blank(item.support_tier),
+    support_timezone: blank(item.support_timezone) || "America/New_York",
+    support_hours: blank(item.support_hours),
+    support_email: blank(item.support_email),
+    support_phone: blank(item.support_phone),
+    support_portal_url: blank(item.support_portal_url),
+    escalation_contact_name: blank(item.escalation_contact_name),
+    escalation_contact_email: blank(item.escalation_contact_email),
+    escalation_contact_phone: blank(item.escalation_contact_phone),
+    contract_start_date: dateInput(item.contract_start_date),
+    contract_end_date: dateInput(item.contract_end_date),
+    notes: blank(item.notes),
+  };
+}
+
+function projectToForm(item: Project): ProjectForm {
+  return {
+    client_id: item.client_id,
+    implementation_id: item.implementation_id,
+    vendor_id: item.vendor_id,
+    code: item.code,
+    name: item.name,
+    description: blank(item.description),
+    technology_stack_text: (item.technology_stack ?? []).join(", "),
+    status: (item.status as ProjectForm["status"]) || "PLANNED",
+    start_date: dateInput(item.start_date),
+    end_date: dateInput(item.end_date),
+    location_type: (item.location_type as ProjectForm["location_type"]) || "REMOTE",
+    location_city: blank(item.location_city),
+    location_country: blank(item.location_country) || "US",
+    manager_name: blank(item.manager_name),
+    manager_email: blank(item.manager_email),
+    manager_phone: blank(item.manager_phone),
+  };
+}
+
 function Field({
   label,
   error,
@@ -262,23 +399,6 @@ function OnboardingPage({
   );
 }
 
-function RecordSummary({
-  records,
-}: {
-  records?: { id: string; title: string; meta?: { label: string; value: string }[] }[];
-}) {
-  if (!records?.length) {
-    return <p className="muted">No records yet.</p>;
-  }
-  return (
-    <FeatureRecordList label="Existing records">
-      {records.map((record) => (
-        <FeatureRecordRow key={record.id} title={record.title} meta={record.meta} />
-      ))}
-    </FeatureRecordList>
-  );
-}
-
 function FormSection({
   title,
   description,
@@ -299,39 +419,67 @@ function FormSection({
   );
 }
 
+const clientFormDefaults: Partial<ClientForm> = {
+  status: "ACTIVE",
+  country: "US",
+  address_line2: "",
+  region: "NY",
+  website: "",
+  tax_identifier: "",
+  primary_contact_title: "",
+  primary_contact_phone: "",
+  billing_contact_name: "",
+  billing_contact_email: "",
+  notes: "",
+};
+
 export function ClientsPage() {
   const queryClient = useQueryClient();
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
-  // PERF-R3: list masters only when the list dialog is open.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  // PERF-R3: list masters when list/edit needs them.
   const clients = useQuery({
     queryKey: ["acme-demo", "clients"],
     queryFn: listClients,
-    enabled: activeFeature === "list",
+    enabled: activeFeature === "list" || activeFeature === "create" || Boolean(editingId),
   });
   const form = useForm<ClientForm>({
     resolver: zodResolver(clientSchema),
-    defaultValues: {
-      status: "ACTIVE",
-      country: "US",
-      address_line2: "",
-      region: "NY",
-      website: "",
-      tax_identifier: "",
-      primary_contact_title: "",
-      primary_contact_phone: "",
-      billing_contact_name: "",
-      billing_contact_email: "",
-      notes: "",
-    },
+    defaultValues: clientFormDefaults,
   });
   const mutation = useMutation({
-    mutationFn: createClient,
+    mutationFn: (value: ClientForm) =>
+      editingId ? updateClient(editingId, value) : createClient(value),
     onSuccess: () => {
-      form.reset();
+      form.reset(clientFormDefaults);
+      setEditingId(null);
       queryClient.invalidateQueries({ queryKey: ["acme-demo", "clients"] });
       setActiveFeature("list");
     },
   });
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => deleteClient(id),
+    onSuccess: () => {
+      setPendingDeleteId(null);
+      queryClient.invalidateQueries({ queryKey: ["acme-demo", "clients"] });
+    },
+  });
+  const pendingDelete = clients.data?.find((item) => item.id === pendingDeleteId);
+  const openCreate = () => {
+    setEditingId(null);
+    form.reset(clientFormDefaults);
+    mutation.reset();
+    setActiveFeature("create");
+  };
+  const openEdit = (id: string) => {
+    const item = clients.data?.find((row) => row.id === id);
+    if (!item) return;
+    setEditingId(id);
+    form.reset(clientToForm(item));
+    mutation.reset();
+    setActiveFeature("create");
+  };
   const clientTiles = useMemo(
     (): FeatureTile[] => [
       {
@@ -342,7 +490,7 @@ export function ClientsPage() {
       {
         id: "list",
         title: "Current clients",
-        description: "Review clients already on this workspace.",
+        description: "Review, edit, or remove clients on this workspace.",
         meta: clients.data ? `${clients.data.length} clients` : undefined,
       },
     ],
@@ -353,14 +501,27 @@ export function ClientsPage() {
     <OnboardingPage
       current="clients"
       title="Clients"
-      subtitle="Choose a feature below to create a client or review the current list."
+      subtitle="Choose a feature below to create a client or manage the current list."
     >
-      <FeatureHub tiles={clientTiles} activeId={activeFeature} onSelect={setActiveFeature} />
+      <FeatureHub
+        tiles={clientTiles}
+        activeId={activeFeature}
+        onSelect={(id) => {
+          if (id === "create") openCreate();
+          else {
+            setEditingId(null);
+            setActiveFeature(id);
+          }
+        }}
+      />
       <FeatureDialog
         open={activeFeature === "create"}
-        title="Create client"
+        title={editingId ? "Edit client" : "Create client"}
         description="Legal identity and commercial contacts."
-        onClose={() => setActiveFeature(null)}
+        onClose={() => {
+          setActiveFeature(null);
+          setEditingId(null);
+        }}
         wide
       >
       <form
@@ -450,7 +611,7 @@ export function ClientsPage() {
         </Field>
         {form.formState.isSubmitted && Object.keys(form.formState.errors).length > 0 && (
           <p className="error form-span" role="alert">
-            Fix the highlighted fields before creating the client.
+            Fix the highlighted fields before saving the client.
           </p>
         )}
         {mutation.error && (
@@ -458,8 +619,12 @@ export function ClientsPage() {
             {mutation.error.message}
           </p>
         )}
-        {mutation.isSuccess && <SuccessMessage text="Client onboarded." />}
-        <button disabled={mutation.isPending}>Create client</button>
+        {mutation.isSuccess && (
+          <SuccessMessage text={editingId ? "Client updated." : "Client onboarded."} />
+        )}
+        <button disabled={mutation.isPending}>
+          {editingId ? "Save client" : "Create client"}
+        </button>
       </form>
       </FeatureDialog>
       <FeatureDialog
@@ -468,24 +633,86 @@ export function ClientsPage() {
         description="Clients already registered for this workspace."
         onClose={() => setActiveFeature(null)}
       >
-        <RecordSummary
-          records={clients.data?.map((item) => ({
-            id: item.id,
-            title: item.display_name,
-            meta: [
-              { label: "Code", value: item.code },
-              { label: "Status", value: formatFeatureCode(item.status) },
-            ],
-          }))}
-        />
+        {clients.isLoading && <p className="muted">Loading clients…</p>}
+        {clients.error && (
+          <p className="error" role="alert">
+            {clients.error.message}
+          </p>
+        )}
+        {!clients.isLoading && (
+          <FeatureManageableRecords
+            addLabel="Add client"
+            onAdd={openCreate}
+            onEdit={openEdit}
+            onDelete={setPendingDeleteId}
+            busyId={deleteMutation.isPending ? pendingDeleteId : null}
+            records={clients.data?.map((item) => ({
+              id: item.id,
+              title: item.display_name,
+              meta: [
+                { label: "Code", value: item.code },
+                { label: "Status", value: formatFeatureCode(item.status) },
+              ],
+            }))}
+          />
+        )}
       </FeatureDialog>
+      <FeatureConfirmDialog
+        open={Boolean(pendingDeleteId)}
+        title="Delete client"
+        description={
+          pendingDelete
+            ? `Remove ${pendingDelete.display_name} (${pendingDelete.code}) from this workspace?`
+            : "Remove this client from the workspace?"
+        }
+        busy={deleteMutation.isPending}
+        error={deleteMutation.error?.message}
+        onConfirm={() => {
+          if (pendingDeleteId) deleteMutation.mutate(pendingDeleteId);
+        }}
+        onClose={() => {
+          if (!deleteMutation.isPending) {
+            setPendingDeleteId(null);
+            deleteMutation.reset();
+          }
+        }}
+      />
     </OnboardingPage>
   );
+}
+
+const implementationFormDefaults: Partial<ImplementationForm> = {
+  status: "PLANNED",
+  hosting_model: "CLOUD",
+  data_classification: "CONFIDENTIAL",
+  support_model: "BUSINESS_HOURS",
+  support_timezone: "America/New_York",
+  project_manager_phone: "",
+  support_phone: "",
+  escalation_contact_phone: "",
+  source_control_url: "",
+  planned_start_date: "",
+  target_go_live_date: "",
+};
+
+function buildImplementationPayload(value: ImplementationForm) {
+  return {
+    ...value,
+    technology_stack: value.technology_stack_text
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean),
+    technology_stack_text: undefined,
+    planned_start_date: value.planned_start_date || null,
+    target_go_live_date: value.target_go_live_date || null,
+  };
 }
 
 export function ImplementationsPage() {
   const queryClient = useQueryClient();
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const clients = useQuery({
     queryKey: ["acme-demo", "clients"],
     queryFn: listClients,
@@ -494,42 +721,48 @@ export function ImplementationsPage() {
   const implementations = useQuery({
     queryKey: ["acme-demo", "implementations"],
     queryFn: () => listImplementations(),
-    enabled: activeFeature === "list",
+    enabled: activeFeature === "list" || activeFeature === "create" || Boolean(editingId),
   });
   const form = useForm<ImplementationForm>({
     resolver: zodResolver(implementationSchema),
-    defaultValues: {
-      status: "PLANNED",
-      hosting_model: "CLOUD",
-      data_classification: "CONFIDENTIAL",
-      support_model: "BUSINESS_HOURS",
-      support_timezone: "America/New_York",
-      project_manager_phone: "",
-      support_phone: "",
-      escalation_contact_phone: "",
-      source_control_url: "",
-      planned_start_date: "",
-      target_go_live_date: "",
-    },
+    defaultValues: implementationFormDefaults,
   });
   const mutation = useMutation({
-    mutationFn: (value: ImplementationForm) =>
-      createImplementation({
-        ...value,
-        technology_stack: value.technology_stack_text
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean),
-        technology_stack_text: undefined,
-        planned_start_date: value.planned_start_date || null,
-        target_go_live_date: value.target_go_live_date || null,
-      }),
+    mutationFn: (value: ImplementationForm) => {
+      const payload = buildImplementationPayload(value);
+      return editingId
+        ? updateImplementation(editingId, payload)
+        : createImplementation(payload);
+    },
     onSuccess: () => {
-      form.reset();
+      form.reset(implementationFormDefaults);
+      setEditingId(null);
       queryClient.invalidateQueries({ queryKey: ["acme-demo", "implementations"] });
       setActiveFeature("list");
     },
   });
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => deleteImplementation(id),
+    onSuccess: () => {
+      setPendingDeleteId(null);
+      queryClient.invalidateQueries({ queryKey: ["acme-demo", "implementations"] });
+    },
+  });
+  const pendingDelete = implementations.data?.find((item) => item.id === pendingDeleteId);
+  const openCreate = () => {
+    setEditingId(null);
+    form.reset(implementationFormDefaults);
+    mutation.reset();
+    setActiveFeature("create");
+  };
+  const openEdit = (id: string) => {
+    const item = implementations.data?.find((row) => row.id === id);
+    if (!item) return;
+    setEditingId(id);
+    form.reset(implementationToForm(item));
+    mutation.reset();
+    setActiveFeature("create");
+  };
   const implementationTiles = useMemo(
     (): FeatureTile[] => [
       {
@@ -540,7 +773,7 @@ export function ImplementationsPage() {
       {
         id: "list",
         title: "Current implementations",
-        description: "Review implementations already on this workspace.",
+        description: "Review, edit, or remove implementations on this workspace.",
         meta: implementations.data ? `${implementations.data.length} records` : undefined,
       },
     ],
@@ -551,18 +784,27 @@ export function ImplementationsPage() {
     <OnboardingPage
       current="implementations"
       title="Implementations"
-      subtitle="Choose a feature below to create an implementation or review the list."
+      subtitle="Choose a feature below to create an implementation or manage the list."
     >
       <FeatureHub
         tiles={implementationTiles}
         activeId={activeFeature}
-        onSelect={setActiveFeature}
+        onSelect={(id) => {
+          if (id === "create") openCreate();
+          else {
+            setEditingId(null);
+            setActiveFeature(id);
+          }
+        }}
       />
       <FeatureDialog
         open={activeFeature === "create"}
-        title="Create implementation"
+        title={editingId ? "Edit implementation" : "Create implementation"}
         description="Delivery ownership linked to a client."
-        onClose={() => setActiveFeature(null)}
+        onClose={() => {
+          setActiveFeature(null);
+          setEditingId(null);
+        }}
         wide
       >
       <form
@@ -660,8 +902,14 @@ export function ImplementationsPage() {
             {mutation.error.message}
           </p>
         )}
-        {mutation.isSuccess && <SuccessMessage text="Implementation onboarded." />}
-        <button disabled={mutation.isPending}>Create implementation</button>
+        {mutation.isSuccess && (
+          <SuccessMessage
+            text={editingId ? "Implementation updated." : "Implementation onboarded."}
+          />
+        )}
+        <button disabled={mutation.isPending}>
+          {editingId ? "Save implementation" : "Create implementation"}
+        </button>
       </form>
       </FeatureDialog>
       <FeatureDialog
@@ -670,24 +918,91 @@ export function ImplementationsPage() {
         description="Implementations already registered for this workspace."
         onClose={() => setActiveFeature(null)}
       >
-        <RecordSummary
-          records={implementations.data?.map((item) => ({
-            id: item.id,
-            title: item.name,
-            meta: [
-              { label: "Code", value: item.code },
-              { label: "Status", value: formatFeatureCode(item.status) },
-            ],
-          }))}
-        />
+        {implementations.isLoading && <p className="muted">Loading implementations…</p>}
+        {implementations.error && (
+          <p className="error" role="alert">
+            {implementations.error.message}
+          </p>
+        )}
+        {!implementations.isLoading && (
+          <FeatureManageableRecords
+            addLabel="Add implementation"
+            onAdd={openCreate}
+            onEdit={openEdit}
+            onDelete={setPendingDeleteId}
+            busyId={deleteMutation.isPending ? pendingDeleteId : null}
+            records={implementations.data?.map((item) => ({
+              id: item.id,
+              title: item.name,
+              meta: [
+                { label: "Code", value: item.code },
+                { label: "Status", value: formatFeatureCode(item.status) },
+              ],
+            }))}
+          />
+        )}
       </FeatureDialog>
+      <FeatureConfirmDialog
+        open={Boolean(pendingDeleteId)}
+        title="Delete implementation"
+        description={
+          pendingDelete
+            ? `Remove ${pendingDelete.name} (${pendingDelete.code}) from this workspace?`
+            : "Remove this implementation from the workspace?"
+        }
+        busy={deleteMutation.isPending}
+        error={deleteMutation.error?.message}
+        onConfirm={() => {
+          if (pendingDeleteId) deleteMutation.mutate(pendingDeleteId);
+        }}
+        onClose={() => {
+          if (!deleteMutation.isPending) {
+            setPendingDeleteId(null);
+            deleteMutation.reset();
+          }
+        }}
+      />
     </OnboardingPage>
   );
+}
+
+const vendorFormDefaults: Partial<VendorForm> = {
+  status: "ACTIVE",
+  country: "US",
+  address_line2: "",
+  region: "NY",
+  website: "",
+  trading_name: "",
+  primary_contact_title: "",
+  primary_contact_phone: "",
+  technical_contact_phone: "",
+  support_phone: "",
+  support_portal_url: "",
+  escalation_contact_phone: "",
+  support_timezone: "America/New_York",
+  contract_start_date: "",
+  contract_end_date: "",
+  notes: "",
+};
+
+function buildVendorPayload(value: VendorForm) {
+  return {
+    ...value,
+    technology_products: value.technology_products_text
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean),
+    technology_products_text: undefined,
+    contract_start_date: value.contract_start_date || null,
+    contract_end_date: value.contract_end_date || null,
+  };
 }
 
 export function VendorsPage() {
   const queryClient = useQueryClient();
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const clients = useQuery({
     queryKey: ["acme-demo", "clients"],
     queryFn: listClients,
@@ -695,24 +1010,7 @@ export function VendorsPage() {
   });
   const form = useForm<VendorForm>({
     resolver: zodResolver(vendorSchema),
-    defaultValues: {
-      status: "ACTIVE",
-      country: "US",
-      address_line2: "",
-      region: "NY",
-      website: "",
-      trading_name: "",
-      primary_contact_title: "",
-      primary_contact_phone: "",
-      technical_contact_phone: "",
-      support_phone: "",
-      support_portal_url: "",
-      escalation_contact_phone: "",
-      support_timezone: "America/New_York",
-      contract_start_date: "",
-      contract_end_date: "",
-      notes: "",
-    },
+    defaultValues: vendorFormDefaults,
   });
   const selectedClient = useWatch({ control: form.control, name: "client_id" });
   const implementations = useQuery({
@@ -723,26 +1021,42 @@ export function VendorsPage() {
   const vendors = useQuery({
     queryKey: ["acme-demo", "vendors"],
     queryFn: listVendors,
-    enabled: activeFeature === "list",
+    enabled: activeFeature === "list" || activeFeature === "create" || Boolean(editingId),
   });
   const mutation = useMutation({
-    mutationFn: (value: VendorForm) =>
-      createVendor({
-        ...value,
-        technology_products: value.technology_products_text
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean),
-        technology_products_text: undefined,
-        contract_start_date: value.contract_start_date || null,
-        contract_end_date: value.contract_end_date || null,
-      }),
+    mutationFn: (value: VendorForm) => {
+      const payload = buildVendorPayload(value);
+      return editingId ? updateVendor(editingId, payload) : createVendor(payload);
+    },
     onSuccess: () => {
-      form.reset();
+      form.reset(vendorFormDefaults);
+      setEditingId(null);
       queryClient.invalidateQueries({ queryKey: ["acme-demo", "vendors"] });
       setActiveFeature("list");
     },
   });
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => deleteVendor(id),
+    onSuccess: () => {
+      setPendingDeleteId(null);
+      queryClient.invalidateQueries({ queryKey: ["acme-demo", "vendors"] });
+    },
+  });
+  const pendingDelete = vendors.data?.find((item) => item.id === pendingDeleteId);
+  const openCreate = () => {
+    setEditingId(null);
+    form.reset(vendorFormDefaults);
+    mutation.reset();
+    setActiveFeature("create");
+  };
+  const openEdit = (id: string) => {
+    const item = vendors.data?.find((row) => row.id === id);
+    if (!item) return;
+    setEditingId(id);
+    form.reset(vendorToForm(item));
+    mutation.reset();
+    setActiveFeature("create");
+  };
   const vendorTiles = useMemo(
     (): FeatureTile[] => [
       {
@@ -753,7 +1067,7 @@ export function VendorsPage() {
       {
         id: "list",
         title: "Current vendors",
-        description: "Review vendors already on this workspace.",
+        description: "Review, edit, or remove vendors on this workspace.",
         meta: vendors.data ? `${vendors.data.length} vendors` : undefined,
       },
     ],
@@ -764,14 +1078,27 @@ export function VendorsPage() {
     <OnboardingPage
       current="vendors"
       title="Vendors"
-      subtitle="Choose a feature below to create a vendor or review the list."
+      subtitle="Choose a feature below to create a vendor or manage the list."
     >
-      <FeatureHub tiles={vendorTiles} activeId={activeFeature} onSelect={setActiveFeature} />
+      <FeatureHub
+        tiles={vendorTiles}
+        activeId={activeFeature}
+        onSelect={(id) => {
+          if (id === "create") openCreate();
+          else {
+            setEditingId(null);
+            setActiveFeature(id);
+          }
+        }}
+      />
       <FeatureDialog
         open={activeFeature === "create"}
-        title="Create vendor"
+        title={editingId ? "Edit vendor" : "Create vendor"}
         description="Link vendor services to client and implementation."
-        onClose={() => setActiveFeature(null)}
+        onClose={() => {
+          setActiveFeature(null);
+          setEditingId(null);
+        }}
         wide
       >
       <form
@@ -919,8 +1246,12 @@ export function VendorsPage() {
             {mutation.error.message}
           </p>
         )}
-        {mutation.isSuccess && <SuccessMessage text="Vendor onboarded." />}
-        <button disabled={mutation.isPending}>Create vendor</button>
+        {mutation.isSuccess && (
+          <SuccessMessage text={editingId ? "Vendor updated." : "Vendor onboarded."} />
+        )}
+        <button disabled={mutation.isPending}>
+          {editingId ? "Save vendor" : "Create vendor"}
+        </button>
       </form>
       </FeatureDialog>
       <FeatureDialog
@@ -929,17 +1260,50 @@ export function VendorsPage() {
         description="Vendors already registered for this workspace."
         onClose={() => setActiveFeature(null)}
       >
-        <RecordSummary
-          records={vendors.data?.map((item) => ({
-            id: item.id,
-            title: item.legal_name,
-            meta: [
-              { label: "Code", value: item.code },
-              { label: "Status", value: formatFeatureCode(item.status) },
-            ],
-          }))}
-        />
+        {vendors.isLoading && <p className="muted">Loading vendors…</p>}
+        {vendors.error && (
+          <p className="error" role="alert">
+            {vendors.error.message}
+          </p>
+        )}
+        {!vendors.isLoading && (
+          <FeatureManageableRecords
+            addLabel="Add vendor"
+            onAdd={openCreate}
+            onEdit={openEdit}
+            onDelete={setPendingDeleteId}
+            busyId={deleteMutation.isPending ? pendingDeleteId : null}
+            records={vendors.data?.map((item) => ({
+              id: item.id,
+              title: item.legal_name,
+              meta: [
+                { label: "Code", value: item.code },
+                { label: "Status", value: formatFeatureCode(item.status) },
+              ],
+            }))}
+          />
+        )}
       </FeatureDialog>
+      <FeatureConfirmDialog
+        open={Boolean(pendingDeleteId)}
+        title="Delete vendor"
+        description={
+          pendingDelete
+            ? `Remove ${pendingDelete.legal_name} (${pendingDelete.code}) from this workspace?`
+            : "Remove this vendor from the workspace?"
+        }
+        busy={deleteMutation.isPending}
+        error={deleteMutation.error?.message}
+        onConfirm={() => {
+          if (pendingDeleteId) deleteMutation.mutate(pendingDeleteId);
+        }}
+        onClose={() => {
+          if (!deleteMutation.isPending) {
+            setPendingDeleteId(null);
+            deleteMutation.reset();
+          }
+        }}
+      />
     </OnboardingPage>
   );
 }
@@ -947,6 +1311,10 @@ export function VendorsPage() {
 export function MappingPage() {
   const { session } = useAuth();
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
+  const [pendingProjectDeleteId, setPendingProjectDeleteId] = useState<string | null>(null);
+  const [editingAssignmentId, setEditingAssignmentId] = useState<string | null>(null);
+  const [pendingAssignmentDeleteId, setPendingAssignmentDeleteId] = useState<string | null>(null);
   const email = session?.email ?? "";
   const queryClient = useQueryClient();
   // PERF-03: skip commercial-graph fetches until a data feature tile is open.
@@ -1015,9 +1383,20 @@ export function MappingPage() {
     (vendor) =>
       vendor.client_id === selectedClient && vendor.implementation_id === selectedImplementation,
   );
+  const projectFormDefaults: Partial<ProjectForm> = {
+    client_id: "",
+    implementation_id: "",
+    vendor_id: "",
+    status: "PLANNED",
+    end_date: "",
+    location_type: "REMOTE",
+    location_city: "",
+    location_country: "US",
+    manager_phone: "",
+  };
   const projectMutation = useMutation({
-    mutationFn: (value: ProjectForm) =>
-      createProject({
+    mutationFn: (value: ProjectForm) => {
+      const payload = {
         ...value,
         technology_stack: value.technology_stack_text
           .split(",")
@@ -1025,35 +1404,107 @@ export function MappingPage() {
           .filter(Boolean),
         technology_stack_text: undefined,
         end_date: value.end_date || null,
-      }),
+      };
+      return editingProjectId
+        ? updateProject(editingProjectId, payload)
+        : createProject(payload);
+    },
     onSuccess: () => {
-      projectForm.reset();
+      projectForm.reset(projectFormDefaults);
+      setEditingProjectId(null);
+      queryClient.invalidateQueries({ queryKey: ["acme-demo", "projects"] });
+      setActiveFeature("chains");
+    },
+  });
+  const deleteProjectMutation = useMutation({
+    mutationFn: (id: string) => deleteProject(id),
+    onSuccess: () => {
+      setPendingProjectDeleteId(null);
       queryClient.invalidateQueries({ queryKey: ["acme-demo", "projects"] });
     },
   });
 
+  const assignmentDefaults: AssignmentForm = {
+    worker_id: "",
+    project_id: "",
+    role_title: "",
+    start_date: "",
+    end_date: "",
+  };
   const assignment = useForm<AssignmentForm>({
     resolver: zodResolver(assignmentSchema),
-    defaultValues: { worker_id: "", project_id: "", role_title: "", start_date: "", end_date: "" },
+    defaultValues: assignmentDefaults,
   });
   const selectedWorkerId = useWatch({ control: assignment.control, name: "worker_id" });
   const privateDetails = useQuery({
     queryKey: ["worker-private", selectedWorkerId],
     queryFn: () => getWorkerPrivate(selectedWorkerId),
-    enabled: needAssign && Boolean(selectedWorkerId),
+    enabled: needAssign && Boolean(selectedWorkerId) && !editingAssignmentId,
   });
   useEffect(() => {
-    if (!privateDetails.data?.visa_expiry_date) return;
+    if (editingAssignmentId || !privateDetails.data?.visa_expiry_date) return;
     assignment.setValue("end_date", privateDetails.data.visa_expiry_date.slice(0, 10));
-  }, [privateDetails.data, assignment]);
+  }, [privateDetails.data, assignment, editingAssignmentId]);
   const assignmentMutation = useMutation({
-    mutationFn: (value: AssignmentForm) =>
-      assignWorker({ ...value, end_date: value.end_date || null }),
+    mutationFn: (value: AssignmentForm) => {
+      const payload = { ...value, end_date: value.end_date || null };
+      return editingAssignmentId
+        ? updateWorkerAssignment(editingAssignmentId, payload)
+        : assignWorker(payload);
+    },
     onSuccess: () => {
-      assignment.reset();
+      assignment.reset(assignmentDefaults);
+      setEditingAssignmentId(null);
+      queryClient.invalidateQueries({ queryKey: ["timesheet-assignments"] });
+      setActiveFeature("links");
+    },
+  });
+  const deleteAssignmentMutation = useMutation({
+    mutationFn: (id: string) => deleteWorkerAssignment(id),
+    onSuccess: () => {
+      setPendingAssignmentDeleteId(null);
       queryClient.invalidateQueries({ queryKey: ["timesheet-assignments"] });
     },
   });
+
+  const pendingProjectDelete = projects.data?.find((item) => item.id === pendingProjectDeleteId);
+  const pendingAssignmentDelete = assignments.data?.find(
+    (item) => item.id === pendingAssignmentDeleteId,
+  );
+  const openCreateProject = () => {
+    setEditingProjectId(null);
+    projectForm.reset(projectFormDefaults);
+    projectMutation.reset();
+    setActiveFeature("project");
+  };
+  const openEditProject = (id: string) => {
+    const item = projects.data?.find((row) => row.id === id);
+    if (!item) return;
+    setEditingProjectId(id);
+    projectForm.reset(projectToForm(item));
+    projectMutation.reset();
+    setActiveFeature("project");
+  };
+  const openCreateAssignment = () => {
+    setEditingAssignmentId(null);
+    assignment.reset(assignmentDefaults);
+    assignmentMutation.reset();
+    setActiveFeature("assign");
+  };
+  const openEditAssignment = (id: string) => {
+    const item = assignments.data?.find((row) => row.id === id);
+    if (!item) return;
+    setEditingAssignmentId(id);
+    assignment.reset({
+      worker_id: item.worker_id,
+      project_id: item.project_id,
+      role_title: item.role_title,
+      start_date: dateInput(item.start_date),
+      end_date: dateInput(item.end_date),
+    });
+    assignmentMutation.reset();
+    setActiveFeature("assign");
+  };
 
   const mappingTiles = useMemo(
     (): FeatureTile[] => [
@@ -1065,13 +1516,13 @@ export function MappingPage() {
       {
         id: "chains",
         title: "Project chains",
-        description: "Review current commercial project chains.",
+        description: "Review, edit, or remove commercial project chains.",
         meta: projects.data ? `${projects.data.length} projects` : undefined,
       },
       {
         id: "links",
         title: "Worker links",
-        description: "See worker ↔ project ↔ client assignments.",
+        description: "Manage worker ↔ project ↔ client assignments.",
       },
       {
         id: "project",
@@ -1118,7 +1569,15 @@ export function MappingPage() {
       <FeatureHub
         tiles={mappingTiles}
         activeId={activeFeature}
-        onSelect={setActiveFeature}
+        onSelect={(id) => {
+          if (id === "project") openCreateProject();
+          else if (id === "assign") openCreateAssignment();
+          else {
+            setEditingProjectId(null);
+            setEditingAssignmentId(null);
+            setActiveFeature(id);
+          }
+        }}
       />
 
       <FeatureDialog
@@ -1155,27 +1614,29 @@ export function MappingPage() {
             {projects.error.message}
           </p>
         )}
-        {!projects.isLoading && !projects.data?.length && (
-          <p className="muted">No projects yet. Open Create project to add one.</p>
-        )}
-        {!!projects.data?.length && (
-          <FeatureRecordList label="Project chains">
-            {projects.data.map((project) => (
-              <FeatureRecordRow
-                key={project.id}
-                title={project.name}
-                meta={[
-                  { label: "Code", value: project.code },
-                  { label: "Client", value: clientName(project.client_id) },
-                  {
-                    label: "Implementation",
-                    value: implementationName(project.implementation_id),
-                  },
-                  { label: "Vendor", value: vendorName(project.vendor_id) },
-                ]}
-              />
-            ))}
-          </FeatureRecordList>
+        {!projects.isLoading && (
+          <FeatureManageableRecords
+            label="Project chains"
+            emptyMessage="No projects yet. Add a project to build a chain."
+            addLabel="Add project"
+            onAdd={openCreateProject}
+            onEdit={openEditProject}
+            onDelete={setPendingProjectDeleteId}
+            busyId={deleteProjectMutation.isPending ? pendingProjectDeleteId : null}
+            records={projects.data?.map((project) => ({
+              id: project.id,
+              title: project.name,
+              meta: [
+                { label: "Code", value: project.code },
+                { label: "Client", value: clientName(project.client_id) },
+                {
+                  label: "Implementation",
+                  value: implementationName(project.implementation_id),
+                },
+                { label: "Vendor", value: vendorName(project.vendor_id) },
+              ],
+            }))}
+          />
         )}
       </FeatureDialog>
 
@@ -1192,31 +1653,36 @@ export function MappingPage() {
             {assignments.error.message}
           </p>
         )}
-        {!assignments.isLoading && !assignments.data?.length && (
-          <p className="muted">No worker assignments yet. Open Assign worker to create one.</p>
-        )}
-        {!!assignments.data?.length && (
-          <FeatureRecordList label="Assignments">
-            {assignments.data.map((row) => (
-              <FeatureRecordRow
-                key={row.id}
-                title={workerName(row.worker_id)}
-                meta={[
-                  { label: "Project", value: projectName(row.project_id) },
-                  { label: "Client", value: clientName(row.client_id) },
-                  { label: "Role", value: row.role_title },
-                ]}
-              />
-            ))}
-          </FeatureRecordList>
+        {!assignments.isLoading && (
+          <FeatureManageableRecords
+            label="Assignments"
+            emptyMessage="No worker assignments yet. Assign a worker to create one."
+            addLabel="Assign worker"
+            onAdd={openCreateAssignment}
+            onEdit={openEditAssignment}
+            onDelete={setPendingAssignmentDeleteId}
+            busyId={deleteAssignmentMutation.isPending ? pendingAssignmentDeleteId : null}
+            records={assignments.data?.map((row) => ({
+              id: row.id,
+              title: workerName(row.worker_id),
+              meta: [
+                { label: "Project", value: projectName(row.project_id) },
+                { label: "Client", value: clientName(row.client_id) },
+                { label: "Role", value: row.role_title },
+              ],
+            }))}
+          />
         )}
       </FeatureDialog>
 
       <FeatureDialog
         open={activeFeature === "project"}
-        title="Create project"
+        title={editingProjectId ? "Edit project" : "Create project"}
         description="Select client → implementation → vendor, then capture delivery details."
-        onClose={() => setActiveFeature(null)}
+        onClose={() => {
+          setActiveFeature(null);
+          setEditingProjectId(null);
+        }}
         wide
       >
       <form
@@ -1318,9 +1784,22 @@ export function MappingPage() {
               {projectMutation.error.message}
             </p>
           )}
-          {projectMutation.isSuccess && <SuccessMessage text="Project mapped and saved." />}
+          {projectMutation.isSuccess && (
+            <SuccessMessage
+              text={editingProjectId ? "Project updated." : "Project mapped and saved."}
+            />
+          )}
+          {projectMutation.error && (
+            <p className="error" role="alert">
+              {projectMutation.error.message}
+            </p>
+          )}
           <button type="submit" disabled={projectMutation.isPending}>
-            {projectMutation.isPending ? "Saving project…" : "Save project mapping"}
+            {projectMutation.isPending
+              ? "Saving project…"
+              : editingProjectId
+                ? "Save project"
+                : "Save project mapping"}
           </button>
         </div>
       </form>
@@ -1328,9 +1807,12 @@ export function MappingPage() {
 
       <FeatureDialog
         open={activeFeature === "assign"}
-        title="Assign worker to project"
+        title={editingAssignmentId ? "Edit worker assignment" : "Assign worker to project"}
         description="Link an employee to a project. The assignment stores worker → project → client for timesheet setups. Visa expiry is suggested as the end date when available."
-        onClose={() => setActiveFeature(null)}
+        onClose={() => {
+          setActiveFeature(null);
+          setEditingAssignmentId(null);
+        }}
         wide
       >
       <form
@@ -1391,10 +1873,20 @@ export function MappingPage() {
             </p>
           )}
           {assignmentMutation.isSuccess && (
-            <SuccessMessage text="Worker mapped to project and client." />
+            <SuccessMessage
+              text={
+                editingAssignmentId
+                  ? "Assignment updated."
+                  : "Worker mapped to project and client."
+              }
+            />
           )}
           <button type="submit" disabled={assignmentMutation.isPending}>
-            {assignmentMutation.isPending ? "Assigning…" : "Assign worker"}
+            {assignmentMutation.isPending
+              ? "Saving…"
+              : editingAssignmentId
+                ? "Save assignment"
+                : "Assign worker"}
           </button>
         </div>
       </form>
@@ -1408,6 +1900,49 @@ export function MappingPage() {
       >
         <ProjectDocumentUpload projects={projects.data ?? []} />
       </FeatureDialog>
+
+      <FeatureConfirmDialog
+        open={Boolean(pendingProjectDeleteId)}
+        title="Delete project"
+        description={
+          pendingProjectDelete
+            ? `Remove ${pendingProjectDelete.name} (${pendingProjectDelete.code}) from this workspace?`
+            : "Remove this project from the workspace?"
+        }
+        busy={deleteProjectMutation.isPending}
+        error={deleteProjectMutation.error?.message}
+        onConfirm={() => {
+          if (pendingProjectDeleteId) deleteProjectMutation.mutate(pendingProjectDeleteId);
+        }}
+        onClose={() => {
+          if (!deleteProjectMutation.isPending) {
+            setPendingProjectDeleteId(null);
+            deleteProjectMutation.reset();
+          }
+        }}
+      />
+      <FeatureConfirmDialog
+        open={Boolean(pendingAssignmentDeleteId)}
+        title="Delete assignment"
+        description={
+          pendingAssignmentDelete
+            ? `Remove assignment for ${workerName(pendingAssignmentDelete.worker_id)} on ${projectName(pendingAssignmentDelete.project_id)}?`
+            : "Remove this worker assignment?"
+        }
+        busy={deleteAssignmentMutation.isPending}
+        error={deleteAssignmentMutation.error?.message}
+        onConfirm={() => {
+          if (pendingAssignmentDeleteId) {
+            deleteAssignmentMutation.mutate(pendingAssignmentDeleteId);
+          }
+        }}
+        onClose={() => {
+          if (!deleteAssignmentMutation.isPending) {
+            setPendingAssignmentDeleteId(null);
+            deleteAssignmentMutation.reset();
+          }
+        }}
+      />
     </OnboardingPage>
   );
 }

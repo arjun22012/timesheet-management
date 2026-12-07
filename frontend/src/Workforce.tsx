@@ -11,6 +11,7 @@ import {
   confirmDocumentExpiry,
   createProject,
   createWorker,
+  deleteWorker,
   getWorkerPrivate,
   listClients,
   listImplementations,
@@ -18,13 +19,22 @@ import {
   listVendors,
   listWorkers,
   scanIdentityDocument,
+  updateWorker,
   uploadProjectDocument,
   uploadWorkerDocument,
   type DocumentUploadResult,
   type IdentityProposedFields,
+  type Worker,
 } from "./api";
 import { useAuth } from "./auth";
-import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
+import {
+  FeatureConfirmDialog,
+  FeatureDialog,
+  FeatureHub,
+  FeatureManageableRecords,
+  formatFeatureCode,
+  type FeatureTile,
+} from "./FeatureWorkspace";
 
 const FORM_FILLABLE_KEYS = [
   "legal_first_name",
@@ -583,9 +593,15 @@ function EmployeeOnboarding() {
   const role = (session?.membershipRole ?? "").toUpperCase();
   const canManageWorkers = role === "COMPANY_ADMIN" || role === "OPERATIONS_MANAGER";
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
+  const [pendingDeleteWorkerId, setPendingDeleteWorkerId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   // P1-1: defer workforce masters until a hub tile needs them.
-  const needWorkers = activeFeature === "profile" || activeFeature === "allocate";
+  const needWorkers =
+    activeFeature === "profile" ||
+    activeFeature === "allocate" ||
+    activeFeature === "list" ||
+    Boolean(editingWorkerId);
   const needProjects = activeFeature === "allocate";
   const workers = useQuery({
     queryKey: ["acme-demo", "workers"],
@@ -634,8 +650,79 @@ function EmployeeOnboarding() {
       setPassportEntry("locked");
       setVisaEntry("locked");
       queryClient.invalidateQueries({ queryKey: ["acme-demo", "workers"] });
+      setActiveFeature("list");
     },
   });
+  const editForm = useForm<{
+    employee_number: string;
+    legal_first_name: string;
+    legal_last_name: string;
+    preferred_name: string;
+    work_email: string;
+    phone: string;
+    status: "DRAFT" | "ACTIVE" | "INACTIVE";
+  }>({
+    defaultValues: {
+      employee_number: "",
+      legal_first_name: "",
+      legal_last_name: "",
+      preferred_name: "",
+      work_email: "",
+      phone: "",
+      status: "ACTIVE",
+    },
+  });
+  const updateMutation = useMutation({
+    mutationFn: (value: {
+      employee_number: string;
+      legal_first_name: string;
+      legal_last_name: string;
+      preferred_name: string;
+      work_email: string;
+      phone: string;
+      status: "DRAFT" | "ACTIVE" | "INACTIVE";
+    }) => {
+      if (!editingWorkerId) throw new Error("No employee selected");
+      return updateWorker(editingWorkerId, {
+        ...value,
+        preferred_name: value.preferred_name || null,
+        phone: value.phone || null,
+      });
+    },
+    onSuccess: () => {
+      setEditingWorkerId(null);
+      queryClient.invalidateQueries({ queryKey: ["acme-demo", "workers"] });
+      setActiveFeature("list");
+    },
+  });
+  const deleteWorkerMutation = useMutation({
+    mutationFn: (id: string) => deleteWorker(id),
+    onSuccess: () => {
+      setPendingDeleteWorkerId(null);
+      queryClient.invalidateQueries({ queryKey: ["acme-demo", "workers"] });
+    },
+  });
+  const pendingDeleteWorker = workers.data?.find((item) => item.id === pendingDeleteWorkerId);
+  const openCreateEmployee = () => {
+    setEditingWorkerId(null);
+    setActiveFeature("profile");
+  };
+  const openEditEmployee = (id: string) => {
+    const item = workers.data?.find((row: Worker) => row.id === id);
+    if (!item) return;
+    setEditingWorkerId(id);
+    editForm.reset({
+      employee_number: item.employee_number,
+      legal_first_name: item.legal_first_name,
+      legal_last_name: item.legal_last_name,
+      preferred_name: item.preferred_name ?? "",
+      work_email: item.work_email,
+      phone: item.phone ?? "",
+      status: (item.status as "DRAFT" | "ACTIVE" | "INACTIVE") || "ACTIVE",
+    });
+    updateMutation.reset();
+    setActiveFeature("edit");
+  };
   const assignment = useForm<AssignmentForm>({
     resolver: zodResolver(assignmentSchema),
     defaultValues: { worker_id: "", project_id: "", role_title: "", start_date: "", end_date: "" },
@@ -726,6 +813,12 @@ function EmployeeOnboarding() {
               description: "Capture identity, address, and travel documents, then save the employee.",
             },
             {
+              id: "list",
+              title: "Current employees",
+              description: "Review, edit, or deactivate employees already on this workspace.",
+              meta: workers.data ? `${workers.data.length} employees` : undefined,
+            },
+            {
               id: "allocate",
               title: "Project allocation",
               description: "Link an employee to a project for timesheet setups.",
@@ -733,7 +826,117 @@ function EmployeeOnboarding() {
           ] satisfies FeatureTile[]
         }
         activeId={activeFeature}
-        onSelect={setActiveFeature}
+        onSelect={(id) => {
+          if (id === "profile") openCreateEmployee();
+          else {
+            setEditingWorkerId(null);
+            setActiveFeature(id);
+          }
+        }}
+      />
+
+      <FeatureDialog
+        open={activeFeature === "list"}
+        title="Current employees"
+        description="Employees already registered for this workspace."
+        onClose={() => setActiveFeature(null)}
+      >
+        {workers.isLoading && <p className="muted">Loading employees…</p>}
+        {workers.error && (
+          <p className="error" role="alert">
+            {(workers.error as Error).message}
+          </p>
+        )}
+        {!workers.isLoading && (
+          <FeatureManageableRecords
+            addLabel="Add employee"
+            onAdd={openCreateEmployee}
+            onEdit={openEditEmployee}
+            onDelete={setPendingDeleteWorkerId}
+            busyId={deleteWorkerMutation.isPending ? pendingDeleteWorkerId : null}
+            records={workers.data?.map((worker) => ({
+              id: worker.id,
+              title: `${worker.legal_first_name} ${worker.legal_last_name}`,
+              meta: [
+                { label: "Number", value: worker.employee_number },
+                { label: "Status", value: formatFeatureCode(worker.status) },
+                { label: "Email", value: worker.work_email },
+              ],
+            }))}
+          />
+        )}
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={activeFeature === "edit"}
+        title="Edit employee"
+        description="Update identity and employment status. Travel documents stay on Employee 360."
+        onClose={() => {
+          setActiveFeature(null);
+          setEditingWorkerId(null);
+        }}
+      >
+        <form
+          className="form-grid"
+          onSubmit={editForm.handleSubmit((value) => updateMutation.mutate(value))}
+        >
+          <Field label="Employee number">
+            <input {...editForm.register("employee_number")} />
+          </Field>
+          <Field label="Status">
+            <select {...editForm.register("status")}>
+              <option value="DRAFT">Draft</option>
+              <option value="ACTIVE">Active</option>
+              <option value="INACTIVE">Inactive</option>
+            </select>
+          </Field>
+          <Field label="Legal first name">
+            <input {...editForm.register("legal_first_name")} />
+          </Field>
+          <Field label="Legal last name">
+            <input {...editForm.register("legal_last_name")} />
+          </Field>
+          <Field label="Preferred name">
+            <input {...editForm.register("preferred_name")} />
+          </Field>
+          <Field label="Work email">
+            <input {...editForm.register("work_email")} type="email" />
+          </Field>
+          <Field label="Phone (E.164)">
+            <input {...editForm.register("phone")} placeholder="+12025550100" />
+          </Field>
+          {updateMutation.error && (
+            <p className="error" role="alert">
+              {updateMutation.error.message}
+            </p>
+          )}
+          {updateMutation.isSuccess && <p className="success-note">Employee updated.</p>}
+          <button type="submit" disabled={updateMutation.isPending}>
+            {updateMutation.isPending ? "Saving…" : "Save employee"}
+          </button>
+        </form>
+      </FeatureDialog>
+
+      <FeatureConfirmDialog
+        open={Boolean(pendingDeleteWorkerId)}
+        title="Deactivate employee"
+        description={
+          pendingDeleteWorker
+            ? `Mark ${pendingDeleteWorker.legal_first_name} ${pendingDeleteWorker.legal_last_name} (${pendingDeleteWorker.employee_number}) as inactive? History and assignments are kept.`
+            : "Mark this employee as inactive?"
+        }
+        confirmLabel="Deactivate"
+        busy={deleteWorkerMutation.isPending}
+        error={deleteWorkerMutation.error?.message}
+        onConfirm={() => {
+          if (pendingDeleteWorkerId) deleteWorkerMutation.mutate(pendingDeleteWorkerId);
+        }}
+        onClose={() => {
+          if (!deleteWorkerMutation.isPending) {
+            setPendingDeleteWorkerId(null);
+            deleteWorkerMutation.reset();
+          }
+        }}
       />
 
       <FeatureDialog

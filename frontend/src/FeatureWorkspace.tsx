@@ -284,14 +284,144 @@ export function FeatureRecordRow({ title, meta, actions, children }: FeatureReco
 type FeatureRecordListProps = {
   children: ReactNode;
   label?: string;
+  toolbar?: ReactNode;
 };
 
-export function FeatureRecordList({ children, label }: FeatureRecordListProps) {
+export function FeatureRecordList({ children, label, toolbar }: FeatureRecordListProps) {
   return (
     <div className="feature-record-block">
+      {toolbar ? <div className="feature-dialog-toolbar">{toolbar}</div> : null}
       {label ? <p className="feature-dialog-section-label">{label}</p> : null}
       <ul className="feature-record-list">{children}</ul>
     </div>
+  );
+}
+
+export type ManageableRecord = {
+  id: string;
+  title: string;
+  meta?: FeatureRecordMeta[];
+};
+
+type FeatureManageableRecordsProps = {
+  records?: ManageableRecord[];
+  label?: string;
+  emptyMessage?: string;
+  addLabel?: string;
+  onAdd?: () => void;
+  onEdit?: (id: string) => void;
+  onDelete?: (id: string) => void;
+  busyId?: string | null;
+};
+
+/**
+ * Shared Current-X list: optional Add toolbar + Edit/Delete row actions.
+ * All ops hubs inherit manageability by swapping RecordSummary for this.
+ */
+export function FeatureManageableRecords({
+  records,
+  label = "Existing records",
+  emptyMessage = "No records yet.",
+  addLabel,
+  onAdd,
+  onEdit,
+  onDelete,
+  busyId = null,
+}: FeatureManageableRecordsProps) {
+  const toolbar =
+    onAdd && addLabel ? (
+      <button type="button" className="ghost-ink" onClick={onAdd}>
+        {addLabel}
+      </button>
+    ) : null;
+  const showActions = Boolean(onEdit || onDelete);
+
+  if (!records?.length) {
+    return (
+      <div className="feature-record-block">
+        {toolbar ? <div className="feature-dialog-toolbar">{toolbar}</div> : null}
+        <p className="muted">{emptyMessage}</p>
+      </div>
+    );
+  }
+
+  return (
+    <FeatureRecordList label={label} toolbar={toolbar}>
+      {records.map((record) => (
+        <FeatureRecordRow
+          key={record.id}
+          title={record.title}
+          meta={record.meta}
+          actions={
+            showActions ? (
+              <>
+                {onEdit ? (
+                  <button
+                    type="button"
+                    className="ghost-ink"
+                    disabled={busyId === record.id}
+                    onClick={() => onEdit(record.id)}
+                  >
+                    Edit
+                  </button>
+                ) : null}
+                {onDelete ? (
+                  <button
+                    type="button"
+                    className="ghost-ink"
+                    disabled={busyId === record.id}
+                    onClick={() => onDelete(record.id)}
+                  >
+                    Delete
+                  </button>
+                ) : null}
+              </>
+            ) : undefined
+          }
+        />
+      ))}
+    </FeatureRecordList>
+  );
+}
+
+type FeatureConfirmDialogProps = {
+  open: boolean;
+  title: string;
+  description?: string;
+  confirmLabel?: string;
+  busy?: boolean;
+  error?: string | null;
+  onConfirm: () => void;
+  onClose: () => void;
+};
+
+/** Nested confirm dialog for destructive record actions. */
+export function FeatureConfirmDialog({
+  open,
+  title,
+  description,
+  confirmLabel = "Delete",
+  busy = false,
+  error,
+  onConfirm,
+  onClose,
+}: FeatureConfirmDialogProps) {
+  return (
+    <FeatureDialog open={open} title={title} description={description} onClose={onClose}>
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="feature-dialog-toolbar">
+        <button type="button" className="ghost-ink" onClick={onClose} disabled={busy}>
+          Cancel
+        </button>
+        <button type="button" onClick={onConfirm} disabled={busy}>
+          {busy ? "Working…" : confirmLabel}
+        </button>
+      </div>
+    </FeatureDialog>
   );
 }
 
