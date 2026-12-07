@@ -28,6 +28,7 @@ vi.mock("./api", async () => {
     createPlatformTenant: vi.fn(),
     activateTenant: vi.fn(),
     decideApplication: vi.fn(),
+    clearApplication: vi.fn(),
     login: vi.fn(),
     fetchAuthStatus: vi.fn().mockResolvedValue({
       app_name: "GFT Connect",
@@ -257,5 +258,41 @@ describe("platform credentials screen", () => {
     expect(screen.getByText(/pat@pending.example/i)).toBeVisible();
     expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Reject" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Remove application" })).toBeVisible();
+  });
+
+  it("confirms before clearing a rejected company application", async () => {
+    vi.mocked(api.listApplications).mockResolvedValue([
+      {
+        id: "app-rejected",
+        legal_name: "Reject Verify LLC",
+        trading_name: "Reject Verify",
+        admin_name: "Reject Verifier",
+        admin_email: "reject@example.com",
+        jurisdiction: "US",
+        status: "REJECTED",
+        decision_reason: "Duplicate",
+        tenant_id: null,
+        tenant_status: null,
+        created_at: new Date().toISOString(),
+      },
+    ]);
+    vi.mocked(api.clearApplication).mockResolvedValue({
+      id: "app-rejected",
+      legal_name: "Reject Verify LLC",
+      status: "REJECTED",
+      cleared_invites: 0,
+    });
+    renderApp("/platform");
+    fireEvent.click(await screen.findByRole("button", { name: "Company applications" }));
+    await waitFor(() => {
+      expect(screen.getByText("Reject Verify")).toBeVisible();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Clear rejected" }));
+    expect(screen.getByRole("heading", { name: "Clear application" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm clear" }));
+    await waitFor(() => {
+      expect(api.clearApplication).toHaveBeenCalledWith("app-rejected");
+    });
   });
 });

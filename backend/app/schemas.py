@@ -162,5 +162,12 @@ class ActivationResult(BaseModel):
     email_error: str | None = None
 
 
+class CompanyApplicationClearResult(BaseModel):
+    id: uuid.UUID
+    legal_name: str
+    status: ApplicationStatus
+    cleared_invites: int = 0
+
+
 class HealthResponse(BaseModel):
     status: str

@@ -10,6 +10,7 @@ from app.database import get_db
 from app.models import CompanyApplication, MembershipStatus, Tenant
 from app.schemas import (
     ActivationResult,
+    CompanyApplicationClearResult,
     CompanyApplicationCreate,
     CompanyApplicationRead,
     DecisionRequest,
@@ -23,6 +24,7 @@ from app.services import (
     accept_invitation,
     activate_tenant,
     approve_application,
+    clear_application,
     create_application,
     reject_application,
 )
@@ -166,6 +168,30 @@ def reject(
         actor.user,
         decision.reason,
         idempotency_key,
+    )
+
+
+@router.delete(
+    "/platform/company-applications/{application_id}",
+    response_model=CompanyApplicationClearResult,
+    tags=["platform administration"],
+)
+def clear_company_application(
+    application_id: uuid.UUID,
+    actor: Actor = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+) -> CompanyApplicationClearResult:
+    """Dismiss an application from the platform queue (rejected, approved unused, active, etc.)."""
+    cleared_id, legal_name, app_status, cleared_invites = clear_application(
+        db,
+        get_application(application_id, db),
+        actor.user,
+    )
+    return CompanyApplicationClearResult(
+        id=cleared_id,
+        legal_name=legal_name,
+        status=app_status,
+        cleared_invites=cleared_invites,
     )
 
 

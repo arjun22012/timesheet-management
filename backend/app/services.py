@@ -332,6 +332,49 @@ def activate_tenant(
     return tenant, delivery, invite_url
 
 
+def clear_application(
+    db: Session,
+    application: CompanyApplication,
+    actor: User,
+) -> tuple[uuid.UUID, str, ApplicationStatus, int]:
+    """Remove an application from the platform queue and revoke unused invites.
+
+    Does not delete the linked tenant/company — credentials and ACTIVE companies stay intact.
+    Pending (unaccepted) invitations for the application's admin email on that tenant are cleared.
+    """
+    cleared_invites = 0
+    if application.tenant_id is not None:
+        pending = list(
+            db.scalars(
+                select(Invitation).where(
+                    Invitation.tenant_id == application.tenant_id,
+                    Invitation.email == application.admin_email,
+                    Invitation.accepted_at.is_(None),
+                )
+            ).all()
+        )
+        cleared_invites = len(pending)
+        for invitation in pending:
+            db.delete(invitation)
+
+    application_id = application.id
+    legal_name = application.legal_name
+    status_value = application.status
+    db.add(
+        AuditEvent(
+            tenant_id=application.tenant_id,
+            actor_id=actor.id,
+            action="company_application.clear",
+            resource_type="company_application",
+            resource_id=str(application_id),
+            reason=f"{status_value.value}; cleared_invites={cleared_invites}",
+        )
+    )
+    db.delete(application)
+    db.commit()
+    return application_id, legal_name, status_value, cleared_invites
+
+
 def accept_invitation(
     db: Session,
     raw_token: str,

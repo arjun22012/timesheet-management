@@ -3,15 +3,23 @@ import { useState } from "react";
 
 import {
   activateTenant,
+  clearApplication,
   decideApplication,
   listApplications,
   type CompanyApplication,
 } from "./api";
+import { FeatureDialog } from "./FeatureWorkspace";
 import { PlatformCredentials } from "./PlatformCredentials";
 
 type PlatformTab = "credentials" | "applications";
 
-function ApplicationCard({ application }: { application: CompanyApplication }) {
+function ApplicationCard({
+  application,
+  onRequestClear,
+}: {
+  application: CompanyApplication;
+  onRequestClear: (application: CompanyApplication) => void;
+}) {
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
   const [invitePreview, setInvitePreview] = useState<string | null>(null);
@@ -53,6 +61,11 @@ function ApplicationCard({ application }: { application: CompanyApplication }) {
   const displayStatus = isTenantActive ? "ACTIVE" : application.status;
   const canActivate =
     application.status === "APPROVED" && Boolean(application.tenant_id) && !isTenantActive;
+  const canClear =
+    application.status === "REJECTED" ||
+    application.status === "APPROVED" ||
+    isTenantActive ||
+    application.status === "SUBMITTED";
 
   return (
     <article className="application">
@@ -110,6 +123,23 @@ function ApplicationCard({ application }: { application: CompanyApplication }) {
           {invitePreview ? <> · Local email: {invitePreview}</> : null}
         </p>
       )}
+      {canClear && (
+        <div className="button-row">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => onRequestClear(application)}
+          >
+            {application.status === "REJECTED"
+              ? "Clear rejected"
+              : isTenantActive
+                ? "Clear from queue"
+                : application.status === "APPROVED"
+                  ? "Clear application"
+                  : "Remove application"}
+          </button>
+        </div>
+      )}
       {(decision.error || activation.error) && (
         <p className="error" role="alert">
           {(decision.error || activation.error)?.message}
@@ -120,10 +150,20 @@ function ApplicationCard({ application }: { application: CompanyApplication }) {
 }
 
 export function PlatformAdmin() {
+  const queryClient = useQueryClient();
   const [tab, setTab] = useState<PlatformTab>("credentials");
+  const [pendingClear, setPendingClear] = useState<CompanyApplication | null>(null);
   const applications = useQuery({
     queryKey: ["platform", "applications"],
     queryFn: listApplications,
+  });
+  const clear = useMutation({
+    mutationFn: (applicationId: string) => clearApplication(applicationId),
+    onSuccess: () => {
+      setPendingClear(null);
+      void queryClient.invalidateQueries({ queryKey: ["platform", "applications"] });
+      void queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
+    },
   });
   const pendingCount =
     applications.data?.filter((row) => row.status === "SUBMITTED").length ?? 0;
@@ -166,8 +206,8 @@ export function PlatformAdmin() {
           <div className="form-section-heading">
             <h2>Company applications</h2>
             <p className="muted">
-              Approve or reject enrollment, then activate the first administrator. No tenant ops
-              browsing.
+              Approve or reject enrollment, then activate the first administrator. Clear rejected,
+              unused, or activated rows from this queue without deleting the company.
             </p>
           </div>
           {applications.isLoading && <p className="muted">Loading applications…</p>}
@@ -182,12 +222,55 @@ export function PlatformAdmin() {
           {Boolean(applications.data?.length) && (
             <div className="application-queue">
               {applications.data?.map((application) => (
-                <ApplicationCard key={application.id} application={application} />
+                <ApplicationCard
+                  key={application.id}
+                  application={application}
+                  onRequestClear={setPendingClear}
+                />
               ))}
             </div>
           )}
         </div>
       ) : null}
+
+      <FeatureDialog
+        open={Boolean(pendingClear)}
+        title="Clear application"
+        description={
+          pendingClear
+            ? `Remove “${pendingClear.trading_name || pendingClear.legal_name}” (${pendingClear.status}) from the applications queue? Pending invites for this enrollment are revoked. The company workspace and credentials are not deleted.`
+            : undefined
+        }
+        onClose={() => {
+          if (!clear.isPending) setPendingClear(null);
+        }}
+      >
+        {clear.error && (
+          <p className="error" role="alert">
+            {clear.error.message}
+          </p>
+        )}
+        <div className="button-row">
+          <button
+            type="button"
+            disabled={!pendingClear || clear.isPending}
+            onClick={() => {
+              if (!pendingClear) return;
+              clear.mutate(pendingClear.id);
+            }}
+          >
+            {clear.isPending ? "Clearing…" : "Confirm clear"}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={clear.isPending}
+            onClick={() => setPendingClear(null)}
+          >
+            Cancel
+          </button>
+        </div>
+      </FeatureDialog>
     </section>
   );
 }

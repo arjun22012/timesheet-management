@@ -113,3 +113,61 @@ def test_rejection_requires_platform_admin_and_reason(client: TestClient) -> Non
     )
     assert rejected.status_code == 200
     assert rejected.json()["status"] == "REJECTED"
+
+
+def test_platform_admin_can_clear_rejected_and_approved_applications(
+    client: TestClient,
+) -> None:
+    rejected = client.post(
+        "/api/v1/company-applications",
+        json=application_payload("Clear Rejected", "owner@clear-rejected.co.uk"),
+    ).json()
+    client.post(
+        f"/api/v1/platform/company-applications/{rejected['id']}/reject",
+        json={"reason": "Duplicate enrollment"},
+        headers=admin_headers("clear-reject"),
+    )
+
+    denied = client.delete(
+        f"/api/v1/platform/company-applications/{rejected['id']}",
+        headers={"X-User-Email": "missing@example.test"},
+    )
+    assert denied.status_code == 401
+
+    cleared = client.delete(
+        f"/api/v1/platform/company-applications/{rejected['id']}",
+        headers=admin_headers("clear-rejected-row"),
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["id"] == rejected["id"]
+    assert cleared.json()["status"] == "REJECTED"
+    assert cleared.json()["cleared_invites"] == 0
+
+    listed = client.get(
+        "/api/v1/platform/company-applications",
+        headers=admin_headers("list-after-clear"),
+    )
+    assert rejected["id"] not in {row["id"] for row in listed.json()}
+
+    approved = client.post(
+        "/api/v1/company-applications",
+        json=application_payload("Clear Approved", "owner@clear-approved.co.uk"),
+    ).json()
+    tenant = client.post(
+        f"/api/v1/platform/company-applications/{approved['id']}/approve",
+        json={"reason": "Looks valid"},
+        headers=admin_headers("clear-approve"),
+    ).json()
+    assert tenant["status"] == "APPROVED"
+
+    cleared_approved = client.delete(
+        f"/api/v1/platform/company-applications/{approved['id']}",
+        headers=admin_headers("clear-approved-row"),
+    )
+    assert cleared_approved.status_code == 200
+    assert cleared_approved.json()["status"] == "APPROVED"
+
+    # Company/tenant remains; only the application queue row is removed.
+    tenants = client.get("/api/v1/platform/tenants", headers=admin_headers("tenants-after-clear"))
+    assert tenants.status_code == 200
+    assert tenant["id"] in {row["id"] for row in tenants.json()}

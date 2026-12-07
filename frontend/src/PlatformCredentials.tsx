@@ -93,6 +93,7 @@ export function PlatformCredentials() {
   const [password, setPassword] = useState("");
   const [sendInvite, setSendInvite] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeTone, setNoticeTone] = useState<"success" | "error">("success");
   const [editing, setEditing] = useState<PlatformCredential | null>(null);
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
@@ -156,7 +157,7 @@ export function PlatformCredentials() {
       setEmail("");
       setDisplayName("");
       setPassword("");
-      setNotice(
+      showSuccess(
         result.email_sent
           ? `Credential created for ${result.email}; invitation email sent.`
           : result.invite_url
@@ -165,6 +166,7 @@ export function PlatformCredentials() {
       );
       queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
     },
+    onError: (error: Error) => showError(error.message),
   });
 
   const createCompany = useMutation({
@@ -190,7 +192,7 @@ export function PlatformCredentials() {
       setSelectedCompany(result.tenant.slug);
       setTenantSlug(result.tenant.slug);
       setActiveFeature(null);
-      setNotice(
+      showSuccess(
         admin
           ? admin.email_sent
             ? `Created ${result.tenant.display_name}; invitation sent to ${admin.email}.`
@@ -202,6 +204,7 @@ export function PlatformCredentials() {
       void queryClient.invalidateQueries({ queryKey: ["platform-tenants"] });
       void queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
     },
+    onError: (error: Error) => showError(error.message),
   });
 
   const update = useMutation({
@@ -218,10 +221,21 @@ export function PlatformCredentials() {
     onSuccess: (result) => {
       setEditing(null);
       setEditPassword("");
-      setNotice(`Updated ${result.email} (${result.status}).`);
+      showSuccess(`Updated ${result.email} (${result.status}).`);
       queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
     },
+    onError: (error: Error) => showError(error.message),
   });
+
+  function showSuccess(message: string) {
+    setNoticeTone("success");
+    setNotice(message);
+  }
+
+  function showError(message: string) {
+    setNoticeTone("error");
+    setNotice(message);
+  }
 
   const remove = useMutation({
     mutationFn: (membershipId: string) => deletePlatformCredential(membershipId),
@@ -230,12 +244,12 @@ export function PlatformCredentials() {
       if (editing?.membership_id === result.membership_id) {
         setEditing(null);
       }
-      setNotice(`Deleted credentials for ${result.email}.`);
+      showSuccess(`Deleted credentials for ${result.email}.`);
       queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
     },
     onError: (error: Error) => {
       setDeletingId(null);
-      setNotice(error.message);
+      showError(error.message);
     },
   });
 
@@ -249,7 +263,7 @@ export function PlatformCredentials() {
     event.preventDefault();
     setNotice(null);
     if (companyAdminEmail.trim() && !companyAdminName.trim()) {
-      setNotice("Enter the first admin name when provisioning an admin email.");
+      showError("Enter the first admin name when provisioning an admin email.");
       return;
     }
     createCompany.mutate();
@@ -272,13 +286,13 @@ export function PlatformCredentials() {
     setNotice(null);
     updatePlatformCredential(row.membership_id, { status })
       .then((result) => {
-        setNotice(
+        showSuccess(
           status === "DISABLED" ? `Blocked ${result.email}.` : `Activated ${result.email}.`,
         );
         queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
       })
       .catch((error: Error) => {
-        setNotice(error.message);
+        showError(error.message);
       });
   }
 
@@ -463,7 +477,10 @@ export function PlatformCredentials() {
       />
 
       {notice && (
-        <p className="success-note" role="status">
+        <p
+          className={noticeTone === "error" ? "error" : "success-note"}
+          role={noticeTone === "error" ? "alert" : "status"}
+        >
           {notice}
         </p>
       )}

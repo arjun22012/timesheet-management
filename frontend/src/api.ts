@@ -80,15 +80,33 @@ export function invalidateSessionIfUnauthorized(status: number, detail: unknown)
   clearAuthSession();
 }
 
+function networkFailureMessage(path: string, init?: RequestInit, cause?: unknown): string {
+  const method = (init?.method ?? "GET").toUpperCase();
+  const detail =
+    cause instanceof Error && cause.message && cause.message !== "Failed to fetch"
+      ? cause.message
+      : null;
+  return (
+    `Network error on ${method} ${path}` +
+    (detail ? `: ${detail}` : "") +
+    ". The API may be unreachable, blocked by CORS, or the request method may be disallowed."
+  );
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_ROOT}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...authHeaders(),
-      ...init?.headers,
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_ROOT}${path}`, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...authHeaders(),
+        ...init?.headers,
+      },
+    });
+  } catch (cause) {
+    throw new Error(networkFailureMessage(path, init, cause));
+  }
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: unknown } | null;
     invalidateSessionIfUnauthorized(response.status, problem?.detail);
@@ -198,6 +216,24 @@ export function decideApplication(
       "Idempotency-Key": crypto.randomUUID(),
     },
     body: JSON.stringify({ reason }),
+  });
+}
+
+export type CompanyApplicationClearResult = {
+  id: string;
+  legal_name: string;
+  status: ApplicationStatus;
+  cleared_invites: number;
+};
+
+export function clearApplication(
+  applicationId: string,
+): Promise<CompanyApplicationClearResult> {
+  return request(`/platform/company-applications/${applicationId}`, {
+    method: "DELETE",
+    headers: {
+      "X-User-Email": activePlatformEmail(),
+    },
   });
 }
 
