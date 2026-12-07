@@ -224,7 +224,8 @@ export function Employee360() {
   const roles = useQuery({
     queryKey: ["tenant-roles", email, session?.tenantSlug],
     queryFn: () => listTenantRoles(email),
-    enabled: Boolean(email && session?.tenantSlug) && canInvite && activeFeature === "invite",
+    // Prefetch so Invite opens with role options ready (avoids "No active roles" flash).
+    enabled: Boolean(email && session?.tenantSlug) && canInvite,
   });
 
   const roleOptions = useMemo(
