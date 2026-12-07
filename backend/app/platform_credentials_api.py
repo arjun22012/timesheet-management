@@ -29,6 +29,7 @@ from app.passwords import hash_password
 from app.permissions import ELEVATED_ROLE_CODES, effective_membership_role
 from app.roles import ensure_system_roles, resolve_tenant_role
 from app.security import Actor, require_platform_admin
+from app.services import reserve_slug
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform credentials"])
 
@@ -74,6 +75,52 @@ class PlatformTenantRead(BaseModel):
     slug: str
     display_name: str
     status: str
+
+
+class PlatformTenantCreate(BaseModel):
+    """Manual company bootstrap for platform super admins (no public apply flow)."""
+
+    legal_name: str = Field(min_length=2, max_length=200)
+    display_name: str | None = Field(default=None, min_length=2, max_length=200)
+    slug: str | None = Field(default=None, min_length=3, max_length=63)
+    timezone: str = Field(default="America/New_York", min_length=3, max_length=64)
+    locale: str = Field(default="en-US", min_length=2, max_length=16)
+    currency: str = Field(default="USD", min_length=3, max_length=3)
+    admin_email: EmailStr | None = None
+    admin_display_name: str | None = Field(default=None, min_length=2, max_length=160)
+    admin_password: str | None = Field(default=None, min_length=8, max_length=200)
+    send_invite: bool = True
+
+    @field_validator("legal_name", "display_name", "admin_display_name", mode="before")
+    @classmethod
+    def normalize_text(cls, value: object) -> object:
+        if value is None:
+            return value
+        return " ".join(str(value).split())
+
+    @field_validator("slug", mode="before")
+    @classmethod
+    def normalize_slug(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        return str(value).strip().lower()
+
+    @field_validator("admin_email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        return str(value).strip().lower()
+
+    @field_validator("currency", mode="after")
+    @classmethod
+    def uppercase_currency(cls, value: str) -> str:
+        return value.strip().upper()
+
+    @field_validator("locale", mode="before")
+    @classmethod
+    def normalize_locale(cls, value: object) -> str:
+        return str(value).strip() or "en-US"
 
 
 class PlatformCredentialRead(BaseModel):
@@ -170,6 +217,11 @@ class PlatformCredentialWriteResult(BaseModel):
     email_error: str | None = None
 
 
+class PlatformTenantCreateResult(BaseModel):
+    tenant: PlatformTenantRead
+    credential: PlatformCredentialWriteResult | None = None
+
+
 def _credential_row(membership: Membership, user: User, tenant: Tenant) -> PlatformCredentialRead:
     return PlatformCredentialRead(
         membership_id=membership.id,
@@ -202,6 +254,160 @@ def list_platform_tenants(
         )
         for tenant in rows
     ]
+
+
+@router.post(
+    "/tenants",
+    response_model=PlatformTenantCreateResult,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_platform_tenant(
+    payload: PlatformTenantCreate,
+    actor: Actor = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> PlatformTenantCreateResult:
+    """Create a company from scratch (ACTIVE tenant + optional first company admin)."""
+    display_name = payload.display_name or payload.legal_name
+    if payload.slug:
+        existing = db.scalar(select(Tenant).where(Tenant.slug == payload.slug))
+        if existing is not None:
+            raise HTTPException(status_code=409, detail="Company slug already exists")
+        slug = payload.slug
+    else:
+        slug = reserve_slug(db, display_name)
+
+    wants_admin = payload.admin_email is not None
+    if wants_admin and not payload.admin_display_name:
+        raise HTTPException(
+            status_code=422,
+            detail="admin_display_name is required when provisioning a company admin",
+        )
+    if wants_admin and not payload.admin_password and not payload.send_invite:
+        raise HTTPException(
+            status_code=422,
+            detail="Provide an admin password or enable send_invite",
+        )
+
+    tenant = Tenant(
+        slug=slug,
+        legal_name=payload.legal_name,
+        display_name=display_name,
+        status=TenantStatus.ACTIVE,
+        timezone=payload.timezone,
+        locale=payload.locale,
+        currency=payload.currency,
+    )
+    db.add(tenant)
+    db.flush()
+    set_tenant_context(db, str(tenant.id))
+    ensure_system_roles(db, tenant.id)
+
+    credential: PlatformCredentialWriteResult | None = None
+    if wants_admin:
+        assert payload.admin_email is not None
+        assert payload.admin_display_name is not None
+        admin_role = resolve_tenant_role(db, tenant.id, "COMPANY_ADMIN", require_active=True)
+        membership_role = effective_membership_role(admin_role)
+
+        user = db.scalar(select(User).where(User.email == payload.admin_email))
+        if user is None:
+            user = User(email=payload.admin_email, display_name=payload.admin_display_name)
+            db.add(user)
+            db.flush()
+        else:
+            user.display_name = payload.admin_display_name
+
+        if payload.admin_password:
+            user.password_hash = hash_password(payload.admin_password)
+            user.email_verified = True
+
+        membership = Membership(
+            tenant_id=tenant.id,
+            user_id=user.id,
+            role=membership_role,
+            custom_role_id=admin_role.id,
+            status=MembershipStatus.ACTIVE if payload.admin_password else MembershipStatus.INVITED,
+        )
+        if payload.admin_password:
+            membership.accepted_at = datetime.now(UTC)
+        db.add(membership)
+        db.flush()
+
+        invite_url: str | None = None
+        email_sent: bool | None = None
+        email_error: str | None = None
+        if not payload.admin_password and payload.send_invite:
+            raw_token = secrets.token_urlsafe(32)
+            invitation = Invitation(
+                tenant_id=tenant.id,
+                email=user.email,
+                token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+                expires_at=datetime.now(UTC) + timedelta(hours=settings.invitation_ttl_hours),
+            )
+            db.add(invitation)
+            db.flush()
+            db.add(
+                OutboxEvent(
+                    tenant_id=tenant.id,
+                    event_type="staff.invitation",
+                    payload={
+                        "email": user.email,
+                        "tenant_slug": tenant.slug,
+                        "role": "COMPANY_ADMIN",
+                        "token": raw_token,
+                    },
+                    deduplication_key=f"platform-tenant-admin-invite:{invitation.id}",
+                )
+            )
+            invite_url = f"{settings.frontend_url.rstrip('/')}/invitations/{raw_token}"
+            delivery = Mailer(settings).deliver(
+                Mail(
+                    recipient=user.email,
+                    subject=f"Join {tenant.display_name} on {settings.app_name}",
+                    text=(
+                        f"You were provisioned as Company Administrator "
+                        f"for {tenant.display_name}.\n\n"
+                        f"Set your password using this one-time link "
+                        f"(expires in {settings.invitation_ttl_hours} hours):\n\n"
+                        f"{invite_url}\n"
+                    ),
+                )
+            )
+            email_sent = delivery.sent
+            email_error = delivery.error
+
+        credential = PlatformCredentialWriteResult(
+            membership_id=membership.id,
+            email=user.email,
+            role=membership.role,
+            status=membership.status.value,
+            invite_url=invite_url,
+            email_sent=email_sent,
+            email_error=email_error,
+        )
+
+    db.add(
+        AuditEvent(
+            tenant_id=tenant.id,
+            actor_id=actor.user.id,
+            action="platform.tenant.create",
+            resource_type="tenant",
+            resource_id=str(tenant.id),
+            reason="manual create",
+        )
+    )
+    db.commit()
+    db.refresh(tenant)
+    return PlatformTenantCreateResult(
+        tenant=PlatformTenantRead(
+            id=tenant.id,
+            slug=tenant.slug,
+            display_name=tenant.display_name,
+            status=tenant.status.value,
+        ),
+        credential=credential,
+    )
 
 
 @router.get("/credentials", response_model=list[PlatformCredentialRead])

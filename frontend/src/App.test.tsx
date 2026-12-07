@@ -22,9 +22,10 @@ vi.mock("./api", async () => {
   const actual = await vi.importActual<typeof import("./api")>("./api");
   return {
     ...actual,
-    listApplications: vi.fn(),
+    listApplications: vi.fn().mockResolvedValue([]),
     listPlatformCredentials: vi.fn().mockResolvedValue([]),
     listPlatformTenants: vi.fn().mockResolvedValue([]),
+    createPlatformTenant: vi.fn(),
     activateTenant: vi.fn(),
     decideApplication: vi.fn(),
     login: vi.fn(),
@@ -127,12 +128,14 @@ describe("password login", () => {
       expect(screen.getByRole("heading", { name: "User credentials" })).toBeVisible();
     });
     expect(screen.getByRole("heading", { name: "Company filter" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Company credentials" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Employee list" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Add user" })).toBeVisible();
+    expect(screen.getByText("Create company")).toBeVisible();
+    expect(screen.getByText("Company credentials")).toBeVisible();
+    expect(screen.getByText("Employee list")).toBeVisible();
+    expect(screen.getByText("Add user")).toBeVisible();
+    expect(screen.getByRole("navigation", { name: "Platform sections" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Company applications" })).toBeVisible();
     expect(screen.queryByRole("navigation", { name: "Primary navigation" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Collapse|Expand sidebar/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Company applications" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Timesheets" })).not.toBeInTheDocument();
   });
@@ -201,18 +204,58 @@ describe("platform credentials screen", () => {
   it("shows organized company and employee credential lists with actions", async () => {
     renderApp("/platform");
     await waitFor(() => {
+      expect(screen.getByText("Company credentials")).toBeVisible();
+    });
+    expect(screen.getByRole("heading", { name: "Company filter" })).toBeVisible();
+    expect(screen.getByText("Create company")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Company applications" })).toBeVisible();
+    expect(screen.queryByRole("navigation", { name: "Primary navigation" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Timesheets" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Company credentials"));
+    await waitFor(() => {
       expect(screen.getByText("Ada Admin")).toBeVisible();
     });
-    expect(screen.getByText("Wes Worker")).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Company filter" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Company credentials" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Employee list" })).toBeVisible();
-    expect(screen.queryByRole("navigation", { name: "Primary navigation" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Edit" }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: "Block" }).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("button", { name: "Activate" }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: "Delete" }).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/Company applications/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Application queue/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    fireEvent.click(screen.getByText("Employee list"));
+    await waitFor(() => {
+      expect(screen.getByText("Wes Worker")).toBeVisible();
+    });
+    expect(screen.getAllByRole("button", { name: "Activate" }).length).toBeGreaterThan(0);
+  });
+
+  it("lists pending company applications for approve/reject", async () => {
+    vi.mocked(api.listApplications).mockResolvedValue([
+      {
+        id: "app-1",
+        legal_name: "Pending Co LLC",
+        trading_name: "Pending Co",
+        admin_name: "Pat Pending",
+        admin_email: "pat@pending.example",
+        jurisdiction: "US",
+        status: "SUBMITTED",
+        decision_reason: null,
+        tenant_id: null,
+        tenant_status: null,
+        created_at: new Date().toISOString(),
+      },
+    ]);
+    renderApp("/platform");
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Company applications" })).toBeVisible();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Company applications" }));
+    await waitFor(() => {
+      expect(screen.getByText("Pending Co")).toBeVisible();
+    });
+    expect(screen.getByRole("heading", { name: "Company applications" })).toBeVisible();
+    expect(screen.getByText(/pat@pending.example/i)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeVisible();
   });
 });

@@ -204,6 +204,74 @@ def test_blocked_credential_cannot_login_and_invite_reopens_disabled(
     assert reopened.json()["status"] == "INVITED"
 
 
+def test_platform_admin_can_create_company_with_optional_admin(client: TestClient) -> None:
+    """R3: super admin creates ACTIVE tenant + optional first company admin."""
+    headers = admin_headers("platform-create-company")
+
+    bare = client.post(
+        "/api/v1/platform/tenants",
+        headers=headers,
+        json={
+            "legal_name": "Bare Manual Co LLC",
+            "display_name": "Bare Manual Co",
+            "slug": "bare-manual-co",
+        },
+    )
+    assert bare.status_code == 201
+    bare_body = bare.json()
+    assert bare_body["tenant"]["slug"] == "bare-manual-co"
+    assert bare_body["tenant"]["status"] == "ACTIVE"
+    assert bare_body["credential"] is None
+
+    with_admin = client.post(
+        "/api/v1/platform/tenants",
+        headers=headers,
+        json={
+            "legal_name": "Manual Admin Co LLC",
+            "display_name": "Manual Admin Co",
+            "slug": "manual-admin-co",
+            "admin_email": "manual.admin@example.com",
+            "admin_display_name": "Manual Admin",
+            "admin_password": "ManualAdmin-Pass-2026!!",
+            "send_invite": False,
+        },
+    )
+    assert with_admin.status_code == 201
+    admin_body = with_admin.json()
+    assert admin_body["tenant"]["slug"] == "manual-admin-co"
+    assert admin_body["tenant"]["status"] == "ACTIVE"
+    assert admin_body["credential"]["email"] == "manual.admin@example.com"
+    assert admin_body["credential"]["role"] == "COMPANY_ADMIN"
+    assert admin_body["credential"]["status"] == "ACTIVE"
+
+    tenants = client.get("/api/v1/platform/tenants", headers=headers)
+    assert tenants.status_code == 200
+    slugs = {row["slug"] for row in tenants.json()}
+    assert "bare-manual-co" in slugs
+    assert "manual-admin-co" in slugs
+
+    credentials = client.get("/api/v1/platform/credentials", headers=headers)
+    assert credentials.status_code == 200
+    assert any(
+        row["email"] == "manual.admin@example.com" and row["tenant_slug"] == "manual-admin-co"
+        for row in credentials.json()
+    )
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "manual.admin@example.com", "password": "ManualAdmin-Pass-2026!!"},
+    )
+    assert login.status_code == 200
+    assert login.json()["tenant_slug"] == "manual-admin-co"
+
+    conflict = client.post(
+        "/api/v1/platform/tenants",
+        headers=headers,
+        json={"legal_name": "Dup", "slug": "bare-manual-co"},
+    )
+    assert conflict.status_code == 409
+
+
 def test_cannot_delete_or_block_last_elevated_admin(client: TestClient) -> None:
     """GAP-04: last COMPANY_ADMIN / OPERATIONS_MANAGER cannot be removed."""
     slug, _ = _active_company(client, "Solo Co", "solo.owner@example.com")

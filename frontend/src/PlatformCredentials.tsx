@@ -3,6 +3,7 @@ import { useMemo, useState, type FormEvent } from "react";
 
 import {
   createPlatformCredential,
+  createPlatformTenant,
   deletePlatformCredential,
   listPlatformCredentials,
   listPlatformTenants,
@@ -101,6 +102,13 @@ export function PlatformCredentials() {
   const [editPassword, setEditPassword] = useState("");
   const [filter, setFilter] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [companyLegalName, setCompanyLegalName] = useState("");
+  const [companyDisplayName, setCompanyDisplayName] = useState("");
+  const [companySlug, setCompanySlug] = useState("");
+  const [companyAdminName, setCompanyAdminName] = useState("");
+  const [companyAdminEmail, setCompanyAdminEmail] = useState("");
+  const [companyAdminPassword, setCompanyAdminPassword] = useState("");
+  const [companySendInvite, setCompanySendInvite] = useState(true);
 
   const companies = useMemo(
     () => companySummary(tenants.data ?? [], credentials.data ?? []),
@@ -159,6 +167,43 @@ export function PlatformCredentials() {
     },
   });
 
+  const createCompany = useMutation({
+    mutationFn: () =>
+      createPlatformTenant({
+        legal_name: companyLegalName.trim(),
+        display_name: companyDisplayName.trim() || undefined,
+        slug: companySlug.trim() || undefined,
+        admin_email: companyAdminEmail.trim() || undefined,
+        admin_display_name: companyAdminName.trim() || undefined,
+        admin_password: companyAdminPassword.trim() || undefined,
+        send_invite: companySendInvite && !companyAdminPassword.trim(),
+      }),
+    onSuccess: (result) => {
+      const admin = result.credential;
+      setCompanyLegalName("");
+      setCompanyDisplayName("");
+      setCompanySlug("");
+      setCompanyAdminName("");
+      setCompanyAdminEmail("");
+      setCompanyAdminPassword("");
+      setCompanySendInvite(true);
+      setSelectedCompany(result.tenant.slug);
+      setTenantSlug(result.tenant.slug);
+      setActiveFeature(null);
+      setNotice(
+        admin
+          ? admin.email_sent
+            ? `Created ${result.tenant.display_name}; invitation sent to ${admin.email}.`
+            : admin.invite_url
+              ? `Created ${result.tenant.display_name}. Share enrollment link: ${admin.invite_url}`
+              : `Created ${result.tenant.display_name} with admin ${admin.email} (${admin.status}).`
+          : `Created company ${result.tenant.display_name} (${result.tenant.slug}).`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["platform-tenants"] });
+      void queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
+    },
+  });
+
   const update = useMutation({
     mutationFn: () => {
       const elevated = ELEVATED_ROLES.has(editing!.role);
@@ -198,6 +243,16 @@ export function PlatformCredentials() {
     event.preventDefault();
     setNotice(null);
     create.mutate();
+  }
+
+  function onCreateCompany(event: FormEvent) {
+    event.preventDefault();
+    setNotice(null);
+    if (companyAdminEmail.trim() && !companyAdminName.trim()) {
+      setNotice("Enter the first admin name when provisioning an admin email.");
+      return;
+    }
+    createCompany.mutate();
   }
 
   function startEdit(row: PlatformCredential) {
@@ -380,6 +435,11 @@ export function PlatformCredentials() {
         tiles={
           [
             {
+              id: "create-company",
+              title: "Create company",
+              description: "Bootstrap a tenant from scratch with an optional first admin.",
+            },
+            {
               id: "add",
               title: "Add user",
               description: "Provision a company admin or operations manager.",
@@ -407,6 +467,88 @@ export function PlatformCredentials() {
           {notice}
         </p>
       )}
+
+      <FeatureDialog
+        open={activeFeature === "create-company"}
+        title="Create company"
+        description="Manually create an ACTIVE company workspace. Optionally provision the first company administrator with a password or enrollment email."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
+        <form className="form-grid" onSubmit={onCreateCompany}>
+          <label className="field">
+            <span>Legal company name</span>
+            <input
+              value={companyLegalName}
+              onChange={(event) => setCompanyLegalName(event.target.value)}
+              required
+              minLength={2}
+            />
+          </label>
+          <label className="field">
+            <span>Display name (optional)</span>
+            <input
+              value={companyDisplayName}
+              onChange={(event) => setCompanyDisplayName(event.target.value)}
+              minLength={2}
+              placeholder="Defaults to legal name"
+            />
+          </label>
+          <label className="field">
+            <span>Slug (optional)</span>
+            <input
+              value={companySlug}
+              onChange={(event) => setCompanySlug(event.target.value.toLowerCase())}
+              minLength={3}
+              pattern="[a-z0-9-]+"
+              placeholder="Auto-generated from name"
+            />
+          </label>
+          <label className="field">
+            <span>First admin name (optional)</span>
+            <input
+              value={companyAdminName}
+              onChange={(event) => setCompanyAdminName(event.target.value)}
+              minLength={2}
+            />
+          </label>
+          <label className="field">
+            <span>First admin email (optional)</span>
+            <input
+              type="email"
+              value={companyAdminEmail}
+              onChange={(event) => setCompanyAdminEmail(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>Admin password (optional)</span>
+            <input
+              type="password"
+              minLength={8}
+              value={companyAdminPassword}
+              onChange={(event) => setCompanyAdminPassword(event.target.value)}
+              placeholder="Leave blank to invite"
+            />
+          </label>
+          <label className="checkbox form-span">
+            <input
+              type="checkbox"
+              checked={companySendInvite}
+              onChange={(event) => setCompanySendInvite(event.target.checked)}
+              disabled={Boolean(companyAdminPassword.trim()) || !companyAdminEmail.trim()}
+            />
+            <span>Send enrollment email when admin email is set without a password</span>
+          </label>
+          {createCompany.error && (
+            <p className="error form-span">{(createCompany.error as Error).message}</p>
+          )}
+          <div className="form-actions form-span">
+            <button type="submit" disabled={createCompany.isPending || !companyLegalName.trim()}>
+              {createCompany.isPending ? "Creating…" : "Create company"}
+            </button>
+          </div>
+        </form>
+      </FeatureDialog>
 
       <FeatureDialog
         open={activeFeature === "add"}

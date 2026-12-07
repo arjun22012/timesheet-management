@@ -1364,6 +1364,29 @@ export function listPlatformTenants(): Promise<PlatformTenant[]> {
   return request("/platform/tenants");
 }
 
+export type PlatformTenantCreateResult = {
+  tenant: PlatformTenant;
+  credential: PlatformCredentialWriteResult | null;
+};
+
+export function createPlatformTenant(payload: {
+  legal_name: string;
+  display_name?: string;
+  slug?: string;
+  timezone?: string;
+  locale?: string;
+  currency?: string;
+  admin_email?: string;
+  admin_display_name?: string;
+  admin_password?: string;
+  send_invite?: boolean;
+}): Promise<PlatformTenantCreateResult> {
+  return request("/platform/tenants", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function listPlatformCredentials(): Promise<PlatformCredential[]> {
   return request("/platform/credentials");
 }
