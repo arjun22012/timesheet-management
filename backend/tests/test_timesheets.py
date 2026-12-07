@@ -551,3 +551,95 @@ def test_generate_rejects_overlapping_periods_across_modes(
     assert overlap.status_code == 422
     assert "overlap" in overlap.json()["detail"].lower()
 
+
+def test_generate_reports_assignment_without_setup(
+    client: TestClient,
+    engine: Engine,
+) -> None:
+    """BUG-GEN-EMPTY: selected worker with assignment but no setup gets a precise skip reason."""
+    seed_tenant(engine, "timeco", "admin@timeco.test")
+    headers = {
+        "X-User-Email": "admin@timeco.test",
+        "Idempotency-Key": "generate-empty-diag",
+    }
+    client_id, implementation_id, vendor_id = setup_chain(client, headers, "timeco")
+    worker_data = worker_payload()
+    worker_data["work_email"] = "nosetup@timeco.co.uk"
+    worker_data["employee_number"] = "11233"
+    worker_data["legal_first_name"] = "Padmavathi"
+    worker_data["legal_last_name"] = "Kurri"
+    worker = client.post(
+        "/api/v1/t/timeco/workers",
+        json=worker_data,
+        headers=headers,
+    )
+    assert worker.status_code == 201, worker.text
+    worker_id = worker.json()["id"]
+    project = client.post(
+        "/api/v1/t/timeco/projects",
+        json=project_payload(client_id, implementation_id, vendor_id),
+        headers=headers,
+    )
+    assert project.status_code == 201, project.text
+    assignment = client.post(
+        "/api/v1/t/timeco/worker-project-assignments",
+        json={
+            "worker_id": worker_id,
+            "project_id": project.json()["id"],
+            "role_title": "Developer",
+            "start_date": "2026-12-07",
+            "end_date": "2026-12-14",
+        },
+        headers=headers,
+    )
+    assert assignment.status_code == 201, assignment.text
+
+    generated = client.post(
+        "/api/v1/t/timeco/timesheets/generate",
+        json={
+            "mode": "CUSTOM",
+            "start_date": "2026-12-01",
+            "end_date": "2026-12-07",
+            "all_employees": False,
+            "worker_ids": [worker_id],
+        },
+        headers={"X-User-Email": "admin@timeco.test"},
+    )
+    assert generated.status_code == 200, generated.text
+    body = generated.json()
+    assert body["created_count"] == 0
+    assert body["existing_count"] == 0
+    assert body["eligible_employees"] == 0
+    assert body["skip_reasons"]
+    reason = body["skip_reasons"][0]
+    assert reason["code"] == "ASSIGNMENT_WITHOUT_SETUP"
+    assert "11233" in reason["message"]
+    assert "no timesheet setup" in reason["message"].lower()
+    assert reason["assignment_id"] == assignment.json()["id"]
+
+
+def test_generate_reports_setup_date_no_overlap(
+    client: TestClient,
+    engine: Engine,
+) -> None:
+    """BUG-GEN-EMPTY: active setup outside the selected range is named in skip_reasons."""
+    chain = setup_timesheet_chain(client, engine)
+    admin_headers = {"X-User-Email": chain["admin_email"]}
+    generated = client.post(
+        "/api/v1/t/timeco/timesheets/generate",
+        json={
+            "mode": "CUSTOM",
+            "start_date": "2027-01-01",
+            "end_date": "2027-01-07",
+            "all_employees": False,
+            "worker_ids": [chain["worker_id"]],
+        },
+        headers=admin_headers,
+    )
+    assert generated.status_code == 200, generated.text
+    body = generated.json()
+    assert body["created_count"] == 0
+    assert body["skip_reasons"]
+    assert body["skip_reasons"][0]["code"] == "SETUP_DATE_NO_OVERLAP"
+    assert body["skip_reasons"][0]["setup_id"] == chain["setup_id"]
+

@@ -655,18 +655,25 @@ export function Timesheets() {
             : generateMode === "MONTH"
               ? "monthly period"
               : "custom range";
-      // BUG-09: honest empty-generate messaging.
+      const skipLines = (result.skip_reasons ?? []).map((item) => item.message);
+      // BUG-09 / BUG-GEN-EMPTY: honest empty-generate messaging with exact skip reasons.
       if (result.created_count === 0) {
-        setGenerateNotice(
-          result.existing_count
-            ? `No new timesheets created — ${result.existing_count} already existed for ${result.period_start} – ${result.period_end}.`
-            : `No timesheets created for ${result.period_start} – ${result.period_end}. Check active setups, date overlap, and employee selection.`,
-        );
+        if (result.existing_count) {
+          setGenerateNotice(
+            `No new timesheets created — ${result.existing_count} already existed for ${result.period_start} – ${result.period_end}.`,
+          );
+        } else if (skipLines.length) {
+          setGenerateNotice(skipLines.join(" "));
+        } else {
+          setGenerateNotice(
+            `No timesheets created for ${result.period_start} – ${result.period_end}. No qualifying active setups for the selected range.`,
+          );
+        }
       } else {
-        setGenerateNotice(
+        const base =
           `Generated ${result.created_count} timesheet(s) (${periodLabel}) for ${result.period_start} – ${result.period_end}` +
-            (result.existing_count ? ` (${result.existing_count} already existed)` : ""),
-        );
+          (result.existing_count ? ` (${result.existing_count} already existed)` : "");
+        setGenerateNotice(skipLines.length ? `${base} Skipped: ${skipLines.join(" ")}` : base);
       }
       setGenerateConfirmOpen(false);
       refresh();
@@ -681,15 +688,77 @@ export function Timesheets() {
     onSuccess: refresh,
   });
 
+  const generateRangeBounds = useMemo(() => {
+    if (generateMode === "MONTH") {
+      const start = `${generateYear}-${String(generateMonth).padStart(2, "0")}-01`;
+      const endDate = new Date(generateYear, generateMonth, 0);
+      const end = `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, "0")}-${String(endDate.getDate()).padStart(2, "0")}`;
+      return { start, end };
+    }
+    return { start: generateStart, end: generateEnd };
+  }, [generateMode, generateYear, generateMonth, generateStart, generateEnd]);
+
+  const setupOverlapsGenerateRange = (setup: {
+    active: boolean;
+    effective_start: string;
+    effective_end: string | null;
+  }) => {
+    if (!setup.active) return false;
+    const { start, end } = generateRangeBounds;
+    if (end < setup.effective_start) return false;
+    if (setup.effective_end && start > setup.effective_end) return false;
+    return true;
+  };
+
+  const workerGenerateStatus = useMemo(() => {
+    const setupsList = setups.data ?? [];
+    const assignmentsList = assignments.data ?? [];
+    const statusByWorker = new Map<
+      string,
+      { qualifying: boolean; label: string }
+    >();
+    for (const worker of workers.data ?? []) {
+      const workerSetups = setupsList.filter((item) => item.worker_id === worker.id);
+      const qualifying = workerSetups.some(setupOverlapsGenerateRange);
+      if (qualifying) {
+        statusByWorker.set(worker.id, { qualifying: true, label: "Active setup in range" });
+        continue;
+      }
+      const activeOutside = workerSetups.find((item) => item.active);
+      const inactiveOnly = workerSetups.length > 0 && !workerSetups.some((item) => item.active);
+      const assignment = assignmentsList.find((item) => item.worker_id === worker.id);
+      if (inactiveOnly) {
+        statusByWorker.set(worker.id, { qualifying: false, label: "Setup inactive" });
+      } else if (activeOutside) {
+        statusByWorker.set(worker.id, {
+          qualifying: false,
+          label: `Setup ${activeOutside.effective_start}${activeOutside.effective_end ? `–${activeOutside.effective_end}` : "+"} outside range`,
+        });
+      } else if (assignment) {
+        statusByWorker.set(worker.id, {
+          qualifying: false,
+          label: `Assignment ${assignment.start_date}${assignment.end_date ? `–${assignment.end_date}` : "+"} — no setup`,
+        });
+      } else {
+        statusByWorker.set(worker.id, { qualifying: false, label: "No setup or assignment" });
+      }
+    }
+    return statusByWorker;
+  }, [
+    assignments.data,
+    generateRangeBounds,
+    setups.data,
+    workers.data,
+  ]);
+
   const eligibleGenerateCount = useMemo(() => {
     const setupsList = setups.data ?? [];
-    const workerSet = new Set(
-      allEmployees
-        ? setupsList.filter((item) => item.active).map((item) => item.worker_id)
-        : selectedWorkerIds,
+    const qualifyingWorkerIds = new Set(
+      setupsList.filter(setupOverlapsGenerateRange).map((item) => item.worker_id),
     );
-    return workerSet.size;
-  }, [allEmployees, selectedWorkerIds, setups.data]);
+    if (allEmployees) return qualifyingWorkerIds.size;
+    return selectedWorkerIds.filter((id) => qualifyingWorkerIds.has(id)).length;
+  }, [allEmployees, selectedWorkerIds, setups.data, generateRangeBounds]);
 
   function toggleWorker(workerId: string) {
     setSelectedWorkerIds((current) =>
@@ -721,9 +790,21 @@ export function Timesheets() {
 
   function confirmGenerate() {
     if (eligibleGenerateCount === 0) {
-      setGenerateNotice(
-        "No eligible employees with active setups. Add a project setup or select workers before generating.",
-      );
+      if (!allEmployees && selectedWorkerIds.length > 0) {
+        const details = selectedWorkerIds
+          .map((id) => workerGenerateStatus.get(id)?.label)
+          .filter(Boolean)
+          .join("; ");
+        setGenerateNotice(
+          details
+            ? `No timesheets can be generated for the selection: ${details}. Create or adjust a timesheet setup first.`
+            : "Selected employees have no active timesheet setups overlapping this range.",
+        );
+      } else {
+        setGenerateNotice(
+          "No eligible employees with active setups overlapping this range. Add a project setup or adjust dates before generating.",
+        );
+      }
       return;
     }
     setGenerateConfirmOpen(true);
@@ -1039,21 +1120,30 @@ export function Timesheets() {
             <>
               {(workers.data ?? []).length > 0 ? (
                 <FeatureRecordList label="Select employees">
-                  {(workers.data ?? []).map((worker) => (
-                    <FeatureRecordRow
-                      key={worker.id}
-                      title={`${worker.legal_first_name} ${worker.legal_last_name}`}
-                      meta={[{ label: "ID", value: worker.employee_number }]}
-                      actions={
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${worker.legal_first_name} ${worker.legal_last_name}`}
-                          checked={selectedWorkerIds.includes(worker.id)}
-                          onChange={() => toggleWorker(worker.id)}
-                        />
-                      }
-                    />
-                  ))}
+                  {(workers.data ?? []).map((worker) => {
+                    const status = workerGenerateStatus.get(worker.id);
+                    return (
+                      <FeatureRecordRow
+                        key={worker.id}
+                        title={`${worker.legal_first_name} ${worker.legal_last_name}`}
+                        meta={[
+                          { label: "ID", value: worker.employee_number },
+                          {
+                            label: "Setup",
+                            value: status?.label ?? "Unknown",
+                          },
+                        ]}
+                        actions={
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${worker.legal_first_name} ${worker.legal_last_name}`}
+                            checked={selectedWorkerIds.includes(worker.id)}
+                            onChange={() => toggleWorker(worker.id)}
+                          />
+                        }
+                      />
+                    );
+                  })}
                 </FeatureRecordList>
               ) : (
                 <p className="muted">No employees found.</p>
@@ -1061,7 +1151,12 @@ export function Timesheets() {
             </>
           )}
           <p className="muted">
-            About <strong>{eligibleGenerateCount}</strong> employee(s) will receive timesheets.
+            About <strong>{eligibleGenerateCount}</strong> employee(s) with active setups in this
+            range will receive timesheets
+            {!allEmployees && selectedWorkerIds.length > eligibleGenerateCount
+              ? ` (${selectedWorkerIds.length - eligibleGenerateCount} selected without a qualifying setup)`
+              : ""}
+            .
           </p>
           <div className="button-row">
             <button

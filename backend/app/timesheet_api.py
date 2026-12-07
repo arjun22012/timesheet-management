@@ -41,6 +41,7 @@ from app.timesheet_schemas import (
     Dashboard,
     EntriesSave,
     FillProjectOption,
+    GenerateSkipReason,
     GenerateTimesheetsRequest,
     GenerateTimesheetsResult,
     NotificationRead,
@@ -952,6 +953,256 @@ def ensure_period(
     return detail(db, sheet)
 
 
+def _worker_label(worker: Worker | None) -> tuple[str | None, str | None]:
+    if worker is None:
+        return None, None
+    return worker.employee_number, f"{worker.legal_first_name} {worker.legal_last_name}".strip()
+
+
+def _setup_overlaps_range(setup: TimesheetSetup, start: date, end: date) -> bool:
+    if end < setup.effective_start:
+        return False
+    if setup.effective_end and start > setup.effective_end:
+        return False
+    return True
+
+
+def _clip_window_to_setup(
+    period_start: date,
+    period_end: date,
+    setup: TimesheetSetup,
+) -> tuple[date, date] | None:
+    clipped_start = max(period_start, setup.effective_start)
+    clipped_end = (
+        min(period_end, setup.effective_end) if setup.effective_end else period_end
+    )
+    if clipped_start > clipped_end:
+        return None
+    return clipped_start, clipped_end
+
+
+def _build_generate_skip_reasons(
+    db: Session,
+    *,
+    tenant_id: uuid.UUID,
+    start: date,
+    end: date,
+    windows: list[tuple[date, date]],
+    wanted_worker_ids: set[uuid.UUID] | None,
+    eligible: list[TimesheetSetup],
+    created_count: int,
+    existing_count: int,
+) -> list[GenerateSkipReason]:
+    """BUG-GEN-EMPTY: explain empty/partial generate instead of a vague success."""
+    eligible_workers = {setup.worker_id for setup in eligible}
+    reasons: list[GenerateSkipReason] = []
+
+    if wanted_worker_ids is None:
+        # All-employees mode: only explain a fully empty generate.
+        if created_count or existing_count:
+            return []
+        active_total = db.scalar(
+            select(TimesheetSetup.id)
+            .where(TimesheetSetup.tenant_id == tenant_id, TimesheetSetup.active.is_(True))
+            .limit(1)
+        )
+        if active_total is None:
+            reasons.append(
+                GenerateSkipReason(
+                    code="NO_ACTIVE_SETUPS",
+                    message=(
+                        "No active timesheet setups exist for this company. "
+                        "Create a project setup (policy + reviewers) before generating."
+                    ),
+                )
+            )
+        else:
+            reasons.append(
+                GenerateSkipReason(
+                    code="NO_SETUP_DATE_OVERLAP",
+                    message=(
+                        f"Active setups exist, but none overlap {start.isoformat()} – "
+                        f"{end.isoformat()}. Adjust the generate range or setup effective dates."
+                    ),
+                )
+            )
+        return reasons
+
+    # Specific employees: explain each selected worker that did not qualify.
+    # When the batch already created/existed sheets for some workers, still report the rest.
+    workers = {
+        row.id: row
+        for row in db.scalars(
+            select(Worker).where(
+                Worker.tenant_id == tenant_id,
+                Worker.id.in_(wanted_worker_ids),
+            )
+        ).all()
+    }
+    all_setups = list(
+        db.scalars(
+            select(TimesheetSetup)
+            .where(
+                TimesheetSetup.tenant_id == tenant_id,
+                TimesheetSetup.worker_id.in_(wanted_worker_ids),
+            )
+            .order_by(TimesheetSetup.effective_start.asc(), TimesheetSetup.id.asc())
+        ).all()
+    )
+    setups_by_worker: dict[uuid.UUID, list[TimesheetSetup]] = defaultdict(list)
+    for setup in all_setups:
+        setups_by_worker[setup.worker_id].append(setup)
+
+    assignments = list(
+        db.execute(
+            select(WorkerProjectAssignment, Project)
+            .outerjoin(
+                Project,
+                (Project.id == WorkerProjectAssignment.project_id)
+                & (Project.tenant_id == WorkerProjectAssignment.tenant_id),
+            )
+            .where(
+                WorkerProjectAssignment.tenant_id == tenant_id,
+                WorkerProjectAssignment.worker_id.in_(wanted_worker_ids),
+            )
+            .order_by(WorkerProjectAssignment.start_date.desc())
+        ).all()
+    )
+    assignment_by_worker: dict[uuid.UUID, tuple[WorkerProjectAssignment, Project | None]] = {}
+    for assignment, project in assignments:
+        assignment_by_worker.setdefault(assignment.worker_id, (assignment, project))
+
+    for worker_id in sorted(wanted_worker_ids, key=lambda value: str(value)):
+        if worker_id in eligible_workers:
+            # Eligible but every clipped window was empty (defensive) or create skipped.
+            worker_eligible = [row for row in eligible if row.worker_id == worker_id]
+            produced_any = False
+            for setup in worker_eligible:
+                for period_start, period_end in windows:
+                    if _clip_window_to_setup(period_start, period_end, setup) is not None:
+                        produced_any = True
+                        break
+                if produced_any:
+                    break
+            if produced_any:
+                continue
+            emp_number, emp_name = _worker_label(workers.get(worker_id))
+            setup = worker_eligible[0]
+            reasons.append(
+                GenerateSkipReason(
+                    code="WINDOW_CLIPPED_EMPTY",
+                    message=(
+                        f"{emp_name or 'Employee'} ({emp_number or worker_id}) has an active setup, "
+                        f"but after clipping to setup effective dates "
+                        f"{setup.effective_start.isoformat()}"
+                        f"{' – ' + setup.effective_end.isoformat() if setup.effective_end else ' (open-ended)'} "
+                        f"no days remain in the selected range."
+                    ),
+                    worker_id=worker_id,
+                    employee_number=emp_number,
+                    employee_name=emp_name,
+                    setup_id=setup.id,
+                    setup_effective_start=setup.effective_start,
+                    setup_effective_end=setup.effective_end,
+                )
+            )
+            continue
+
+        emp_number, emp_name = _worker_label(workers.get(worker_id))
+        label = f"{emp_name or 'Employee'} ({emp_number or str(worker_id)[:8]})"
+        worker_setups = setups_by_worker.get(worker_id, [])
+        assignment_row = assignment_by_worker.get(worker_id)
+        assignment = assignment_row[0] if assignment_row else None
+        project = assignment_row[1] if assignment_row else None
+        project_name = project.name if project is not None else None
+
+        if not worker_setups:
+            if assignment is not None:
+                reasons.append(
+                    GenerateSkipReason(
+                        code="ASSIGNMENT_WITHOUT_SETUP",
+                        message=(
+                            f"{label} has project assignment"
+                            f"{f' “{project_name}”' if project_name else ''}"
+                            f" ({assignment.start_date.isoformat()}"
+                            f"{' – ' + assignment.end_date.isoformat() if assignment.end_date else ' – open'}), "
+                            "but no timesheet setup. Create a project setup for this assignment "
+                            "(policy + reviewers) before generating."
+                        ),
+                        worker_id=worker_id,
+                        employee_number=emp_number,
+                        employee_name=emp_name,
+                        assignment_id=assignment.id,
+                        assignment_start=assignment.start_date,
+                        assignment_end=assignment.end_date,
+                        project_name=project_name,
+                    )
+                )
+            else:
+                reasons.append(
+                    GenerateSkipReason(
+                        code="NO_SETUP_OR_ASSIGNMENT",
+                        message=(
+                            f"{label} has no timesheet setup and no project assignment. "
+                            "Assign the employee to a project, then create a timesheet setup."
+                        ),
+                        worker_id=worker_id,
+                        employee_number=emp_number,
+                        employee_name=emp_name,
+                    )
+                )
+            continue
+
+        active_setups = [row for row in worker_setups if row.active]
+        if not active_setups:
+            setup = worker_setups[0]
+            reasons.append(
+                GenerateSkipReason(
+                    code="INACTIVE_SETUP_ONLY",
+                    message=(
+                        f"{label} has timesheet setup {str(setup.id)[:8]}… but it is inactive. "
+                        "Reactivate the setup or create a new active setup before generating."
+                    ),
+                    worker_id=worker_id,
+                    employee_number=emp_number,
+                    employee_name=emp_name,
+                    setup_id=setup.id,
+                    setup_effective_start=setup.effective_start,
+                    setup_effective_end=setup.effective_end,
+                )
+            )
+            continue
+
+        # Active setups exist but none overlap the generate range.
+        nearest = min(
+            active_setups,
+            key=lambda row: abs((row.effective_start - start).days),
+        )
+        reasons.append(
+            GenerateSkipReason(
+                code="SETUP_DATE_NO_OVERLAP",
+                message=(
+                    f"{label} has active setup {str(nearest.id)[:8]}… effective "
+                    f"{nearest.effective_start.isoformat()}"
+                    f"{' – ' + nearest.effective_end.isoformat() if nearest.effective_end else ' – open'}, "
+                    f"which does not overlap {start.isoformat()} – {end.isoformat()}."
+                ),
+                worker_id=worker_id,
+                employee_number=emp_number,
+                employee_name=emp_name,
+                setup_id=nearest.id,
+                setup_effective_start=nearest.effective_start,
+                setup_effective_end=nearest.effective_end,
+                assignment_id=assignment.id if assignment else None,
+                assignment_start=assignment.start_date if assignment else None,
+                assignment_end=assignment.end_date if assignment else None,
+                project_name=project_name,
+            )
+        )
+
+    return reasons
+
+
 @router.post(
     "/timesheets/generate",
     response_model=GenerateTimesheetsResult,
@@ -988,13 +1239,14 @@ def generate_timesheets(
             .order_by(TimesheetSetup.effective_start.asc(), TimesheetSetup.id.asc())
         ).all()
     )
+    wanted: set[uuid.UUID] | None = None
     if not payload.all_employees and payload.worker_ids:
         wanted = set(payload.worker_ids)
         setups = [row for row in setups if row.worker_id in wanted]
 
     eligible: list[TimesheetSetup] = []
     for setup in setups:
-        if end < setup.effective_start or (setup.effective_end and start > setup.effective_end):
+        if not _setup_overlaps_range(setup, start, end):
             continue
         eligible.append(setup)
 
@@ -1003,14 +1255,10 @@ def generate_timesheets(
     for setup in eligible:
         for period_start, period_end in windows:
             # BUG-08: clip each window to the setup's effective dates.
-            clipped_start = max(period_start, setup.effective_start)
-            clipped_end = (
-                min(period_end, setup.effective_end)
-                if setup.effective_end
-                else period_end
-            )
-            if clipped_start > clipped_end:
+            clipped = _clip_window_to_setup(period_start, period_end, setup)
+            if clipped is None:
                 continue
+            clipped_start, clipped_end = clipped
             sheet, created = create_period_sheet(
                 db,
                 tenant_id=context.tenant.id,
@@ -1033,6 +1281,18 @@ def generate_timesheets(
             else:
                 existing_count += 1
 
+    skip_reasons = _build_generate_skip_reasons(
+        db,
+        tenant_id=context.tenant.id,
+        start=start,
+        end=end,
+        windows=windows,
+        wanted_worker_ids=wanted,
+        eligible=eligible,
+        created_count=len(created_ids),
+        existing_count=existing_count,
+    )
+
     db.commit()
     # BUG-09: 201 only when new sheets were created; otherwise 200 with an empty create count.
     response.status_code = (
@@ -1045,6 +1305,7 @@ def generate_timesheets(
         existing_count=existing_count,
         eligible_employees=len({setup.worker_id for setup in eligible}),
         timesheet_ids=created_ids,
+        skip_reasons=skip_reasons,
     )
 
 

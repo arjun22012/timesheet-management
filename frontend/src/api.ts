@@ -707,6 +707,21 @@ export interface Timesheet {
   project_name?: string | null;
 }
 
+export interface GenerateSkipReason {
+  code: string;
+  message: string;
+  worker_id?: string | null;
+  employee_number?: string | null;
+  employee_name?: string | null;
+  setup_id?: string | null;
+  setup_effective_start?: string | null;
+  setup_effective_end?: string | null;
+  assignment_id?: string | null;
+  assignment_start?: string | null;
+  assignment_end?: string | null;
+  project_name?: string | null;
+}
+
 export interface GenerateTimesheetsResult {
   period_start: string;
   period_end: string;
@@ -714,6 +729,7 @@ export interface GenerateTimesheetsResult {
   existing_count: number;
   eligible_employees: number;
   timesheet_ids: string[];
+  skip_reasons?: GenerateSkipReason[];
 }
 
 export interface FillProjectOption {

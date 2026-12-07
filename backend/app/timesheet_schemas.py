@@ -146,6 +146,23 @@ class GenerateTimesheetsRequest(BaseModel):
         return self
 
 
+class GenerateSkipReason(BaseModel):
+    """Explain why a selected worker did not receive a timesheet (BUG-GEN-EMPTY)."""
+
+    code: str
+    message: str
+    worker_id: uuid.UUID | None = None
+    employee_number: str | None = None
+    employee_name: str | None = None
+    setup_id: uuid.UUID | None = None
+    setup_effective_start: date | None = None
+    setup_effective_end: date | None = None
+    assignment_id: uuid.UUID | None = None
+    assignment_start: date | None = None
+    assignment_end: date | None = None
+    project_name: str | None = None
+
+
 class GenerateTimesheetsResult(BaseModel):
     period_start: date
     period_end: date
@@ -153,6 +170,7 @@ class GenerateTimesheetsResult(BaseModel):
     existing_count: int
     eligible_employees: int
     timesheet_ids: list[uuid.UUID]
+    skip_reasons: list[GenerateSkipReason] = Field(default_factory=list)
 
 
 class EntryInput(TimesheetBase):
