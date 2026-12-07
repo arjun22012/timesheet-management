@@ -39,6 +39,7 @@ import { DocumentRepository, DocumentSettings, DocumentUpload } from "./Document
 import { Accounts } from "./Accounts";
 import { Workforce } from "./Workforce";
 import { Staff } from "./Staff";
+import { Employee360 } from "./Employee360";
 import { Timesheets } from "./Timesheets";
 import { Notifications } from "./Notifications";
 import { Audit } from "./Audit";
@@ -414,6 +415,17 @@ function AppRoutes() {
         element={
           <RequireAuth personas={["company_admin"]} roles={["COMPANY_ADMIN"]}>
             <Staff />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/employees"
+        element={
+          <RequireAuth
+            personas={["company_admin"]}
+            roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"]}
+          >
+            <Employee360 />
           </RequireAuth>
         }
       />

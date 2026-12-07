@@ -23,6 +23,7 @@ describe("navItemsForSession role gates", () => {
   it("limits company admin to full admin nav including users", () => {
     const paths = navItemsForSession(session("COMPANY_ADMIN")).map((item) => item.to);
     expect(paths).toContain("/staff");
+    expect(paths).toContain("/employees");
     expect(paths).toContain("/accounts");
     expect(paths).toContain("/audit");
   });
@@ -30,6 +31,7 @@ describe("navItemsForSession role gates", () => {
   it("gives operations managers full company ops except user management", () => {
     const paths = navItemsForSession(session("OPERATIONS_MANAGER")).map((item) => item.to);
     expect(paths).not.toContain("/staff");
+    expect(paths).toContain("/employees");
     expect(paths).toContain("/accounts");
     expect(paths).toContain("/audit");
     expect(paths).toContain("/operations/clients");
@@ -51,6 +53,7 @@ describe("navItemsForSession role gates", () => {
     expect(paths).not.toContain("/staff");
     expect(paths).not.toContain("/operations/clients");
     expect(paths).not.toContain("/accounts");
+    expect(paths).toContain("/employees");
     expect(paths).toContain("/workforce");
     expect(paths).toContain("/documents");
     expect(paths).toContain("/audit");
@@ -111,6 +114,7 @@ describe("navItemsForSession role gates", () => {
     expect(items.map((item) => item.label)).toEqual(["Credentials"]);
     expect(items.map((item) => item.to)).not.toContain("/home");
     expect(items.map((item) => item.to)).not.toContain("/staff");
+    expect(items.map((item) => item.to)).not.toContain("/employees");
     expect(items.map((item) => item.to)).not.toContain("/operations/clients");
     expect(items.map((item) => item.to)).not.toContain("/workforce");
     expect(items.map((item) => item.to)).not.toContain("/timesheets");

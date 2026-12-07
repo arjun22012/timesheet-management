@@ -281,6 +281,13 @@ export function navItemsForSession(
   if (granted.has("users.manage")) {
     items.push({ to: "/staff", label: "Users" });
   }
+  if (
+    granted.has("users.manage") ||
+    granted.has("workforce.read") ||
+    granted.has("workforce.manage")
+  ) {
+    items.push({ to: "/employees", label: "Employees" });
+  }
   if (granted.has("operations.clients")) {
     items.push({ to: "/operations/clients", label: "Clients" });
   }

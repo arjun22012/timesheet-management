@@ -324,9 +324,11 @@ export interface Worker {
   legal_last_name: string;
   preferred_name: string | null;
   work_email: string;
+  phone?: string | null;
   technology_skills: string[];
   university: string | null;
   status: string;
+  version?: number;
 }
 
 export interface Project {
@@ -364,6 +366,12 @@ export interface DocumentUploadResult {
 
 export interface WorkerPrivateDetails {
   worker_id: string;
+  address_line1?: string;
+  address_line2?: string | null;
+  city?: string;
+  region?: string | null;
+  postal_code?: string;
+  country?: string;
   passport_number: string;
   passport_expiry_date: string | null;
   visa_status: string;
@@ -381,6 +389,13 @@ export function createWorker(payload: unknown): Promise<Worker> {
   return tenantRequest("/workers", {
     method: "POST",
     headers: { "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateWorker(workerId: string, payload: unknown): Promise<Worker> {
+  return tenantRequest(`/workers/${workerId}`, {
+    method: "PATCH",
     body: JSON.stringify(payload),
   });
 }

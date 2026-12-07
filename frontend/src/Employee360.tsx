@@ -1,0 +1,811 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+
+import {
+  createWorker,
+  getWorkerPrivate,
+  inviteStaff,
+  listStaff,
+  listTenantRoles,
+  listWorkers,
+  resendStaffInvite,
+  updateWorker,
+  type StaffMember,
+  type Worker,
+} from "./api";
+import { useAuth } from "./auth";
+import { permissionsForSession } from "./authSession";
+import {
+  FeatureDialog,
+  FeatureHub,
+  FeatureRecordList,
+  FeatureRecordRow,
+  type FeatureTile,
+} from "./FeatureWorkspace";
+
+const phone = z.string().regex(/^\+[1-9]\d{7,14}$/, "Use E.164 format").or(z.literal(""));
+const workerSchema = z.object({
+  employee_number: z.string().min(2),
+  legal_first_name: z.string().min(1),
+  legal_last_name: z.string().min(1),
+  preferred_name: z.string(),
+  work_email: z.email(),
+  phone,
+  technology_skills_text: z.string().min(1),
+  university: z.string(),
+  status: z.enum(["DRAFT", "ACTIVE", "INACTIVE"]),
+  address_line1: z.string().min(3),
+  address_line2: z.string(),
+  city: z.string().min(2),
+  region: z.string(),
+  postal_code: z.string().min(2),
+  country: z.string().regex(/^[A-Za-z]{2}$/),
+  passport_number: z.string().min(4),
+  passport_expiry_date: z.string(),
+  visa_status: z.string().min(2),
+  visa_expiry_date: z.string(),
+});
+
+type WorkerForm = z.infer<typeof workerSchema>;
+
+type PersonRow = {
+  key: string;
+  email: string;
+  displayName: string;
+  membership: StaffMember | null;
+  worker: Worker | null;
+};
+
+function formatStatus(status: string | null | undefined): string {
+  if (!status) return "Not invited";
+  const normalized = status.toUpperCase();
+  if (normalized === "ACTIVE") return "Active login";
+  if (normalized === "INVITED") return "Pending invitation";
+  return status
+    .toLowerCase()
+    .split(/[_\s]+/)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function formatHrStatus(worker: Worker | null): string {
+  if (!worker) return "No HR record";
+  const normalized = worker.status.toUpperCase();
+  if (normalized === "DRAFT") return "HR draft";
+  if (normalized === "ACTIVE") return "HR active";
+  if (normalized === "INACTIVE") return "HR inactive";
+  return worker.status;
+}
+
+function Field({
+  label,
+  error,
+  children,
+}: {
+  label: string;
+  error?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+      {error && <small role="alert">{error}</small>}
+    </label>
+  );
+}
+
+function emptyWorkerForm(overrides?: Partial<WorkerForm>): WorkerForm {
+  return {
+    employee_number: "",
+    legal_first_name: "",
+    legal_last_name: "",
+    preferred_name: "",
+    work_email: "",
+    phone: "",
+    technology_skills_text: "",
+    university: "",
+    status: "DRAFT",
+    address_line1: "",
+    address_line2: "",
+    city: "",
+    region: "NY",
+    postal_code: "",
+    country: "US",
+    passport_number: "",
+    passport_expiry_date: "",
+    visa_status: "",
+    visa_expiry_date: "",
+    ...overrides,
+  };
+}
+
+function toWorkerPayload(value: WorkerForm) {
+  return {
+    ...value,
+    technology_skills: value.technology_skills_text
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean),
+    technology_skills_text: undefined,
+    phone: value.phone || null,
+    preferred_name: value.preferred_name || null,
+    university: value.university || null,
+    address_line2: value.address_line2 || null,
+    region: value.region || null,
+    passport_expiry_date: value.passport_expiry_date || null,
+    visa_expiry_date: value.visa_expiry_date || null,
+  };
+}
+
+function mergePeople(staff: StaffMember[] | undefined, workers: Worker[] | undefined): PersonRow[] {
+  const byEmail = new Map<string, PersonRow>();
+
+  for (const member of staff ?? []) {
+    const email = member.email.trim().toLowerCase();
+    if (!email) continue;
+    byEmail.set(email, {
+      key: `m-${member.membership_id}`,
+      email,
+      displayName: member.display_name || member.email,
+      membership: member,
+      worker: null,
+    });
+  }
+
+  for (const worker of workers ?? []) {
+    const email = worker.work_email.trim().toLowerCase();
+    if (!email) continue;
+    const existing = byEmail.get(email);
+    const displayName =
+      [worker.legal_first_name, worker.legal_last_name].filter(Boolean).join(" ") ||
+      worker.preferred_name ||
+      worker.work_email;
+    if (existing) {
+      existing.worker = worker;
+      if (!existing.membership) {
+        existing.displayName = displayName;
+      }
+      existing.key = `w-${worker.id}`;
+    } else {
+      byEmail.set(email, {
+        key: `w-${worker.id}`,
+        email,
+        displayName,
+        membership: null,
+        worker,
+      });
+    }
+  }
+
+  return [...byEmail.values()].sort((a, b) =>
+    a.displayName.localeCompare(b.displayName, "en-US", { sensitivity: "base" }),
+  );
+}
+
+export function Employee360() {
+  const { session } = useAuth();
+  const email = session?.email ?? "";
+  const queryClient = useQueryClient();
+  const granted = permissionsForSession(session);
+  const canInvite = granted.has("users.manage");
+  const canListStaff =
+    canInvite || granted.has("workforce.manage") || granted.has("timesheets.manage");
+  const canManageHr = granted.has("workforce.manage");
+  const canReadHr = granted.has("workforce.read") || canManageHr;
+
+  const [activeFeature, setActiveFeature] = useState<string | null>("directory");
+  const [selected, setSelected] = useState<PersonRow | null>(null);
+  const [filter, setFilter] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [role, setRole] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [lastInviteEmail, setLastInviteEmail] = useState<string | null>(null);
+  const [hrNotice, setHrNotice] = useState<string | null>(null);
+
+  const staff = useQuery({
+    queryKey: ["employee-360", "staff", email, session?.tenantSlug],
+    queryFn: () => listStaff(email),
+    enabled: Boolean(email && session?.tenantSlug) && canListStaff,
+    retry: false,
+  });
+
+  const workers = useQuery({
+    queryKey: ["employee-360", "workers", session?.tenantSlug],
+    queryFn: listWorkers,
+    enabled: Boolean(session?.tenantSlug) && canReadHr,
+  });
+
+  const roles = useQuery({
+    queryKey: ["tenant-roles", email, session?.tenantSlug],
+    queryFn: () => listTenantRoles(email),
+    enabled: Boolean(email && session?.tenantSlug) && canInvite && activeFeature === "invite",
+  });
+
+  const roleOptions = useMemo(
+    () =>
+      (roles.data ?? [])
+        .filter((item) => item.is_active)
+        .map((item) => ({
+          value: item.code,
+          label: item.is_elevated
+            ? `${item.display_name} (elevated)`
+            : `${item.display_name} (${item.permissions.length} permissions)`,
+        })),
+    [roles.data],
+  );
+
+  useEffect(() => {
+    if (!roleOptions.some((option) => option.value === role) && roleOptions[0]) {
+      setRole(roleOptions[0].value);
+    }
+  }, [roleOptions, role]);
+
+  const people = useMemo(
+    () =>
+      mergePeople(canListStaff ? staff.data : undefined, canReadHr ? workers.data : undefined),
+    [canListStaff, canReadHr, staff.data, workers.data],
+  );
+
+  const filteredPeople = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return people;
+    return people.filter(
+      (person) =>
+        person.displayName.toLowerCase().includes(q) ||
+        person.email.includes(q) ||
+        (person.membership?.role_label || person.membership?.role || "")
+          .toLowerCase()
+          .includes(q) ||
+        (person.worker?.employee_number || "").toLowerCase().includes(q),
+    );
+  }, [filter, people]);
+
+  const tiles = useMemo((): FeatureTile[] => {
+    const next: FeatureTile[] = [
+      {
+        id: "directory",
+        title: "People directory",
+        description: "Invite status and HR records in one place. Open anyone for a 360 view.",
+        meta: `${people.length} people`,
+      },
+    ];
+    if (canInvite) {
+      next.push({
+        id: "invite",
+        title: "Invite person",
+        description: "Create login membership and send a secure enrollment link.",
+      });
+    }
+    return next;
+  }, [canInvite, people.length]);
+
+  const privateDetails = useQuery({
+    queryKey: ["employee-360", "private", selected?.worker?.id],
+    queryFn: () => getWorkerPrivate(selected!.worker!.id),
+    enabled: Boolean(selected?.worker?.id) && canReadHr,
+  });
+
+  const form = useForm<WorkerForm>({
+    resolver: zodResolver(workerSchema),
+    defaultValues: emptyWorkerForm(),
+  });
+
+  useEffect(() => {
+    if (!selected) return;
+    setHrNotice(null);
+    const worker = selected.worker;
+    const member = selected.membership;
+    if (!worker) {
+      const nameParts = (member?.display_name || "").trim().split(/\s+/).filter(Boolean);
+      form.reset(
+        emptyWorkerForm({
+          work_email: selected.email,
+          legal_first_name: nameParts[0] ?? "",
+          legal_last_name: nameParts.slice(1).join(" "),
+          preferred_name: member?.display_name ?? "",
+        }),
+      );
+      return;
+    }
+    form.reset(
+      emptyWorkerForm({
+        employee_number: worker.employee_number,
+        legal_first_name: worker.legal_first_name,
+        legal_last_name: worker.legal_last_name,
+        preferred_name: worker.preferred_name ?? "",
+        work_email: worker.work_email,
+        phone: worker.phone ?? "",
+        technology_skills_text: (worker.technology_skills ?? []).join(", "),
+        university: worker.university ?? "",
+        status: (worker.status as WorkerForm["status"]) || "DRAFT",
+      }),
+    );
+  }, [selected, form]);
+
+  useEffect(() => {
+    if (!selected?.worker || !privateDetails.data) return;
+    const privateData = privateDetails.data;
+    form.setValue("address_line1", privateData.address_line1 ?? "");
+    form.setValue("address_line2", privateData.address_line2 ?? "");
+    form.setValue("city", privateData.city ?? "");
+    form.setValue("region", privateData.region ?? "NY");
+    form.setValue("postal_code", privateData.postal_code ?? "");
+    form.setValue("country", privateData.country ?? "US");
+    form.setValue("passport_number", privateData.passport_number ?? "");
+    form.setValue("passport_expiry_date", privateData.passport_expiry_date?.slice(0, 10) ?? "");
+    form.setValue("visa_status", privateData.visa_status ?? "");
+    form.setValue("visa_expiry_date", privateData.visa_expiry_date?.slice(0, 10) ?? "");
+  }, [selected?.worker, privateDetails.data, form]);
+
+  const invite = useMutation({
+    mutationFn: () =>
+      inviteStaff(email, {
+        email: inviteEmail.trim(),
+        display_name: displayName.trim(),
+        role,
+      }),
+    onSuccess: (result) => {
+      setDisplayName("");
+      setInviteEmail("");
+      setLastInviteEmail(result.email);
+      setInviteLink(result.invite_url ?? result.invitation_preview ?? null);
+      setNotice(
+        result.email_sent
+          ? `Invitation sent to ${result.email}.`
+          : `Invitation created for ${result.email}. Share the enrollment link below.`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["employee-360", "staff"] });
+      void queryClient.invalidateQueries({ queryKey: ["staff"] });
+    },
+  });
+
+  const resend = useMutation({
+    mutationFn: (membershipId: string) => resendStaffInvite(email, membershipId),
+    onSuccess: (result) => {
+      setNotice(`Invitation resent to ${result.email}.`);
+      setInviteLink(result.invite_url ?? result.invitation_preview ?? null);
+      void queryClient.invalidateQueries({ queryKey: ["employee-360", "staff"] });
+    },
+  });
+
+  const saveHr = useMutation({
+    mutationFn: async (value: WorkerForm) => {
+      const payload = toWorkerPayload(value);
+      if (selected?.worker?.id) {
+        return updateWorker(selected.worker.id, payload);
+      }
+      return createWorker(payload);
+    },
+    onSuccess: (worker) => {
+      setHrNotice(selected?.worker ? "Employee details updated." : "Employee HR record created.");
+      void queryClient.invalidateQueries({ queryKey: ["employee-360", "workers"] });
+      void queryClient.invalidateQueries({ queryKey: ["acme-demo", "workers"] });
+      setSelected((current) =>
+        current
+          ? {
+              ...current,
+              worker,
+              displayName:
+                [worker.legal_first_name, worker.legal_last_name].filter(Boolean).join(" ") ||
+                current.displayName,
+              key: `w-${worker.id}`,
+            }
+          : current,
+      );
+    },
+  });
+
+  function onInviteSubmit(event: FormEvent) {
+    event.preventDefault();
+    setNotice(null);
+    setInviteLink(null);
+    invite.mutate();
+  }
+
+  function openPerson(person: PersonRow) {
+    setSelected(person);
+    setActiveFeature("directory");
+  }
+
+  function startInviteFor(person?: PersonRow) {
+    if (person) {
+      setDisplayName(person.displayName);
+      setInviteEmail(person.email);
+    }
+    setNotice(null);
+    setInviteLink(null);
+    setActiveFeature("invite");
+  }
+
+  const listLoading =
+    (canListStaff && staff.isLoading) || (canReadHr && workers.isLoading);
+  const listError =
+    (canListStaff && staff.error && !(staff.error as Error).message.match(/403|forbidden|admin/i)
+      ? (staff.error as Error).message
+      : null) ||
+    (canReadHr && workers.error ? (workers.error as Error).message : null);
+
+  return (
+    <section className="page-stack">
+      <div className="page-heading">
+        <p className="eyebrow">People</p>
+        <h1>Employee 360</h1>
+        <p>
+          Invite a person, open their profile, and complete workforce HR details in one workflow.
+          Login membership and HR records are matched by work email.
+        </p>
+      </div>
+
+      <FeatureHub
+        tiles={tiles}
+        activeId={activeFeature}
+        onSelect={(id) => {
+          setActiveFeature(id);
+          if (id === "directory") setSelected(null);
+        }}
+      />
+
+      <div className="card form-section">
+        <div className="form-section-heading">
+          <h2>Directory</h2>
+          <p className="muted">
+            Combined login invites and workforce employees. Click a person to open their 360 view.
+          </p>
+        </div>
+        <div className="form-grid" style={{ marginBottom: "0.75rem" }}>
+          <label className="field form-span">
+            <span>Search</span>
+            <input
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              placeholder="Name, email, role, or employee number"
+              aria-label="Search employees"
+            />
+          </label>
+        </div>
+        {listLoading && <p className="muted">Loading people…</p>}
+        {listError && <p className="error">{listError}</p>}
+        {!listLoading && filteredPeople.length === 0 && (
+          <p className="muted">
+            No people yet.{" "}
+            {canInvite ? "Use Invite person to create the first membership." : "Ask an admin to invite users."}
+          </p>
+        )}
+        {filteredPeople.length > 0 && (
+          <FeatureRecordList label="People">
+            {filteredPeople.map((person) => (
+              <FeatureRecordRow
+                key={person.key}
+                title={person.displayName}
+                meta={[
+                  { label: "Email", value: person.email },
+                  {
+                    label: "Login",
+                    value: formatStatus(person.membership?.status),
+                  },
+                  {
+                    label: "Role",
+                    value: person.membership?.role_label || person.membership?.role || "—",
+                  },
+                  { label: "HR", value: formatHrStatus(person.worker) },
+                  ...(person.worker?.employee_number
+                    ? [{ label: "Emp #", value: person.worker.employee_number }]
+                    : []),
+                ]}
+                actions={
+                  <>
+                    <button type="button" className="ghost-ink" onClick={() => openPerson(person)}>
+                      Open 360
+                    </button>
+                    {canInvite && !person.membership && (
+                      <button type="button" onClick={() => startInviteFor(person)}>
+                        Invite
+                      </button>
+                    )}
+                    {canInvite && person.membership?.status === "INVITED" && (
+                      <button
+                        type="button"
+                        disabled={resend.isPending}
+                        onClick={() => resend.mutate(person.membership!.membership_id)}
+                      >
+                        Resend
+                      </button>
+                    )}
+                  </>
+                }
+              />
+            ))}
+          </FeatureRecordList>
+        )}
+        {notice && !inviteLink && (
+          <p className="success-note" role="status">
+            {notice}
+          </p>
+        )}
+      </div>
+
+      <FeatureDialog
+        open={activeFeature === "invite" && canInvite}
+        title="Invite person"
+        description="Creates a login membership and sends a secure enrollment link. You can add HR details from their 360 view next."
+        onClose={() => setActiveFeature("directory")}
+      >
+        <form onSubmit={onInviteSubmit}>
+          <div className="form-grid">
+            <label className="field">
+              <span>Full name</span>
+              <input
+                value={displayName}
+                onChange={(event) => setDisplayName(event.target.value)}
+                required
+                minLength={2}
+              />
+            </label>
+            <label className="field">
+              <span>Work email</span>
+              <input
+                value={inviteEmail}
+                onChange={(event) => setInviteEmail(event.target.value)}
+                type="email"
+                required
+              />
+            </label>
+            <label className="field">
+              <span>Role</span>
+              <select value={role} onChange={(event) => setRole(event.target.value)} required>
+                {roleOptions.length === 0 && <option value="">No active roles</option>}
+                {roleOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {invite.error && (
+              <p className="error form-span" role="alert">
+                {(invite.error as Error).message}
+              </p>
+            )}
+            {notice && (
+              <p className="success-note form-span" role="status">
+                {notice}
+              </p>
+            )}
+            {inviteLink && (
+              <div className="field form-span">
+                <span>Enrollment link</span>
+                <input value={inviteLink} readOnly onFocus={(e) => e.target.select()} />
+                <div className="row-actions" style={{ marginTop: "0.5rem" }}>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(inviteLink);
+                        setNotice("Enrollment link copied.");
+                      } catch {
+                        setNotice("Select the enrollment link and copy it manually.");
+                      }
+                    }}
+                  >
+                    Copy link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const subject = encodeURIComponent("Your GFT Connect enrollment link");
+                      const body = encodeURIComponent(
+                        `Use this link to finish enrollment:\n\n${inviteLink}`,
+                      );
+                      window.location.href = `mailto:${lastInviteEmail || ""}?subject=${subject}&body=${body}`;
+                    }}
+                  >
+                    Email link
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className="form-actions form-span">
+              <button
+                type="submit"
+                disabled={invite.isPending || displayName.trim().length < 2 || !role}
+              >
+                {invite.isPending ? "Sending invitation…" : "Send invitation"}
+              </button>
+            </div>
+          </div>
+        </form>
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={Boolean(selected)}
+        title={selected ? selected.displayName : "Employee 360"}
+        description="Credential status and workforce HR details for this person."
+        onClose={() => setSelected(null)}
+        wide
+      >
+        {selected && (
+          <div className="onboarding-stack">
+            <section className="card form-section">
+              <div className="form-section-heading">
+                <h2>1. Credential & invite</h2>
+                <p className="muted">Login membership for this work email.</p>
+              </div>
+              <dl className="feature-record-meta">
+                <div className="feature-record-meta-item">
+                  <dt>Email</dt>
+                  <dd>{selected.email}</dd>
+                </div>
+                <div className="feature-record-meta-item">
+                  <dt>Login status</dt>
+                  <dd>{formatStatus(selected.membership?.status)}</dd>
+                </div>
+                <div className="feature-record-meta-item">
+                  <dt>Role</dt>
+                  <dd>{selected.membership?.role_label || selected.membership?.role || "—"}</dd>
+                </div>
+                <div className="feature-record-meta-item">
+                  <dt>Invited</dt>
+                  <dd>
+                    {selected.membership?.invited_at
+                      ? new Date(selected.membership.invited_at).toLocaleDateString("en-US")
+                      : "—"}
+                  </dd>
+                </div>
+                <div className="feature-record-meta-item">
+                  <dt>Accepted</dt>
+                  <dd>
+                    {selected.membership?.accepted_at
+                      ? new Date(selected.membership.accepted_at).toLocaleDateString("en-US")
+                      : "—"}
+                  </dd>
+                </div>
+              </dl>
+              <div className="row-actions" style={{ marginTop: "0.75rem" }}>
+                {canInvite && !selected.membership && (
+                  <button type="button" onClick={() => startInviteFor(selected)}>
+                    Invite login
+                  </button>
+                )}
+                {canInvite && selected.membership?.status === "INVITED" && (
+                  <button
+                    type="button"
+                    disabled={resend.isPending}
+                    onClick={() => resend.mutate(selected.membership!.membership_id)}
+                  >
+                    {resend.isPending ? "Resending…" : "Resend invitation"}
+                  </button>
+                )}
+              </div>
+            </section>
+
+            <form
+              className="onboarding-stack"
+              onSubmit={form.handleSubmit((value) => {
+                setHrNotice(null);
+                saveHr.mutate(value);
+              })}
+            >
+              <section className="card form-section">
+                <div className="form-section-heading">
+                  <h2>2. Workforce employee details</h2>
+                  <p className="muted">
+                    {selected.worker
+                      ? "Update the HR profile linked to this email."
+                      : "No HR record yet — create one to complete onboarding."}
+                  </p>
+                </div>
+                {!canManageHr && (
+                  <p className="muted">
+                    You can review HR status here. Workforce manage permission is required to edit
+                    details.
+                  </p>
+                )}
+                {canManageHr && privateDetails.isLoading && selected.worker && (
+                  <p className="muted">Loading private HR fields…</p>
+                )}
+                {canManageHr && (
+                  <div className="form-grid">
+                    <Field label="Employee number" error={form.formState.errors.employee_number?.message}>
+                      <input {...form.register("employee_number")} />
+                    </Field>
+                    <Field label="Status">
+                      <select {...form.register("status")}>
+                        <option value="DRAFT">Draft</option>
+                        <option value="ACTIVE">Active</option>
+                        <option value="INACTIVE">Inactive</option>
+                      </select>
+                    </Field>
+                    <Field label="Legal first name">
+                      <input {...form.register("legal_first_name")} />
+                    </Field>
+                    <Field label="Legal last name">
+                      <input {...form.register("legal_last_name")} />
+                    </Field>
+                    <Field label="Preferred name">
+                      <input {...form.register("preferred_name")} />
+                    </Field>
+                    <Field label="Work email" error={form.formState.errors.work_email?.message}>
+                      <input {...form.register("work_email")} type="email" />
+                    </Field>
+                    <Field label="Phone (E.164)" error={form.formState.errors.phone?.message}>
+                      <input {...form.register("phone")} placeholder="+12125550100" />
+                    </Field>
+                    <Field label="Technology skills (comma-separated)">
+                      <input {...form.register("technology_skills_text")} />
+                    </Field>
+                    <Field label="University">
+                      <input {...form.register("university")} />
+                    </Field>
+                    <Field label="Address line 1">
+                      <input {...form.register("address_line1")} />
+                    </Field>
+                    <Field label="Address line 2">
+                      <input {...form.register("address_line2")} />
+                    </Field>
+                    <Field label="City">
+                      <input {...form.register("city")} />
+                    </Field>
+                    <Field label="State">
+                      <input {...form.register("region")} placeholder="NY" maxLength={2} />
+                    </Field>
+                    <Field label="ZIP code">
+                      <input {...form.register("postal_code")} />
+                    </Field>
+                    <Field label="Country (ISO-2)">
+                      <input {...form.register("country")} maxLength={2} />
+                    </Field>
+                    <Field label="Passport number">
+                      <input {...form.register("passport_number")} autoComplete="off" />
+                    </Field>
+                    <Field label="Passport expiry">
+                      <input {...form.register("passport_expiry_date")} type="date" />
+                    </Field>
+                    <Field label="Visa status">
+                      <input {...form.register("visa_status")} />
+                    </Field>
+                    <Field label="Visa expiry">
+                      <input {...form.register("visa_expiry_date")} type="date" />
+                    </Field>
+                    {saveHr.error && (
+                      <p className="error form-span" role="alert">
+                        {(saveHr.error as Error).message}
+                      </p>
+                    )}
+                    {hrNotice && (
+                      <p className="success-note form-span" role="status">
+                        {hrNotice}
+                      </p>
+                    )}
+                    <div className="form-actions form-span">
+                      <button type="submit" disabled={saveHr.isPending}>
+                        {saveHr.isPending
+                          ? "Saving…"
+                          : selected.worker
+                            ? "Save employee details"
+                            : "Create employee record"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {!canManageHr && selected.worker && (
+                  <p className="muted">
+                    HR record: {formatHrStatus(selected.worker)}
+                    {selected.worker.employee_number
+                      ? ` · Emp # ${selected.worker.employee_number}`
+                      : ""}
+                  </p>
+                )}
+              </section>
+            </form>
+          </div>
+        )}
+      </FeatureDialog>
+    </section>
+  );
+}

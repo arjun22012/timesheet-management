@@ -89,6 +89,62 @@ class WorkerRead(BaseModel):
     created_at: datetime
 
 
+class WorkerUpdate(WorkforceBase):
+    """Partial update for Employee 360 / HR edits. Omitted fields stay unchanged."""
+
+    employee_number: str | None = Field(default=None, min_length=2, max_length=30)
+    legal_first_name: str | None = Field(default=None, min_length=1, max_length=100)
+    legal_last_name: str | None = Field(default=None, min_length=1, max_length=100)
+    preferred_name: str | None = Field(default=None, max_length=100)
+    work_email: EmailStr | None = None
+    phone: str | None = Field(default=None, max_length=20)
+    technology_skills: list[str] | None = Field(default=None, min_length=1, max_length=50)
+    university: str | None = Field(default=None, max_length=200)
+    status: str | None = Field(default=None, pattern=r"^(DRAFT|ACTIVE|INACTIVE)$")
+    address_line1: str | None = Field(default=None, min_length=3, max_length=200)
+    address_line2: str | None = Field(default=None, max_length=200)
+    city: str | None = Field(default=None, min_length=2, max_length=120)
+    region: str | None = Field(default=None, max_length=120)
+    postal_code: str | None = Field(default=None, min_length=2, max_length=30)
+    country: str | None = Field(default=None, pattern=r"^[A-Za-z]{2}$")
+    passport_number: str | None = Field(default=None, min_length=4, max_length=100)
+    passport_expiry_date: date | None = None
+    visa_status: str | None = Field(default=None, min_length=2, max_length=50)
+    visa_expiry_date: date | None = None
+
+    @field_validator("employee_number")
+    @classmethod
+    def validate_number(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        normalized = value.upper()
+        if not CODE_PATTERN.fullmatch(normalized):
+            raise ValueError("invalid employee number")
+        return normalized
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        if value and not PHONE_PATTERN.fullmatch(value):
+            raise ValueError("phone must use E.164 format")
+        return value
+
+    @field_validator("technology_skills")
+    @classmethod
+    def validate_skills(cls, values: list[str] | None) -> list[str] | None:
+        if values is None:
+            return values
+        cleaned = [clean_text(value) for value in values]
+        if any(not value or len(value) > 100 for value in cleaned):
+            raise ValueError("technology skills must contain 1 to 100 characters")
+        return list(dict.fromkeys(cleaned))
+
+    @field_validator("country")
+    @classmethod
+    def uppercase_country(cls, value: str | None) -> str | None:
+        return value.upper() if value else value
+
+
 class WorkerPrivateRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

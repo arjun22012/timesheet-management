@@ -293,5 +293,49 @@ def test_worker_private_authorization_project_mapping_and_secure_upload(
     assert "pg_advisory_xact_lock" in migration
 
 
+def test_worker_patch_updates_public_and_private_fields(
+    client: TestClient, engine: Engine
+) -> None:
+    seed_tenant(engine, "workforce-patch", "admin@workforce-patch.co.uk")
+    headers = {
+        "X-User-Email": "admin@workforce-patch.co.uk",
+        "Idempotency-Key": "workforce-patch-create",
+    }
+    created = client.post(
+        "/api/v1/t/workforce-patch/workers",
+        json=worker_payload(),
+        headers=headers,
+    )
+    assert created.status_code == 201
+    worker_id = created.json()["id"]
+
+    updated = client.patch(
+        f"/api/v1/t/workforce-patch/workers/{worker_id}",
+        json={
+            "preferred_name": "Ave",
+            "city": "New York",
+            "region": "NY",
+            "postal_code": "10001",
+            "country": "US",
+            "status": "INACTIVE",
+        },
+        headers={"X-User-Email": "admin@workforce-patch.co.uk"},
+    )
+    assert updated.status_code == 200
+    body = updated.json()
+    assert body["preferred_name"] == "Ave"
+    assert body["status"] == "INACTIVE"
+
+    private = client.get(
+        f"/api/v1/t/workforce-patch/workers/{worker_id}/private",
+        headers={"X-User-Email": "admin@workforce-patch.co.uk"},
+    )
+    assert private.status_code == 200
+    assert private.json()["city"] == "New York"
+    assert private.json()["region"] == "NY"
+    assert private.json()["postal_code"] == "10001"
+    assert private.json()["country"] == "US"
+
+
 def DecimalLike(value: str | float) -> float:
     return float(value)

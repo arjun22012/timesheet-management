@@ -38,6 +38,7 @@ from app.workforce_schemas import (
     WorkerCreate,
     WorkerPrivateRead,
     WorkerRead,
+    WorkerUpdate,
 )
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["workforce and projects"])
@@ -143,6 +144,76 @@ def create_worker(
             resource_type="worker",
             resource_id=str(worker.id),
             reason="Sensitive fields stored in dedicated private record",
+        )
+    )
+    commit_or_conflict(db, worker)
+    return worker
+
+
+PRIVATE_FIELD_NAMES = {
+    "address_line1",
+    "address_line2",
+    "city",
+    "region",
+    "postal_code",
+    "country",
+    "passport_number",
+    "passport_expiry_date",
+    "visa_status",
+    "visa_expiry_date",
+}
+
+
+@router.patch("/workers/{worker_id}", response_model=WorkerRead)
+def update_worker(
+    tenant_slug: str,
+    worker_id: uuid.UUID,
+    payload: WorkerUpdate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> Worker:
+    """Update public + private worker fields for Employee 360 HR edits."""
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(db, context.membership, "workforce.manage", "Worker update required")
+    worker = db.scalar(
+        select(Worker).where(
+            Worker.id == worker_id,
+            Worker.tenant_id == context.tenant.id,
+        )
+    )
+    if worker is None:
+        raise HTTPException(status_code=404, detail="Worker not found")
+
+    data = payload.model_dump(exclude_unset=True)
+    private_data = {name: data.pop(name) for name in list(data) if name in PRIVATE_FIELD_NAMES}
+    for name, value in data.items():
+        setattr(worker, name, value)
+    worker.version += 1
+    worker.updated_at = datetime.now(UTC)
+
+    if private_data:
+        private = db.scalar(
+            select(WorkerPrivateDetails).where(
+                WorkerPrivateDetails.worker_id == worker.id,
+                WorkerPrivateDetails.tenant_id == context.tenant.id,
+            )
+        )
+        if private is None:
+            raise HTTPException(status_code=404, detail="Worker private details not found")
+        for name, value in private_data.items():
+            setattr(private, name, value)
+        private.version += 1
+        private.updated_by = actor.user.id
+        private.updated_at = datetime.now(UTC)
+
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="worker.update",
+            resource_type="worker",
+            resource_id=str(worker.id),
+            reason="Employee 360 profile update",
         )
     )
     commit_or_conflict(db, worker)
