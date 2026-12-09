@@ -13,7 +13,12 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.database import get_db, set_tenant_context
-from app.document_storage import discard_stored, resolve_document_path, validate_and_store
+from app.document_storage import (
+    PDF_ONLY_MIME,
+    discard_stored,
+    resolve_document_path,
+    validate_and_store,
+)
 from app.mail import Mail, Mailer
 from app.models import (
     AuditEvent,
@@ -2067,13 +2072,22 @@ def upload_supporting_document(
     version = db.get(TimesheetVersion, sheet.current_version_id)
     if version is None or version.state != "DRAFT":
         raise HTTPException(status_code=409, detail="Documents can only be added to a draft")
+    # MTWO-80: timesheet pop-out attachments are PDF-only (MIME + extension).
+    original_name = file.filename or "supporting-document.pdf"
+    if not original_name.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=415,
+            detail="Only PDF files are accepted for timesheet attachments",
+        )
     document_id = uuid.uuid4()
     stored = validate_and_store(
         file.file,
-        file.filename or "supporting-document",
+        original_name,
         context.tenant.id,
         document_id,
         settings,
+        allowed_mime=PDF_ONLY_MIME,
+        reject_detail="Only PDF files are accepted for timesheet attachments",
     )
     document = Document(
         id=document_id,

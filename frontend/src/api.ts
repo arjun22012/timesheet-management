@@ -1061,19 +1061,48 @@ export const correctTimesheet = (sheet: TimesheetDetail, userEmail: string): Pro
     headers: { "If-Match": `"${sheet.etag}"` },
   });
 
+export interface TimesheetSupportingDocument {
+  id: string;
+  filename: string;
+  detected_mime: string;
+  byte_size: number;
+  checksum_sha256: string;
+  version_number?: number;
+}
+
+export function listTimesheetDocuments(
+  sheetId: string,
+  userEmail: string,
+): Promise<TimesheetSupportingDocument[]> {
+  return timesheetRequest(`/timesheets/${sheetId}/supporting-documents`, userEmail);
+}
+
 export async function uploadTimesheetDocument(
   sheetId: string,
   file: File,
   userEmail: string,
-): Promise<unknown> {
+): Promise<TimesheetSupportingDocument> {
+  const lower = file.name.toLowerCase();
+  if (!lower.endsWith(".pdf") && file.type !== "application/pdf") {
+    throw new Error("Only PDF files are accepted for timesheet attachments");
+  }
   const data = new FormData();
   data.set("file", file);
   const response = await fetch(
     `${API_ROOT}/t/${activeTenantSlug()}/timesheets/${sheetId}/supporting-documents`,
     { method: "POST", headers: { "X-User-Email": userEmail }, body: data },
   );
-  if (!response.ok) throw new Error(`Supporting document upload failed (${response.status})`);
-  return response.json();
+  if (!response.ok) {
+    let detail = `Supporting document upload failed (${response.status})`;
+    try {
+      const body = (await response.json()) as { detail?: string };
+      if (typeof body.detail === "string" && body.detail.trim()) detail = body.detail;
+    } catch {
+      // keep status fallback
+    }
+    throw new Error(detail);
+  }
+  return response.json() as Promise<TimesheetSupportingDocument>;
 }
 
 export const runTimesheetReminders = (userEmail: string): Promise<unknown[]> =>

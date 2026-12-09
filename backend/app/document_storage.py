@@ -50,21 +50,36 @@ def safe_filename(filename: str, extension: str) -> str:
     return f"{normalized}{extension}"
 
 
-def _read_and_validate(stream: BinaryIO, settings: Settings) -> tuple[bytes, str, str]:
+def _read_and_validate(
+    stream: BinaryIO,
+    settings: Settings,
+    *,
+    allowed_mime: dict[str, str] | None = None,
+    reject_detail: str | None = None,
+) -> tuple[bytes, str, str]:
     data = stream.read(settings.document_max_bytes + 1)
     if not data:
         raise HTTPException(status_code=422, detail="Uploaded file is empty")
     if len(data) > settings.document_max_bytes:
         raise HTTPException(status_code=413, detail="Uploaded file exceeds the 20 MB limit")
 
+    allowed = allowed_mime or ALLOWED_MIME
     detected_mime = sniff_mime(data)
-    if detected_mime not in ALLOWED_MIME:
-        raise HTTPException(status_code=415, detail="Only PDF, JPEG, and PNG files are accepted")
+    if detected_mime not in allowed:
+        raise HTTPException(
+            status_code=415,
+            detail=reject_detail
+            or (
+                "Only PDF files are accepted"
+                if allowed == {"application/pdf": ".pdf"}
+                else "Only PDF, JPEG, and PNG files are accepted"
+            ),
+        )
     if detected_mime == "application/pdf" and b"/Encrypt" in data:
         raise HTTPException(status_code=422, detail="Encrypted PDFs are not accepted")
     if data.startswith(b"MZ") or b"<script" in data[:4096].lower():
         raise HTTPException(status_code=422, detail="Executable or polyglot content was rejected")
-    return data, detected_mime, ALLOWED_MIME[detected_mime]
+    return data, detected_mime, allowed[detected_mime]
 
 
 @lru_cache(maxsize=1)
@@ -125,14 +140,25 @@ def _write_temp(data: bytes, extension: str) -> Path:
     return Path(handle.name)
 
 
+PDF_ONLY_MIME = {"application/pdf": ".pdf"}
+
+
 def validate_and_store(
     stream: BinaryIO,
     original_filename: str,
     tenant_id: uuid.UUID,
     document_id: uuid.UUID,
     settings: Settings,
+    *,
+    allowed_mime: dict[str, str] | None = None,
+    reject_detail: str | None = None,
 ) -> StoredDocument:
-    data, detected_mime, extension = _read_and_validate(stream, settings)
+    data, detected_mime, extension = _read_and_validate(
+        stream,
+        settings,
+        allowed_mime=allowed_mime,
+        reject_detail=reject_detail,
+    )
     object_key = f"{tenant_id}/{document_id}{extension}"
     filename = safe_filename(original_filename, extension)
     checksum = hashlib.sha256(data).hexdigest()

@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useForm } from "react-hook-form";
-import { Navigate } from "react-router";
+import { Link, Navigate } from "react-router";
 import { z } from "zod";
 
 import {
@@ -199,6 +199,11 @@ export function Employee360() {
   const canReadHr = granted.has("workforce.read") || canManageHr;
   // F-EP-4: timesheet-only company_admin must not deep-link into Employee 360.
   const canAccessEmployee360 = canInvite || canReadHr;
+  // MTWO-80: staff path to that employee's timesheet list (no Generate inside 360).
+  const canOpenTimesheets =
+    granted.has("timesheets.manage") ||
+    granted.has("timesheets.read") ||
+    granted.has("timesheets.approve");
 
   const [activeFeature, setActiveFeature] = useState<string | null>("directory");
   const [selected, setSelected] = useState<PersonRow | null>(null);
@@ -697,6 +702,14 @@ export function Employee360() {
                     {resend.isPending ? "Resending…" : "Resend invitation"}
                   </button>
                 )}
+                {canOpenTimesheets && selected.worker ? (
+                  <Link
+                    className="ghost-ink"
+                    to={`/timesheets?feature=manage&worker=${encodeURIComponent(selected.worker.id)}`}
+                  >
+                    View timesheets
+                  </Link>
+                ) : null}
               </div>
             </section>
 

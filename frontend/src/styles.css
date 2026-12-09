@@ -640,6 +640,19 @@ input.field-locked[type="date"] {
   min-width: 920px;
   font-size: 0.92rem;
 }
+.entry-fill-grid-hours {
+  min-width: 0;
+  max-width: 28rem;
+}
+.entry-fill-grid-hours input[type="number"] {
+  max-width: 7rem;
+}
+.timesheet-attachment-list {
+  margin: 0.35rem 0 0.75rem;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.25rem;
+}
 .entry-fill-grid th,
 .entry-fill-grid td {
   border-bottom: 1px solid var(--line);

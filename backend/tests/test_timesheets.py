@@ -192,11 +192,28 @@ def test_complete_sequential_timesheet_workflow_and_immutable_versions(
     pdf = b"%PDF-1.4\ntimesheet evidence\n%%EOF"
     uploaded = client.post(
         f"/api/v1/t/timeco/timesheets/{sheet['id']}/supporting-documents",
-        files={"file": ("evidence.txt", pdf, "text/plain")},
+        files={"file": ("evidence.pdf", pdf, "application/pdf")},
         headers=worker_headers,
     )
     assert uploaded.status_code == 201
     assert uploaded.json()["detected_mime"] == "application/pdf"
+
+    # MTWO-80: non-PDF attachments are rejected with a clear message.
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+    rejected_png = client.post(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/supporting-documents",
+        files={"file": ("shot.png", png, "image/png")},
+        headers=worker_headers,
+    )
+    assert rejected_png.status_code == 415
+    assert "PDF" in rejected_png.json()["detail"]
+    rejected_ext = client.post(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/supporting-documents",
+        files={"file": ("evidence.txt", pdf, "application/pdf")},
+        headers=worker_headers,
+    )
+    assert rejected_ext.status_code == 415
+    assert "PDF" in rejected_ext.json()["detail"]
 
     submitted = client.post(
         f"/api/v1/t/timeco/timesheets/{sheet['id']}/submit",

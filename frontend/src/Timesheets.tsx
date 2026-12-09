@@ -14,6 +14,7 @@ import {
   inviteTimesheetWorker,
   listStaff,
   listTimesheetAssignments,
+  listTimesheetDocuments,
   listTimesheetNotifications,
   listTimesheetPolicies,
   listTimesheetReviews,
@@ -60,12 +61,19 @@ function statusLabel(status: string): string {
   return STATUS_LABELS[status] ?? status.replaceAll("_", " ");
 }
 
-function clockMinutes(checkIn: string, checkOut: string, breakMinutes: number): number {
-  if (!checkIn || !checkOut) return 0;
-  const [inH, inM] = checkIn.split(":").map(Number);
-  const [outH, outM] = checkOut.split(":").map(Number);
-  const raw = outH * 60 + outM - (inH * 60 + inM) - breakMinutes;
-  return Math.max(raw, 0);
+function hoursFromMinutes(minutes: number): string {
+  return (Math.max(0, minutes) / 60).toFixed(2);
+}
+
+function minutesFromHoursInput(value: string): number {
+  const hours = Number(value);
+  if (!Number.isFinite(hours) || hours < 0) return 0;
+  return Math.round(hours * 60);
+}
+
+function isPdfFile(file: File): boolean {
+  const name = file.name.toLowerCase();
+  return name.endsWith(".pdf") || file.type === "application/pdf";
 }
 
 const CLIENT_REVIEWER_ROLES = new Set(["CLIENT_REVIEWER"]);
@@ -109,9 +117,9 @@ function weekdayEntries(
       regular_minutes: 0,
       overtime_minutes: 0,
       other_minutes: 0,
-      check_in: "09:00",
-      check_out: "17:00",
-      break_minutes: 60,
+      check_in: null,
+      check_out: null,
+      break_minutes: 0,
       description: "",
       project_code: defaultProjectCode,
       task_name: "",
@@ -139,6 +147,12 @@ function Editor({
     if (sheet.entries.length) {
       return sheet.entries.map((entry) => ({
         ...entry,
+        // Hours-only mode: ignore clock fields and keep project default for save.
+        check_in: null,
+        check_out: null,
+        break_minutes: 0,
+        overtime_minutes: 0,
+        other_minutes: 0,
         project_code: entry.project_code || defaultProjectCode,
       }));
     }
@@ -148,49 +162,58 @@ function Editor({
   const [entries, setEntries] = useState<TimesheetEntry[]>(seedEntries);
   const [anchorEtag, setAnchorEtag] = useState(sheet.etag);
   const [draftReady, setDraftReady] = useState(sheet.version.total_minutes > 0);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const [clientUploadError, setClientUploadError] = useState<string | null>(null);
 
   useEffect(() => {
     setEntries(seedEntries());
     setAnchorEtag(sheet.etag);
-    setDraftReady(sheet.version.total_minutes > 0 || sheet.entries.length > 0);
+    setDraftReady(sheet.version.total_minutes > 0 || sheet.entries.some((row) => row.regular_minutes > 0));
+    setUploadNotice(null);
+    setClientUploadError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reseed when sheet version changes
   }, [sheet.version.id, sheet.etag, sheet.period_start, sheet.period_end, sheet.default_project_code]);
 
   const workingSheet = sheet.etag === anchorEtag ? sheet : { ...sheet, etag: anchorEtag };
 
-  const updateEntry = (index: number, patch: Partial<TimesheetEntry>) => {
+  const updateHours = (index: number, hoursValue: string) => {
     setEntries((prev) => {
       const next = [...prev];
-      next[index] = { ...next[index], ...patch };
+      next[index] = {
+        ...next[index],
+        regular_minutes: minutesFromHoursInput(hoursValue),
+        overtime_minutes: 0,
+        other_minutes: 0,
+        check_in: null,
+        check_out: null,
+        break_minutes: 0,
+        project_code: next[index].project_code || defaultProjectCode,
+      };
       return next;
     });
   };
 
   const save = useMutation({
-    mutationFn: () =>
-      saveTimesheetEntries(
-        workingSheet,
-        entries.map((entry) => {
-          const checkIn = entry.check_in || null;
-          const checkOut = entry.check_out || null;
-          const breakMinutes = entry.break_minutes ?? 0;
-          const computed =
-            checkIn && checkOut ? clockMinutes(checkIn, checkOut, breakMinutes) : entry.regular_minutes;
-          return {
-            work_date: entry.work_date,
-            regular_minutes: computed,
-            overtime_minutes: entry.overtime_minutes,
-            other_minutes: entry.other_minutes,
-            check_in: checkIn,
-            check_out: checkOut,
-            break_minutes: breakMinutes,
-            description: entry.description,
-            project_code: entry.project_code || defaultProjectCode || null,
-            task_name: entry.task_name || null,
-          };
-        }),
-        userEmail,
-      ),
+    mutationFn: () => {
+      const payload = entries
+        .filter((entry) => entry.regular_minutes > 0)
+        .map((entry) => ({
+          work_date: entry.work_date,
+          regular_minutes: entry.regular_minutes,
+          overtime_minutes: 0,
+          other_minutes: 0,
+          check_in: null,
+          check_out: null,
+          break_minutes: 0,
+          description: entry.description || null,
+          project_code: entry.project_code || defaultProjectCode || null,
+          task_name: entry.task_name || entry.project_code || defaultProjectCode || null,
+        }));
+      if (payload.length === 0) {
+        throw new Error("Enter hours for at least one weekday before saving.");
+      }
+      return saveTimesheetEntries(workingSheet, payload, userEmail);
+    },
     onSuccess: (detail) => {
       setAnchorEtag(detail.etag);
       setDraftReady(detail.version.total_minutes > 0);
@@ -201,27 +224,27 @@ function Editor({
     mutationFn: () => submitTimesheet({ ...sheet, etag: anchorEtag }, userEmail),
     onSuccess: onChanged,
   });
+  const documents = useQuery({
+    queryKey: ["timesheet-documents", sheet.id, userEmail],
+    queryFn: () => listTimesheetDocuments(sheet.id, userEmail),
+  });
   const upload = useMutation({
     mutationFn: (file: File) => uploadTimesheetDocument(sheet.id, file, userEmail),
+    onSuccess: () => {
+      setUploadNotice("PDF attached.");
+      setClientUploadError(null);
+      void documents.refetch();
+    },
   });
 
   const editable =
     sheet.version.state === "DRAFT" &&
     ["PENDING_SUBMISSION", "DRAFT", "REVISION_REQUESTED"].includes(sheet.status);
-  const liveTotal = entries.reduce((sum, entry) => {
-    const checkIn = entry.check_in || "";
-    const checkOut = entry.check_out || "";
-    const breakMinutes = entry.break_minutes ?? 0;
-    const regular =
-      checkIn && checkOut ? clockMinutes(checkIn, checkOut, breakMinutes) : entry.regular_minutes;
-    return sum + regular + entry.overtime_minutes + entry.other_minutes;
-  }, 0);
-
-  const projectLabel = (code: string | null | undefined) => {
-    if (!code) return "—";
-    const match = fillProjects.find((row) => row.code === code);
-    return match ? `${match.code} (${match.name})` : code;
-  };
+  const displayRows = editable ? entries : sheet.entries.length ? sheet.entries : entries;
+  const liveTotal = displayRows.reduce(
+    (sum, entry) => sum + entry.regular_minutes + entry.overtime_minutes + entry.other_minutes,
+    0,
+  );
 
   return (
     <div className="timesheet-editor">
@@ -235,197 +258,123 @@ function Editor({
             </div>
             <div className="feature-record-meta-item">
               <dt>Hours</dt>
-              <dd>{(liveTotal / 60).toFixed(2)}</dd>
+              <dd>{hoursFromMinutes(liveTotal)}</dd>
             </div>
           </dl>
           {editable ? (
             <p className="muted">
-              Fill the weekday grid from your active projects, then save and submit.
+              Enter the number of hours for each weekday, optionally attach a PDF, then save and
+              submit.
             </p>
           ) : null}
-          {fillProjects.length > 0 && (
-            <p className="muted">
-              Active projects:{" "}
-              {fillProjects.map((row) => `${row.code} (${row.name})`).join(", ")}
-            </p>
-          )}
+          {defaultProjectCode ? (
+            <p className="muted">Project: {defaultProjectCode}</p>
+          ) : null}
         </div>
       </div>
 
       <div className="entry-fill-wrap">
-        <table className="entry-fill-grid">
+        <table className="entry-fill-grid entry-fill-grid-hours">
           <thead>
             <tr>
               <th>Date</th>
-              <th>Project</th>
-              <th>Check-in</th>
-              <th>Check-out</th>
-              <th>Break</th>
               <th>Hours</th>
-              <th>OT</th>
-              <th>Description</th>
             </tr>
           </thead>
           <tbody>
-            {(editable ? entries : sheet.entries.length ? sheet.entries : entries).map(
-              (entry, index) => {
-                const computed =
-                  entry.check_in && entry.check_out
-                    ? clockMinutes(entry.check_in, entry.check_out, entry.break_minutes ?? 0)
-                    : entry.regular_minutes;
-                return (
-                  <tr key={entry.work_date}>
-                    <td>
-                      <div className="entry-date-cell">
-                        <strong>{weekdayLabel(entry.work_date)}</strong>
-                        <span className="muted">{entry.work_date}</span>
-                      </div>
-                    </td>
-                    <td>
-                      {editable ? (
-                        fillProjects.length > 0 ? (
-                          <select
-                            value={entry.project_code || defaultProjectCode}
-                            onChange={(event) =>
-                              updateEntry(index, {
-                                project_code: event.target.value,
-                                task_name: event.target.value,
-                              })
-                            }
-                          >
-                            {fillProjects.map((project) => (
-                              <option key={project.id} value={project.code}>
-                                {project.code} ({project.name})
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <input
-                            value={entry.project_code ?? ""}
-                            onChange={(event) =>
-                              updateEntry(index, {
-                                project_code: event.target.value,
-                                task_name: event.target.value,
-                              })
-                            }
-                            placeholder="Project code"
-                          />
-                        )
-                      ) : (
-                        projectLabel(entry.project_code)
-                      )}
-                    </td>
-                    <td>
-                      {editable ? (
-                        <input
-                          type="time"
-                          value={entry.check_in ?? ""}
-                          onChange={(event) => updateEntry(index, { check_in: event.target.value })}
-                        />
-                      ) : (
-                        entry.check_in || "—"
-                      )}
-                    </td>
-                    <td>
-                      {editable ? (
-                        <input
-                          type="time"
-                          value={entry.check_out ?? ""}
-                          onChange={(event) => updateEntry(index, { check_out: event.target.value })}
-                        />
-                      ) : (
-                        entry.check_out || "—"
-                      )}
-                    </td>
-                    <td>
-                      {editable ? (
-                        <input
-                          type="number"
-                          min={0}
-                          step={5}
-                          value={entry.break_minutes ?? 0}
-                          onChange={(event) =>
-                            updateEntry(index, {
-                              break_minutes: Math.max(0, Number(event.target.value) || 0),
-                            })
-                          }
-                        />
-                      ) : (
-                        `${entry.break_minutes ?? 0}m`
-                      )}
-                    </td>
-                    <td>{(computed / 60).toFixed(2)}</td>
-                    <td>
-                      {editable ? (
-                        <input
-                          type="number"
-                          min={0}
-                          step={0.25}
-                          value={entry.overtime_minutes / 60}
-                          onChange={(event) =>
-                            updateEntry(index, {
-                              overtime_minutes: Math.round(Number(event.target.value) * 60),
-                            })
-                          }
-                        />
-                      ) : (
-                        (entry.overtime_minutes / 60).toFixed(2)
-                      )}
-                    </td>
-                    <td>
-                      {editable ? (
-                        <input
-                          value={entry.description ?? ""}
-                          onChange={(event) =>
-                            updateEntry(index, { description: event.target.value })
-                          }
-                          placeholder="Work performed"
-                        />
-                      ) : (
-                        entry.description || "—"
-                      )}
-                    </td>
-                  </tr>
-                );
-              },
-            )}
+            {displayRows.map((entry, index) => (
+              <tr key={entry.work_date}>
+                <td>
+                  <div className="entry-date-cell">
+                    <strong>{weekdayLabel(entry.work_date)}</strong>
+                    <span className="muted">{entry.work_date}</span>
+                  </div>
+                </td>
+                <td>
+                  {editable ? (
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.25}
+                      inputMode="decimal"
+                      aria-label={`Hours for ${entry.work_date}`}
+                      value={entry.regular_minutes / 60}
+                      onChange={(event) => updateHours(index, event.target.value)}
+                    />
+                  ) : (
+                    hoursFromMinutes(
+                      entry.regular_minutes + entry.overtime_minutes + entry.other_minutes,
+                    )
+                  )}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
 
-      {editable && (
-        <>
+      <div className="feature-record-block">
+        <p className="feature-dialog-section-label">PDF attachment (optional)</p>
+        {documents.data && documents.data.length > 0 ? (
+          <ul className="timesheet-attachment-list">
+            {documents.data.map((doc) => (
+              <li key={doc.id}>
+                {doc.filename}{" "}
+                <span className="muted">({Math.max(1, Math.round(doc.byte_size / 1024))} KB)</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">No PDF attached yet.</p>
+        )}
+        {editable ? (
           <label className="field">
-            <span>Supporting PDF or image</span>
+            <span>Attach PDF</span>
             <input
               type="file"
-              accept=".pdf,.png,.jpg,.jpeg"
+              accept=".pdf,application/pdf"
               onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) upload.mutate(file);
+                const input = event.target;
+                const file = input.files?.[0];
+                setUploadNotice(null);
+                setClientUploadError(null);
+                if (!file) return;
+                if (!isPdfFile(file)) {
+                  setClientUploadError("Only PDF files are accepted for timesheet attachments");
+                  input.value = "";
+                  return;
+                }
+                upload.mutate(file, {
+                  onSettled: () => {
+                    input.value = "";
+                  },
+                });
               }}
             />
           </label>
-          <div className="button-row">
-            <button type="button" onClick={() => save.mutate()} disabled={save.isPending}>
-              {save.isPending ? "Saving…" : "Save draft"}
-            </button>
-            <button
-              type="button"
-              onClick={() => submit.mutate()}
-              disabled={submit.isPending || !draftReady}
-              title={!draftReady ? "Save a populated draft before submitting" : undefined}
-            >
-              {submit.isPending ? "Submitting…" : "Submit timesheet"}
-            </button>
-          </div>
-          {upload.isSuccess && <p className="success-note">Supporting document uploaded.</p>}
-        </>
-      )}
+        ) : null}
+      </div>
 
-      {(save.error || submit.error || upload.error) && (
+      {editable && (
+        <div className="button-row">
+          <button type="button" onClick={() => save.mutate()} disabled={save.isPending}>
+            {save.isPending ? "Saving…" : "Save draft"}
+          </button>
+          <button
+            type="button"
+            onClick={() => submit.mutate()}
+            disabled={submit.isPending || !draftReady}
+            title={!draftReady ? "Save a populated draft before submitting" : undefined}
+          >
+            {submit.isPending ? "Submitting…" : "Submit timesheet"}
+          </button>
+        </div>
+      )}
+      {uploadNotice && <p className="success-note">{uploadNotice}</p>}
+
+      {(save.error || submit.error || upload.error || clientUploadError) && (
         <p className="error" role="alert">
-          {(save.error || submit.error || upload.error)?.message}
+          {clientUploadError || (save.error || submit.error || upload.error)?.message}
         </p>
       )}
     </div>
@@ -449,6 +398,8 @@ export function Timesheets() {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const sheetFromUrl = searchParams.get("sheet");
+  const workerFromUrl = searchParams.get("worker");
+  const featureFromUrl = searchParams.get("feature");
   const [selectedId, setSelectedId] = useState<string | null>(sheetFromUrl);
   const [reviewComment, setReviewComment] = useState("");
   const [periodDate, setPeriodDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -472,23 +423,31 @@ export function Timesheets() {
   const [allEmployees, setAllEmployees] = useState(true);
   const [selectedWorkerIds, setSelectedWorkerIds] = useState<string[]>([]);
   const [filterStatus, setFilterStatus] = useState("");
-  const [filterWorkerId, setFilterWorkerId] = useState("");
+  const [filterWorkerId, setFilterWorkerId] = useState(workerFromUrl ?? "");
   const [filterStart, setFilterStart] = useState("");
   const [filterEnd, setFilterEnd] = useState("");
   const [generateNotice, setGenerateNotice] = useState<string | null>(null);
   const [generateConfirmOpen, setGenerateConfirmOpen] = useState(false);
   const [inviteNotice, setInviteNotice] = useState<string | null>(null);
-  // BUG-OPEN-TS: workers land on My timesheets (not an empty FeatureHub shell).
-  const [activeFeature, setActiveFeature] = useState<string | null>(() =>
-    sheetFromUrl ? "sheet" : isEmployee ? "manage" : null,
-  );
+  // BUG-OPEN-TS / MTWO-80: workers land on My timesheets (not an empty FeatureHub shell).
+  // Staff deep-link from Employee 360: ?feature=manage&worker=<id>
+  const [activeFeature, setActiveFeature] = useState<string | null>(() => {
+    if (sheetFromUrl) return "sheet";
+    if (featureFromUrl === "manage" || workerFromUrl) return "manage";
+    return isEmployee ? "manage" : null;
+  });
 
   const enabled = Boolean(userEmail && session?.tenantSlug);
 
   useEffect(() => {
     setSelectedId(sheetFromUrl);
+    if (workerFromUrl) setFilterWorkerId(workerFromUrl);
     if (sheetFromUrl) {
       setActiveFeature("sheet");
+      return;
+    }
+    if (featureFromUrl === "manage" || workerFromUrl) {
+      setActiveFeature("manage");
       return;
     }
     // Keep workers on the list when the sheet query is cleared; admins return to hub.
@@ -497,7 +456,7 @@ export function Timesheets() {
       if (current == null && isEmployee) return "manage";
       return current;
     });
-  }, [sheetFromUrl, isEmployee]);
+  }, [sheetFromUrl, workerFromUrl, featureFromUrl, isEmployee]);
 
   const selectSheet = (id: string | null) => {
     setSelectedId(id);
@@ -1419,8 +1378,7 @@ export function Timesheets() {
             </dl>
             {selected.data.entries.length === 0 ? (
               <p className="muted" role="status">
-                No day rows yet for this period. The grid below lets you enter hours for weekdays,
-                then save draft.
+                No day rows yet for this period. Enter hours for weekdays below, then save draft.
               </p>
             ) : null}
             <Editor

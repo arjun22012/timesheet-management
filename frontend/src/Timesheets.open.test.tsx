@@ -32,6 +32,7 @@ const api = vi.hoisted(() => ({
   listTimesheetReviews: vi.fn(),
   listTimesheetNotifications: vi.fn(),
   listTimesheetAssignments: vi.fn(),
+  listTimesheetDocuments: vi.fn(),
   listWorkers: vi.fn(),
   listStaff: vi.fn(),
 }));
@@ -121,6 +122,7 @@ describe("Timesheets worker open path (BUG-OPEN-TS)", () => {
     api.listTimesheetReviews.mockResolvedValue([]);
     api.listTimesheetNotifications.mockResolvedValue([]);
     api.listTimesheetAssignments.mockResolvedValue([]);
+    api.listTimesheetDocuments.mockResolvedValue([]);
     api.listWorkers.mockResolvedValue([]);
     api.listStaff.mockResolvedValue([]);
   });
@@ -173,8 +175,11 @@ describe("Timesheets worker open path (BUG-OPEN-TS)", () => {
       default_project_code: "DEMO",
     });
     await waitFor(() => expect(api.getTimesheet).toHaveBeenCalledWith("sheet-1", "padma@example.com"));
-    expect(await screen.findByText(/Fill the weekday grid/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Enter the number of hours for each weekday/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Save draft/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Hours for 2026-12-01/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Check-in/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/PDF attachment \(optional\)/i)).toBeInTheDocument();
   });
 
   it("surfaces an error when sheet open fails", async () => {
