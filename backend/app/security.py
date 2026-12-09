@@ -110,7 +110,11 @@ def parse_uuid(value: str) -> uuid.UUID:
         raise HTTPException(status_code=404, detail="Resource not found") from error
 
 
-def persona_from_actor(actor: Actor, membership_role: str | None) -> str:
+def persona_from_actor(
+    actor: Actor,
+    membership_role: str | None,
+    permissions: list[str] | None = None,
+) -> str:
     # Platform super admin stays on the credentials console even when a tenant
     # membership row exists for the same email.
     if actor.is_platform_admin:
@@ -126,7 +130,8 @@ def persona_from_actor(actor: Actor, membership_role: str | None) -> str:
     }
     if role in mapping:
         return mapping[role]
-    # Custom permission roles default to company staff chrome; UI gates by permissions.
-    if membership_role:
-        return "company_admin"
-    return "company_admin"
+    # MTWO-80: custom roles (e.g. EMP) follow granted permissions so fill-only
+    # workers open My timesheets instead of an empty company FeatureHub.
+    from app.permissions import persona_from_permissions
+
+    return persona_from_permissions(role, permissions or [])

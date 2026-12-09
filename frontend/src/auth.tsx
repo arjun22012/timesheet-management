@@ -125,13 +125,27 @@ export function RequireAuth({
     const elevated = membershipRole === "COMPANY_ADMIN" || membershipRole === "OPERATIONS_MANAGER";
     // Elevated memberships retain full company route access; custom roles use permissions via nav.
     if (!allowed.includes(membershipRole) && !(elevated && allowed.includes("COMPANY_ADMIN"))) {
+      const granted = new Set((session.permissions ?? []).map((item) => item.toLowerCase()));
       // Custom permission roles: allow company_admin persona routes when any listed role maps to
       // a permission the session holds (coarse gate; API still enforces bits).
-      const customOk =
+      const staffCustomOk =
         session.persona === "company_admin" &&
-        (session.permissions?.length ?? 0) > 0 &&
-        !allowed.every((role) => role === "WORKER" || role === "CLIENT_REVIEWER" || role === "TIMESHEET_APPROVER");
-      if (!customOk) {
+        granted.size > 0 &&
+        !allowed.every(
+          (role) =>
+            role === "WORKER" || role === "CLIENT_REVIEWER" || role === "TIMESHEET_APPROVER",
+        );
+      // MTWO-80: fill-only custom roles (e.g. EMP) map to employee persona but are not literal
+      // WORKER — still allow /timesheets when fill/read is granted and WORKER is in the route gate.
+      const workerCustomOk =
+        allowed.includes("WORKER") &&
+        (session.persona === "employee" || session.persona === "company_admin") &&
+        (granted.has("timesheets.fill") || granted.has("timesheets.read"));
+      const reviewerCustomOk =
+        allowed.includes("TIMESHEET_APPROVER") &&
+        session.persona === "timesheet_reviewer" &&
+        granted.has("timesheets.approve");
+      if (!staffCustomOk && !workerCustomOk && !reviewerCustomOk) {
         return <Navigate to={PERSONA_HOME[session.persona]} replace />;
       }
     }

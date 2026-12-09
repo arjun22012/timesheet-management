@@ -163,7 +163,11 @@ def _login_result(user: User, settings: Settings, db: Session) -> LoginResult:
     return LoginResult(
         email=user.email,
         display_name=user.display_name,
-        persona=persona_from_actor(actor, primary.role if primary else None),
+        persona=persona_from_actor(
+            actor,
+            primary.role if primary else None,
+            list(primary.permissions) if primary else [],
+        ),
         is_platform_admin=actor.is_platform_admin,
         tenant_slug=primary.tenant_slug if primary else None,
         membership_role=primary.role if primary else None,

@@ -390,7 +390,15 @@ export function Timesheets() {
   const isAdmin =
     role === "COMPANY_ADMIN" ||
     role === "OPERATIONS_MANAGER";
-  const isEmployee = persona === "employee" || role === "WORKER";
+  const permissionSet = new Set((session?.permissions ?? []).map((item) => item.toLowerCase()));
+  // MTWO-80: fill-only custom roles (e.g. EMP) must use the worker entry surface even when
+  // membershipRole is not literally WORKER / persona drift exists.
+  const isEmployee =
+    persona === "employee" ||
+    role === "WORKER" ||
+    (permissionSet.has("timesheets.fill") &&
+      !permissionSet.has("timesheets.manage") &&
+      !isAdmin);
   const isReviewer =
     persona === "timesheet_reviewer" ||
     role === "CLIENT_REVIEWER" ||
