@@ -33,7 +33,16 @@ app.add_middleware(
     allow_origins=settings.allowed_cors_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Idempotency-Key", "X-User-Email", "X-Correlation-ID", "Authorization"],
+    # If-Match is required for optimistic concurrency on timesheet/billing mutations;
+    # omitting it makes browser OPTIONS preflight return 400 and Save draft fail as CORS.
+    allow_headers=[
+        "Content-Type",
+        "Idempotency-Key",
+        "X-User-Email",
+        "X-Correlation-ID",
+        "Authorization",
+        "If-Match",
+    ],
 )
 app.include_router(router)
 app.include_router(auth_router)
