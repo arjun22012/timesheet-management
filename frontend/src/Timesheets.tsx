@@ -413,8 +413,6 @@ export function Timesheets() {
   const [periodDate, setPeriodDate] = useState(() => new Date().toISOString().slice(0, 10));
   const now = new Date();
   const [generateMode, setGenerateMode] = useState<GenerateTimesheetMode>("MONTH");
-  const [generateYear, setGenerateYear] = useState(now.getFullYear());
-  const [generateMonth, setGenerateMonth] = useState(now.getMonth() + 1);
   const [generateStart, setGenerateStart] = useState(() => {
     const year = now.getFullYear();
     const month = String(now.getMonth() + 1).padStart(2, "0");
@@ -427,7 +425,17 @@ export function Timesheets() {
     const day = String(end.getDate()).padStart(2, "0");
     return `${year}-${month}-${day}`;
   });
+  // Monthly uses start_date only (API builds 4 weekly sheets); other modes need a full range.
   const needsGenerateRange = generateMode !== "MONTH";
+  const monthlyFourWeekEnd = (() => {
+    const start = new Date(`${generateStart}T00:00:00`);
+    if (Number.isNaN(start.getTime())) return generateStart;
+    start.setDate(start.getDate() + 27);
+    const year = start.getFullYear();
+    const month = String(start.getMonth() + 1).padStart(2, "0");
+    const day = String(start.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  })();
   const [allEmployees, setAllEmployees] = useState(true);
   const [selectedWorkerIds, setSelectedWorkerIds] = useState<string[]>([]);
   const [filterStatus, setFilterStatus] = useState("");
@@ -618,9 +626,8 @@ export function Timesheets() {
       generateTimesheets(
         {
           mode: generateMode,
-          year: generateMode === "MONTH" ? generateYear : undefined,
-          month: generateMode === "MONTH" ? generateMonth : undefined,
-          start_date: needsGenerateRange ? generateStart : undefined,
+          // Monthly = 4 weekly sheets from start_date (not a calendar-month sheet).
+          start_date: generateMode === "MONTH" || needsGenerateRange ? generateStart : undefined,
           end_date: needsGenerateRange ? generateEnd : undefined,
           // GAP-02: send policy week_start instead of hard-coded Monday.
           week_start: policyWeekStart,
@@ -636,7 +643,7 @@ export function Timesheets() {
           : generateMode === "BIWEEKLY"
             ? "biweekly periods"
             : generateMode === "MONTH"
-              ? "monthly period"
+              ? "four weekly periods"
               : "custom range";
       const skipLines = (result.skip_reasons ?? []).map((item) => item.message);
       // BUG-09 / BUG-GEN-EMPTY: honest empty-generate messaging with exact skip reasons.
@@ -673,13 +680,11 @@ export function Timesheets() {
 
   const generateRangeBounds = useMemo(() => {
     if (generateMode === "MONTH") {
-      const start = `${generateYear}-${String(generateMonth).padStart(2, "0")}-01`;
-      const endDate = new Date(generateYear, generateMonth, 0);
-      const end = `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, "0")}-${String(endDate.getDate()).padStart(2, "0")}`;
-      return { start, end };
+      // Monthly covers exactly four weeks from the start date.
+      return { start: generateStart, end: monthlyFourWeekEnd };
     }
     return { start: generateStart, end: generateEnd };
-  }, [generateMode, generateYear, generateMonth, generateStart, generateEnd]);
+  }, [generateMode, generateStart, generateEnd, monthlyFourWeekEnd]);
 
   const setupOverlapsGenerateRange = (setup: {
     active: boolean;
@@ -761,15 +766,17 @@ export function Timesheets() {
           : "custom-range";
   const generatePeriodText =
     generateMode === "MONTH"
-      ? `${generateYear}-${String(generateMonth).padStart(2, "0")}`
+      ? `${generateStart} to ${monthlyFourWeekEnd} (4 weekly sheets)`
       : `${generateStart} to ${generateEnd}`;
   const generateWho = allEmployees
     ? "all eligible employees"
     : `${selectedWorkerIds.length} selected employee(s)`;
   const generateSheetHint =
-    generateMode === "WEEKLY" || generateMode === "BIWEEKLY"
-      ? `Employees will receive one timesheet per ${generateModeLabel} period clipped to the selected range.`
-      : "Each employee will receive one timesheet for the selected period.";
+    generateMode === "MONTH"
+      ? "Monthly = 4 weekly sheets from start date (not one calendar-month sheet)."
+      : generateMode === "WEEKLY" || generateMode === "BIWEEKLY"
+        ? `Employees will receive one timesheet per ${generateModeLabel} period clipped to the selected range.`
+        : "Each employee will receive one timesheet for the selected period.";
 
   function confirmGenerate() {
     if (eligibleGenerateCount === 0) {
@@ -1021,7 +1028,7 @@ export function Timesheets() {
         <FeatureDialog
           open={activeFeature === "generate"}
           title="Generate timesheets"
-          description="Create employee timesheets by weekly, biweekly, monthly, or custom range."
+          description="Create employee timesheets by weekly, biweekly, monthly (4 weeks from start), or custom range."
           onClose={closeFeature}
           wide
         >
@@ -1034,34 +1041,23 @@ export function Timesheets() {
               >
                 <option value="WEEKLY">Weekly</option>
                 <option value="BIWEEKLY">Biweekly</option>
-                <option value="MONTH">Monthly</option>
+                <option value="MONTH">Monthly (4 weeks from start)</option>
                 <option value="CUSTOM">Custom range</option>
               </select>
             </label>
             {generateMode === "MONTH" ? (
               <>
                 <label className="field">
-                  <span>Month</span>
-                  <select
-                    value={generateMonth}
-                    onChange={(event) => setGenerateMonth(Number(event.target.value))}
-                  >
-                    {Array.from({ length: 12 }, (_, index) => (
-                      <option key={index + 1} value={index + 1}>
-                        {new Date(2000, index, 1).toLocaleString(APP_LOCALE, { month: "long" })}
-                      </option>
-                    ))}
-                  </select>
+                  <span>Start date</span>
+                  <input
+                    type="date"
+                    value={generateStart}
+                    onChange={(event) => setGenerateStart(event.target.value)}
+                  />
                 </label>
                 <label className="field">
-                  <span>Year</span>
-                  <input
-                    type="number"
-                    min={2020}
-                    max={2100}
-                    value={generateYear}
-                    onChange={(event) => setGenerateYear(Number(event.target.value))}
-                  />
+                  <span>Covers through</span>
+                  <input type="date" value={monthlyFourWeekEnd} disabled readOnly />
                 </label>
               </>
             ) : (
@@ -1155,9 +1151,9 @@ export function Timesheets() {
             </button>
           </div>
           <p className="muted form-span">
-            Week alignment uses policy week_start = {policyWeekStart} (0 = Monday … 6 = Sunday).
-            Weekly and biweekly periods are clipped to your selected date range and each setup’s
-            effective dates.
+            {generateSheetHint} Week alignment uses policy week_start = {policyWeekStart} (0 =
+            Monday … 6 = Sunday). Weekly, biweekly, and monthly (4-week) periods are clipped to
+            your selected range and each setup’s effective dates.
           </p>
           {generateNotice && (
             <p

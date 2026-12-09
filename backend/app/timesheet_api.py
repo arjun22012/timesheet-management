@@ -1,4 +1,3 @@
-import calendar
 import hashlib
 import secrets
 import uuid
@@ -167,12 +166,31 @@ def generate_period_windows(
     end_date: date | None = None,
     week_start: int = 0,
 ) -> list[tuple[date, date]]:
-    """Build one or more (start, end) windows for admin timesheet generation."""
+    """Build one or more (start, end) windows for admin timesheet generation.
+
+    Product rule: Monthly = 4 weekly sheets from start_date (not one calendar-month sheet).
+    """
     if mode == "MONTH":
-        assert year is not None and month is not None
-        start = date(year, month, 1)
-        end = date(year, month, calendar.monthrange(year, month)[1])
-        return [(start, end)]
+        # Prefer explicit start_date; legacy year/month maps to the 1st of that month.
+        if start_date is None:
+            assert year is not None and month is not None
+            start_date = date(year, month, 1)
+        # Exactly four consecutive weekly windows covering start_date .. start_date+27.
+        end_date = start_date + timedelta(days=27)
+        step_days = 7
+        length_days = 6
+        cursor = aligned_period_start(start_date, week_start)
+        windows: list[tuple[date, date]] = []
+        while cursor <= end_date and len(windows) < 4:
+            window_end = cursor + timedelta(days=length_days)
+            # Same WEEKLY clip rules: never expand before start_date or past the 4-week cap.
+            clipped_start = max(cursor, start_date)
+            clipped_end = min(window_end, end_date)
+            if clipped_start <= clipped_end:
+                windows.append((clipped_start, clipped_end))
+            cursor += timedelta(days=step_days)
+        # Partial 5th week is never created (loop stops at 4 windows).
+        return windows
 
     assert start_date is not None and end_date is not None
     if mode == "CUSTOM":
@@ -181,7 +199,7 @@ def generate_period_windows(
     step_days = 7 if mode == "WEEKLY" else 14
     length_days = step_days - 1
     cursor = aligned_period_start(start_date, week_start)
-    windows: list[tuple[date, date]] = []
+    windows = []
     while cursor <= end_date:
         window_end = cursor + timedelta(days=length_days)
         # BUG-07: clip each period to the admin-selected calendar range.

@@ -129,8 +129,12 @@ class GenerateTimesheetsRequest(BaseModel):
     @model_validator(mode="after")
     def validate_range(self) -> "GenerateTimesheetsRequest":
         if self.mode == "MONTH":
-            if self.year is None or self.month is None:
-                raise ValueError("year and month are required for monthly generation")
+            # Monthly = 4 weekly sheets from start_date (not a calendar-month sheet).
+            # Prefer start_date; year+month remains for legacy clients (maps to the 1st).
+            if self.start_date is None and (self.year is None or self.month is None):
+                raise ValueError(
+                    "start_date (or year and month) is required for monthly generation"
+                )
         else:
             if self.start_date is None or self.end_date is None:
                 raise ValueError("start_date and end_date are required for this period type")
