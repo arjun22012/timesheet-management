@@ -304,7 +304,8 @@ export interface Implementation {
 export interface Vendor {
   id: string;
   client_id: string;
-  implementation_id: string;
+  /** Null when mapped directly client→vendor without an implementation. */
+  implementation_id: string | null;
   code: string;
   legal_name: string;
   trading_name?: string | null;
@@ -357,6 +358,125 @@ export const listClients = (): Promise<Client[]> => tenantRequest("/clients");
 export const listImplementations = (clientId?: string): Promise<Implementation[]> =>
   tenantRequest(`/implementations${clientId ? `?client_id=${encodeURIComponent(clientId)}` : ""}`);
 export const listVendors = (): Promise<Vendor[]> => tenantRequest("/vendors");
+
+export type WorkerDisplayLabelSetting = "employee" | "consultant";
+
+export interface TenantSettings {
+  worker_display_label: WorkerDisplayLabelSetting;
+  timezone: string;
+  locale: string;
+  currency: string;
+}
+
+export interface ClientWorkerAssociation {
+  id: string;
+  tenant_id: string;
+  client_id: string;
+  worker_id: string;
+  association_kind: "WORK" | "LEAVE";
+  status: "ACTIVE" | "LEFT" | "ON_LEAVE";
+  start_date: string;
+  end_date: string | null;
+  leave_reason: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type EntityMappingType =
+  | "CLIENT"
+  | "IMPLEMENTATION"
+  | "VENDOR"
+  | "WORKER"
+  | "PROJECT";
+
+export type EntityMappingTrack =
+  | "CLIENT_IMPLEMENTATION"
+  | "CLIENT_VENDOR"
+  | "CLIENT_WORKER"
+  | "PROJECT_LINK";
+
+export interface EntityMapping {
+  id: string;
+  tenant_id: string;
+  source_type: EntityMappingType;
+  source_id: string;
+  target_type: EntityMappingType;
+  target_id: string;
+  mapping_track: EntityMappingTrack;
+  project_id: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export const getTenantSettings = (): Promise<TenantSettings> => tenantRequest("/settings");
+
+export function updateTenantSettings(payload: {
+  worker_display_label: WorkerDisplayLabelSetting;
+}): Promise<TenantSettings> {
+  return tenantRequest("/settings", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export const listClientWorkerAssociations = (filters?: {
+  client_id?: string;
+  worker_id?: string;
+}): Promise<ClientWorkerAssociation[]> => {
+  const params = new URLSearchParams();
+  if (filters?.client_id) params.set("client_id", filters.client_id);
+  if (filters?.worker_id) params.set("worker_id", filters.worker_id);
+  const query = params.toString();
+  return tenantRequest(`/client-worker-associations${query ? `?${query}` : ""}`);
+};
+
+export function createClientWorkerAssociation(
+  payload: unknown,
+): Promise<ClientWorkerAssociation> {
+  return tenantRequest("/client-worker-associations", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateClientWorkerAssociation(
+  associationId: string,
+  payload: unknown,
+): Promise<ClientWorkerAssociation> {
+  return tenantRequest(`/client-worker-associations/${associationId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteClientWorkerAssociation(associationId: string): Promise<void> {
+  return tenantRequest(`/client-worker-associations/${associationId}`, {
+    method: "DELETE",
+  });
+}
+
+export const listEntityMappings = (filters?: {
+  project_id?: string;
+  mapping_track?: EntityMappingTrack;
+}): Promise<EntityMapping[]> => {
+  const params = new URLSearchParams();
+  if (filters?.project_id) params.set("project_id", filters.project_id);
+  if (filters?.mapping_track) params.set("mapping_track", filters.mapping_track);
+  const query = params.toString();
+  return tenantRequest(`/entity-mappings${query ? `?${query}` : ""}`);
+};
+
+export function createEntityMapping(payload: unknown): Promise<EntityMapping> {
+  return tenantRequest("/entity-mappings", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteEntityMapping(mappingId: string): Promise<void> {
+  return tenantRequest(`/entity-mappings/${mappingId}`, { method: "DELETE" });
+}
 
 export function createClient(payload: unknown): Promise<Client> {
   return tenantRequest("/clients", {

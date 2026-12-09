@@ -186,7 +186,8 @@ class ImplementationUpdate(ImplementationCreate):
 
 class VendorCreate(AddressFields, ContactFields):
     client_id: uuid.UUID
-    implementation_id: uuid.UUID
+    # Optional: omit for independent client→vendor mapping (no implementation).
+    implementation_id: uuid.UUID | None = None
     code: str = Field(min_length=2, max_length=30)
     legal_name: str = Field(min_length=2, max_length=200)
     trading_name: str | None = Field(default=None, max_length=200)

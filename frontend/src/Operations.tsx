@@ -8,28 +8,38 @@ import { z } from "zod";
 import {
   assignWorker,
   createClient,
+  createClientWorkerAssociation,
+  createEntityMapping,
   createImplementation,
   createProject,
   createVendor,
   deleteClient,
+  deleteClientWorkerAssociation,
+  deleteEntityMapping,
   deleteImplementation,
   deleteProject,
   deleteVendor,
   deleteWorkerAssignment,
+  getTenantSettings,
   getWorkerPrivate,
+  listClientWorkerAssociations,
   listClients,
+  listEntityMappings,
   listImplementations,
   listProjects,
   listTimesheetAssignments,
   listVendors,
   listWorkers,
   updateClient,
+  updateClientWorkerAssociation,
   updateImplementation,
   updateProject,
+  updateTenantSettings,
   updateVendor,
   updateWorkerAssignment,
   uploadProjectDocument,
   type Client,
+  type EntityMappingType,
   type Implementation,
   type Project,
   type Vendor,
@@ -44,6 +54,7 @@ import {
   formatFeatureCode,
   type FeatureTile,
 } from "./FeatureWorkspace";
+import { workerLabel } from "./workerLabel";
 
 const phone = z.string().regex(/^\+[1-9]\d{7,14}$/, "Use E.164 format").or(z.literal(""));
 const optionalUrl = z.url("Enter a complete URL").or(z.literal(""));
@@ -116,7 +127,8 @@ const implementationSchema = z
 const vendorSchema = z
   .object({
     client_id: z.uuid("Select a client"),
-    implementation_id: z.uuid("Select an implementation"),
+    // Empty = independent client→vendor track (no implementation).
+    implementation_id: z.uuid("Select an implementation").or(z.literal("")),
     code,
     legal_name: z.string().min(2),
     trading_name: z.string(),
@@ -263,7 +275,7 @@ function implementationToForm(item: Implementation): ImplementationForm {
 function vendorToForm(item: Vendor): VendorForm {
   return {
     client_id: item.client_id,
-    implementation_id: item.implementation_id,
+    implementation_id: item.implementation_id ?? "",
     code: item.code,
     legal_name: item.legal_name,
     trading_name: blank(item.trading_name),
@@ -988,6 +1000,7 @@ const vendorFormDefaults: Partial<VendorForm> = {
 function buildVendorPayload(value: VendorForm) {
   return {
     ...value,
+    implementation_id: value.implementation_id || null,
     technology_products: value.technology_products_text
       .split(",")
       .map((item) => item.trim())
@@ -1062,7 +1075,7 @@ export function VendorsPage() {
       {
         id: "create",
         title: "Create vendor",
-        description: "Link vendor services to a client and implementation.",
+        description: "Map a vendor to a client; implementation is optional.",
       },
       {
         id: "list",
@@ -1094,7 +1107,7 @@ export function VendorsPage() {
       <FeatureDialog
         open={activeFeature === "create"}
         title={editingId ? "Edit vendor" : "Create vendor"}
-        description="Link vendor services to client and implementation."
+        description="Client→vendor mapping is independent. Leave implementation blank for a direct link."
         onClose={() => {
           setActiveFeature(null);
           setEditingId(null);
@@ -1107,7 +1120,9 @@ export function VendorsPage() {
       >
         <div className="form-section-heading">
           <h2>1. Vendor assignment</h2>
-          <p className="muted">Link vendor services to client and implementation.</p>
+          <p className="muted">
+            Map vendor services to a client. Implementation is optional (commercial chain only).
+          </p>
         </div>
         <Field label="Client" error={form.formState.errors.client_id?.message}>
           <select {...form.register("client_id")}>
@@ -1119,9 +1134,12 @@ export function VendorsPage() {
             ))}
           </select>
         </Field>
-        <Field label="Implementation" error={form.formState.errors.implementation_id?.message}>
+        <Field
+          label="Implementation (optional)"
+          error={form.formState.errors.implementation_id?.message}
+        >
           <select {...form.register("implementation_id")} disabled={!selectedClient}>
-            <option value="">Select implementation</option>
+            <option value="">None — direct client→vendor</option>
             {implementations.data?.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
@@ -1315,6 +1333,9 @@ export function MappingPage() {
   const [pendingProjectDeleteId, setPendingProjectDeleteId] = useState<string | null>(null);
   const [editingAssignmentId, setEditingAssignmentId] = useState<string | null>(null);
   const [pendingAssignmentDeleteId, setPendingAssignmentDeleteId] = useState<string | null>(null);
+  const [pendingAssocDeleteId, setPendingAssocDeleteId] = useState<string | null>(null);
+  const [pendingEdgeDeleteId, setPendingEdgeDeleteId] = useState<string | null>(null);
+  const [editingAssocId, setEditingAssocId] = useState<string | null>(null);
   const email = session?.email ?? "";
   const queryClient = useQueryClient();
   // PERF-03: skip commercial-graph fetches until a data feature tile is open.
@@ -1323,36 +1344,172 @@ export function MappingPage() {
   const needLinks = activeFeature === "links" || activeFeature === "assign";
   const needProject = activeFeature === "project";
   const needAssign = activeFeature === "assign";
+  const needTrackImpl = activeFeature === "track-impl";
+  const needTrackVendor = activeFeature === "track-vendor";
+  const needTrackWorker = activeFeature === "track-worker";
+  const needProjectEdges = activeFeature === "project-edges";
+  const needLabel = activeFeature === "labels";
   const clients = useQuery({
     queryKey: ["acme-demo", "clients"],
     queryFn: listClients,
     // P0-2: links dialog resolves client names.
-    enabled: needChains || needProject || needLinks,
+    enabled:
+      needChains ||
+      needProject ||
+      needLinks ||
+      needTrackImpl ||
+      needTrackVendor ||
+      needTrackWorker ||
+      needProjectEdges,
   });
   const implementations = useQuery({
     queryKey: ["acme-demo", "implementations"],
     queryFn: () => listImplementations(),
-    enabled: needChains || needProject,
+    enabled: needChains || needProject || needTrackImpl || needProjectEdges,
   });
   const vendors = useQuery({
     queryKey: ["acme-demo", "vendors"],
     queryFn: listVendors,
-    enabled: needChains || needProject,
+    enabled: needChains || needProject || needTrackVendor || needProjectEdges,
   });
   const projects = useQuery({
     queryKey: ["acme-demo", "projects"],
     queryFn: listProjects,
-    enabled: needChains || needProject || needAssign || needLinks || activeFeature === "docs",
+    enabled:
+      needChains ||
+      needProject ||
+      needAssign ||
+      needLinks ||
+      needProjectEdges ||
+      activeFeature === "docs",
   });
   const workers = useQuery({
     queryKey: ["acme-demo", "workers"],
     queryFn: listWorkers,
-    enabled: needLinks || needAssign,
+    enabled: needLinks || needAssign || needTrackWorker || needProjectEdges,
   });
   const assignments = useQuery({
     queryKey: ["timesheet-assignments", email, session?.tenantSlug],
     queryFn: () => listTimesheetAssignments(email),
     enabled: Boolean(email && session?.tenantSlug) && (needLinks || needAssign),
+  });
+  const tenantSettings = useQuery({
+    queryKey: ["tenant-settings", session?.tenantSlug],
+    queryFn: getTenantSettings,
+    enabled: Boolean(session?.tenantSlug),
+  });
+  const personNoun = workerLabel(tenantSettings.data?.worker_display_label);
+  const PersonNoun = workerLabel(tenantSettings.data?.worker_display_label, {
+    capitalize: true,
+  });
+  const personNouns = workerLabel(tenantSettings.data?.worker_display_label, {
+    plural: true,
+  });
+  const associations = useQuery({
+    queryKey: ["client-worker-associations", session?.tenantSlug],
+    queryFn: () => listClientWorkerAssociations(),
+    enabled: needTrackWorker,
+  });
+  const entityMappings = useQuery({
+    queryKey: ["entity-mappings", session?.tenantSlug],
+    queryFn: () => listEntityMappings(),
+    enabled: needProjectEdges || needTrackImpl || needTrackVendor,
+  });
+  const [assocForm, setAssocForm] = useState({
+    client_id: "",
+    worker_id: "",
+    association_kind: "WORK" as "WORK" | "LEAVE",
+    status: "ACTIVE" as "ACTIVE" | "LEFT" | "ON_LEAVE",
+    start_date: "",
+    end_date: "",
+    leave_reason: "",
+    notes: "",
+  });
+  const [edgeForm, setEdgeForm] = useState({
+    source_type: "CLIENT" as EntityMappingType,
+    source_id: "",
+    target_type: "VENDOR" as EntityMappingType,
+    target_id: "",
+    mapping_track: "PROJECT_LINK" as
+      | "CLIENT_IMPLEMENTATION"
+      | "CLIENT_VENDOR"
+      | "CLIENT_WORKER"
+      | "PROJECT_LINK",
+    project_id: "",
+    notes: "",
+  });
+  const [labelDraft, setLabelDraft] = useState<"employee" | "consultant">("employee");
+  useEffect(() => {
+    if (tenantSettings.data?.worker_display_label) {
+      setLabelDraft(tenantSettings.data.worker_display_label);
+    }
+  }, [tenantSettings.data?.worker_display_label]);
+  const assocMutation = useMutation({
+    mutationFn: () => {
+      const payload = {
+        ...assocForm,
+        end_date: assocForm.end_date || null,
+        leave_reason: assocForm.leave_reason || null,
+        notes: assocForm.notes || null,
+      };
+      return editingAssocId
+        ? updateClientWorkerAssociation(editingAssocId, payload)
+        : createClientWorkerAssociation(payload);
+    },
+    onSuccess: () => {
+      setEditingAssocId(null);
+      setAssocForm({
+        client_id: "",
+        worker_id: "",
+        association_kind: "WORK",
+        status: "ACTIVE",
+        start_date: "",
+        end_date: "",
+        leave_reason: "",
+        notes: "",
+      });
+      queryClient.invalidateQueries({ queryKey: ["client-worker-associations"] });
+    },
+  });
+  const deleteAssocMutation = useMutation({
+    mutationFn: (id: string) => deleteClientWorkerAssociation(id),
+    onSuccess: () => {
+      setPendingAssocDeleteId(null);
+      queryClient.invalidateQueries({ queryKey: ["client-worker-associations"] });
+    },
+  });
+  const edgeMutation = useMutation({
+    mutationFn: () =>
+      createEntityMapping({
+        ...edgeForm,
+        project_id: edgeForm.project_id || null,
+        notes: edgeForm.notes || null,
+      }),
+    onSuccess: () => {
+      setEdgeForm({
+        source_type: "CLIENT",
+        source_id: "",
+        target_type: "VENDOR",
+        target_id: "",
+        mapping_track: "PROJECT_LINK",
+        project_id: "",
+        notes: "",
+      });
+      queryClient.invalidateQueries({ queryKey: ["entity-mappings"] });
+    },
+  });
+  const deleteEdgeMutation = useMutation({
+    mutationFn: (id: string) => deleteEntityMapping(id),
+    onSuccess: () => {
+      setPendingEdgeDeleteId(null);
+      queryClient.invalidateQueries({ queryKey: ["entity-mappings"] });
+    },
+  });
+  const labelMutation = useMutation({
+    mutationFn: () => updateTenantSettings({ worker_display_label: labelDraft }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["tenant-settings"] });
+    },
   });
 
   const projectForm = useForm<ProjectForm>({
@@ -1511,7 +1668,27 @@ export function MappingPage() {
       {
         id: "guide",
         title: "How mapping works",
-        description: "Client → implementation → vendor → project, then worker allocation.",
+        description: "Three independent client tracks, plus optional commercial project chains.",
+      },
+      {
+        id: "track-impl",
+        title: "Client → implementation",
+        description: "Independent implementation mapping (no vendor or person required).",
+      },
+      {
+        id: "track-vendor",
+        title: "Client → vendor",
+        description: "Independent vendor mapping — separate from person associations.",
+      },
+      {
+        id: "track-worker",
+        title: `Client → ${personNoun}`,
+        description: `Map clients to ${personNouns} for work or leave — separate from vendors.`,
+      },
+      {
+        id: "project-edges",
+        title: "Project entity links",
+        description: "Map entities over a project independently; cycles allowed.",
       },
       {
         id: "chains",
@@ -1521,8 +1698,8 @@ export function MappingPage() {
       },
       {
         id: "links",
-        title: "Worker links",
-        description: "Manage worker ↔ project ↔ client assignments.",
+        title: `${PersonNoun} project links`,
+        description: `Manage ${personNoun} ↔ project ↔ client timesheet assignments.`,
       },
       {
         id: "project",
@@ -1531,8 +1708,13 @@ export function MappingPage() {
       },
       {
         id: "assign",
-        title: "Assign worker",
-        description: "Link an employee to a project for timesheets.",
+        title: `Assign ${personNoun}`,
+        description: `Link a ${personNoun} to a project for timesheets.`,
+      },
+      {
+        id: "labels",
+        title: "Person label",
+        description: "Show consultant or employee in the UI (API ids stay worker_*).",
       },
       {
         id: "docs",
@@ -1540,7 +1722,7 @@ export function MappingPage() {
         description: "Upload project contract files.",
       },
     ],
-    [projects.data],
+    [projects.data, personNoun, personNouns, PersonNoun],
   );
 
   const clientName = (id: string) =>
@@ -1560,11 +1742,42 @@ export function MappingPage() {
       : id.slice(0, 8);
   };
 
+  const edgeEntityOptions = (type: EntityMappingType) => {
+    if (type === "CLIENT") {
+      return (clients.data ?? []).map((item) => ({
+        id: item.id,
+        label: item.display_name,
+      }));
+    }
+    if (type === "IMPLEMENTATION") {
+      return (implementations.data ?? []).map((item) => ({
+        id: item.id,
+        label: item.name,
+      }));
+    }
+    if (type === "VENDOR") {
+      return (vendors.data ?? []).map((item) => ({
+        id: item.id,
+        label: item.legal_name,
+      }));
+    }
+    if (type === "WORKER") {
+      return (workers.data ?? []).map((item) => ({
+        id: item.id,
+        label: `${item.legal_first_name} ${item.legal_last_name}`,
+      }));
+    }
+    return (projects.data ?? []).map((item) => ({
+      id: item.id,
+      label: `${item.name} (${item.code})`,
+    }));
+  };
+
   return (
     <OnboardingPage
       current="mapping"
       title="Mapping"
-      subtitle="Choose a mapping feature below to review chains, create projects, assign workers, or attach contracts."
+      subtitle={`Three independent client tracks (implementation, vendor, ${personNoun}), project entity links, and optional commercial chains.`}
     >
       <FeatureHub
         tiles={mappingTiles}
@@ -1575,6 +1788,7 @@ export function MappingPage() {
           else {
             setEditingProjectId(null);
             setEditingAssignmentId(null);
+            setEditingAssocId(null);
             setActiveFeature(id);
           }
         }}
@@ -1583,11 +1797,13 @@ export function MappingPage() {
       <FeatureDialog
         open={activeFeature === "guide"}
         title="How mapping works"
-        description="Client → Implementation → Vendor → Project, then Worker → Project (inherits client)."
+        description="Three fully separate client tracks, plus optional commercial chains for timesheets."
         onClose={() => setActiveFeature(null)}
       >
         <p className="muted">
-          Create masters under Clients, Implementations, and Vendors first when needed.
+          Client→implementation, client→vendor, and client→{personNoun} are independent. Vendor and{" "}
+          {personNoun} tracks do not share a path. Commercial Client→Impl→Vendor→Project remains
+          available for timesheet setups. Project entity links can form cycles.
         </p>
         <p className="feature-dialog-section-label">Related pages</p>
         <FeatureDialogLinks
@@ -1595,7 +1811,7 @@ export function MappingPage() {
             { to: "/operations/clients", label: "Clients" },
             { to: "/operations/implementations", label: "Implementations" },
             { to: "/operations/vendors", label: "Vendors" },
-            { to: "/workforce/employees", label: "Employees" },
+            { to: "/workforce/employees", label: `${PersonNoun}s` },
           ]}
         />
       </FeatureDialog>
@@ -1642,7 +1858,7 @@ export function MappingPage() {
 
       <FeatureDialog
         open={activeFeature === "links"}
-        title="Worker ↔ project ↔ client"
+        title={`${PersonNoun} ↔ project ↔ client`}
         description="Active assignments used for timesheet setups."
         onClose={() => setActiveFeature(null)}
         wide
@@ -1656,8 +1872,8 @@ export function MappingPage() {
         {!assignments.isLoading && (
           <FeatureManageableRecords
             label="Assignments"
-            emptyMessage="No worker assignments yet. Assign a worker to create one."
-            addLabel="Assign worker"
+            emptyMessage={`No ${personNoun} assignments yet. Assign a ${personNoun} to create one.`}
+            addLabel={`Assign ${personNoun}`}
             onAdd={openCreateAssignment}
             onEdit={openEditAssignment}
             onDelete={setPendingAssignmentDeleteId}
@@ -1673,6 +1889,458 @@ export function MappingPage() {
             }))}
           />
         )}
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={activeFeature === "track-impl"}
+        title="Client → implementation"
+        description="Independent track — no vendor or person required."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
+        <p className="muted">
+          Implementations already map to a client when created. Review the current links here, or
+          open Implementations to add another.
+        </p>
+        <FeatureManageableRecords
+          label="Client–implementation maps"
+          emptyMessage="No implementations yet."
+          addLabel="Open implementations"
+          onAdd={() => {
+            window.location.assign("/operations/implementations");
+          }}
+          records={(implementations.data ?? []).map((item) => ({
+            id: item.id,
+            title: item.name,
+            meta: [
+              { label: "Code", value: item.code },
+              { label: "Client", value: clientName(item.client_id) },
+              { label: "Status", value: item.status },
+            ],
+          }))}
+        />
+        <p className="feature-dialog-section-label">Directed edges (optional)</p>
+        <p className="muted">
+          {(entityMappings.data ?? []).filter((e) => e.mapping_track === "CLIENT_IMPLEMENTATION")
+            .length || 0}{" "}
+          CLIENT_IMPLEMENTATION edges recorded.
+        </p>
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={activeFeature === "track-vendor"}
+        title="Client → vendor"
+        description="Independent vendor track — fully separate from person mapping."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
+        <FeatureManageableRecords
+          label="Client–vendor maps"
+          emptyMessage="No vendors yet. Create one with or without an implementation."
+          addLabel="Open vendors"
+          onAdd={() => {
+            window.location.assign("/operations/vendors");
+          }}
+          records={(vendors.data ?? []).map((item) => ({
+            id: item.id,
+            title: item.legal_name,
+            meta: [
+              { label: "Code", value: item.code },
+              { label: "Client", value: clientName(item.client_id) },
+              {
+                label: "Implementation",
+                value: item.implementation_id
+                  ? implementationName(item.implementation_id)
+                  : "Direct (none)",
+              },
+            ],
+          }))}
+        />
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={activeFeature === "track-worker"}
+        title={`Client → ${personNoun}`}
+        description={`Associate ${personNouns} who work or leave with a client. Separate from the vendor track.`}
+        onClose={() => {
+          setActiveFeature(null);
+          setEditingAssocId(null);
+        }}
+        wide
+      >
+        {!associations.isLoading && (
+          <FeatureManageableRecords
+            label={`${PersonNoun} associations`}
+            emptyMessage={`No client–${personNoun} associations yet.`}
+            addLabel={`Map ${personNoun}`}
+            onAdd={() => {
+              setEditingAssocId(null);
+              setAssocForm({
+                client_id: "",
+                worker_id: "",
+                association_kind: "WORK",
+                status: "ACTIVE",
+                start_date: "",
+                end_date: "",
+                leave_reason: "",
+                notes: "",
+              });
+            }}
+            onEdit={(id) => {
+              const row = associations.data?.find((item) => item.id === id);
+              if (!row) return;
+              setEditingAssocId(id);
+              setAssocForm({
+                client_id: row.client_id,
+                worker_id: row.worker_id,
+                association_kind: row.association_kind,
+                status: row.status,
+                start_date: dateInput(row.start_date),
+                end_date: dateInput(row.end_date),
+                leave_reason: row.leave_reason ?? "",
+                notes: row.notes ?? "",
+              });
+            }}
+            onDelete={setPendingAssocDeleteId}
+            busyId={deleteAssocMutation.isPending ? pendingAssocDeleteId : null}
+            records={associations.data?.map((row) => ({
+              id: row.id,
+              title: workerName(row.worker_id),
+              meta: [
+                { label: "Client", value: clientName(row.client_id) },
+                { label: "Kind", value: row.association_kind },
+                { label: "Status", value: row.status },
+                { label: "End", value: row.end_date ?? "—" },
+              ],
+            }))}
+          />
+        )}
+        <form
+          className="form-grid"
+          onSubmit={(event) => {
+            event.preventDefault();
+            assocMutation.mutate();
+          }}
+        >
+          <Field label="Client">
+            <select
+              value={assocForm.client_id}
+              onChange={(event) =>
+                setAssocForm((current) => ({ ...current, client_id: event.target.value }))
+              }
+              required
+            >
+              <option value="">Select client</option>
+              {(clients.data ?? []).map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.display_name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label={PersonNoun}>
+            <select
+              value={assocForm.worker_id}
+              onChange={(event) =>
+                setAssocForm((current) => ({ ...current, worker_id: event.target.value }))
+              }
+              required
+            >
+              <option value="">Select {personNoun}</option>
+              {(workers.data ?? []).map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.legal_first_name} {item.legal_last_name} ({item.employee_number})
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Association kind">
+            <select
+              value={assocForm.association_kind}
+              onChange={(event) =>
+                setAssocForm((current) => ({
+                  ...current,
+                  association_kind: event.target.value as "WORK" | "LEAVE",
+                }))
+              }
+            >
+              <option value="WORK">Work</option>
+              <option value="LEAVE">Leave</option>
+            </select>
+          </Field>
+          <Field label="Status">
+            <select
+              value={assocForm.status}
+              onChange={(event) =>
+                setAssocForm((current) => ({
+                  ...current,
+                  status: event.target.value as "ACTIVE" | "LEFT" | "ON_LEAVE",
+                }))
+              }
+            >
+              <option value="ACTIVE">Active</option>
+              <option value="ON_LEAVE">On leave</option>
+              <option value="LEFT">Left</option>
+            </select>
+          </Field>
+          <Field label="Start date">
+            <input
+              type="date"
+              value={assocForm.start_date}
+              onChange={(event) =>
+                setAssocForm((current) => ({ ...current, start_date: event.target.value }))
+              }
+              required
+            />
+          </Field>
+          <Field label="End date">
+            <input
+              type="date"
+              value={assocForm.end_date}
+              onChange={(event) =>
+                setAssocForm((current) => ({ ...current, end_date: event.target.value }))
+              }
+            />
+          </Field>
+          <Field label="Leave reason">
+            <input
+              value={assocForm.leave_reason}
+              onChange={(event) =>
+                setAssocForm((current) => ({ ...current, leave_reason: event.target.value }))
+              }
+            />
+          </Field>
+          <Field label="Notes">
+            <input
+              value={assocForm.notes}
+              onChange={(event) =>
+                setAssocForm((current) => ({ ...current, notes: event.target.value }))
+              }
+            />
+          </Field>
+          {assocMutation.error && (
+            <p className="error" role="alert">
+              {(assocMutation.error as Error).message}
+            </p>
+          )}
+          {assocMutation.isSuccess && (
+            <SuccessMessage text={editingAssocId ? "Association updated." : "Association saved."} />
+          )}
+          <button type="submit" disabled={assocMutation.isPending}>
+            {assocMutation.isPending
+              ? "Saving…"
+              : editingAssocId
+                ? "Save association"
+                : `Save client→${personNoun} map`}
+          </button>
+        </form>
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={activeFeature === "project-edges"}
+        title="Project entity links"
+        description="Create directed mappings over a project without requiring the commercial chain. Cycles (A→B and B→A) are allowed."
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
+        <FeatureManageableRecords
+          label="Entity edges"
+          emptyMessage="No project entity links yet."
+          addLabel="Clear form"
+          onAdd={() =>
+            setEdgeForm({
+              source_type: "CLIENT",
+              source_id: "",
+              target_type: "VENDOR",
+              target_id: "",
+              mapping_track: "PROJECT_LINK",
+              project_id: "",
+              notes: "",
+            })
+          }
+          onDelete={setPendingEdgeDeleteId}
+          busyId={deleteEdgeMutation.isPending ? pendingEdgeDeleteId : null}
+          records={(entityMappings.data ?? []).map((row) => ({
+            id: row.id,
+            title: `${row.source_type} → ${row.target_type}`,
+            meta: [
+              { label: "Track", value: row.mapping_track },
+              {
+                label: "Project",
+                value: row.project_id ? projectName(row.project_id) : "—",
+              },
+              { label: "Source", value: row.source_id.slice(0, 8) },
+              { label: "Target", value: row.target_id.slice(0, 8) },
+            ],
+          }))}
+        />
+        <form
+          className="form-grid"
+          onSubmit={(event) => {
+            event.preventDefault();
+            edgeMutation.mutate();
+          }}
+        >
+          <Field label="Project (optional scope)">
+            <select
+              value={edgeForm.project_id}
+              onChange={(event) =>
+                setEdgeForm((current) => ({ ...current, project_id: event.target.value }))
+              }
+            >
+              <option value="">No project scope</option>
+              {(projects.data ?? []).map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name} ({item.code})
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Mapping track">
+            <select
+              value={edgeForm.mapping_track}
+              onChange={(event) =>
+                setEdgeForm((current) => ({
+                  ...current,
+                  mapping_track: event.target.value as typeof edgeForm.mapping_track,
+                }))
+              }
+            >
+              <option value="PROJECT_LINK">PROJECT_LINK</option>
+              <option value="CLIENT_IMPLEMENTATION">CLIENT_IMPLEMENTATION</option>
+              <option value="CLIENT_VENDOR">CLIENT_VENDOR</option>
+              <option value="CLIENT_WORKER">CLIENT_WORKER</option>
+            </select>
+          </Field>
+          <Field label="Source type">
+            <select
+              value={edgeForm.source_type}
+              onChange={(event) =>
+                setEdgeForm((current) => ({
+                  ...current,
+                  source_type: event.target.value as EntityMappingType,
+                  source_id: "",
+                }))
+              }
+            >
+              {(["CLIENT", "IMPLEMENTATION", "VENDOR", "WORKER", "PROJECT"] as const).map(
+                (type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ),
+              )}
+            </select>
+          </Field>
+          <Field label="Source">
+            <select
+              value={edgeForm.source_id}
+              onChange={(event) =>
+                setEdgeForm((current) => ({ ...current, source_id: event.target.value }))
+              }
+              required
+            >
+              <option value="">Select source</option>
+              {edgeEntityOptions(edgeForm.source_type).map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Target type">
+            <select
+              value={edgeForm.target_type}
+              onChange={(event) =>
+                setEdgeForm((current) => ({
+                  ...current,
+                  target_type: event.target.value as EntityMappingType,
+                  target_id: "",
+                }))
+              }
+            >
+              {(["CLIENT", "IMPLEMENTATION", "VENDOR", "WORKER", "PROJECT"] as const).map(
+                (type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ),
+              )}
+            </select>
+          </Field>
+          <Field label="Target">
+            <select
+              value={edgeForm.target_id}
+              onChange={(event) =>
+                setEdgeForm((current) => ({ ...current, target_id: event.target.value }))
+              }
+              required
+            >
+              <option value="">Select target</option>
+              {edgeEntityOptions(edgeForm.target_type).map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Notes">
+            <input
+              value={edgeForm.notes}
+              onChange={(event) =>
+                setEdgeForm((current) => ({ ...current, notes: event.target.value }))
+              }
+            />
+          </Field>
+          {edgeMutation.error && (
+            <p className="error" role="alert">
+              {(edgeMutation.error as Error).message}
+            </p>
+          )}
+          {edgeMutation.isSuccess && <SuccessMessage text="Entity mapping edge saved." />}
+          <button type="submit" disabled={edgeMutation.isPending}>
+            {edgeMutation.isPending ? "Saving…" : "Save directed edge"}
+          </button>
+        </form>
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={activeFeature === "labels"}
+        title="Person label"
+        description="UI copy only — API identifiers remain worker_*."
+        onClose={() => setActiveFeature(null)}
+      >
+        <form
+          className="form-grid"
+          onSubmit={(event) => {
+            event.preventDefault();
+            labelMutation.mutate();
+          }}
+        >
+          <Field label="Display as">
+            <select
+              value={labelDraft}
+              onChange={(event) =>
+                setLabelDraft(event.target.value as "employee" | "consultant")
+              }
+            >
+              <option value="employee">Employee</option>
+              <option value="consultant">Consultant</option>
+            </select>
+          </Field>
+          <p className="muted">
+            Preview: “Assign {workerLabel(labelDraft)}” / “{workerLabel(labelDraft, { plural: true })}”
+          </p>
+          {labelMutation.error && (
+            <p className="error" role="alert">
+              {(labelMutation.error as Error).message}
+            </p>
+          )}
+          {labelMutation.isSuccess && <SuccessMessage text="Label setting saved." />}
+          <button type="submit" disabled={labelMutation.isPending}>
+            {labelMutation.isPending ? "Saving…" : "Save label"}
+          </button>
+        </form>
       </FeatureDialog>
 
       <FeatureDialog
@@ -1789,11 +2457,6 @@ export function MappingPage() {
               text={editingProjectId ? "Project updated." : "Project mapped and saved."}
             />
           )}
-          {projectMutation.error && (
-            <p className="error" role="alert">
-              {projectMutation.error.message}
-            </p>
-          )}
           <button type="submit" disabled={projectMutation.isPending}>
             {projectMutation.isPending
               ? "Saving project…"
@@ -1807,8 +2470,12 @@ export function MappingPage() {
 
       <FeatureDialog
         open={activeFeature === "assign"}
-        title={editingAssignmentId ? "Edit worker assignment" : "Assign worker to project"}
-        description="Link an employee to a project. The assignment stores worker → project → client for timesheet setups. Visa expiry is suggested as the end date when available."
+        title={
+          editingAssignmentId
+            ? `Edit ${personNoun} assignment`
+            : `Assign ${personNoun} to project`
+        }
+        description={`Link a ${personNoun} to a project. The assignment stores ${personNoun} → project → client for timesheet setups. Visa expiry is suggested as the end date when available.`}
         onClose={() => {
           setActiveFeature(null);
           setEditingAssignmentId(null);
@@ -1820,9 +2487,9 @@ export function MappingPage() {
         onSubmit={assignment.handleSubmit((value) => assignmentMutation.mutate(value))}
       >
         <div className="form-grid">
-          <Field label="Employee">
+          <Field label={PersonNoun}>
             <select {...assignment.register("worker_id")}>
-              <option value="">Select employee</option>
+              <option value="">Select {personNoun}</option>
               {workers.data?.map((worker) => (
                 <option key={worker.id} value={worker.id}>
                   {worker.legal_first_name} {worker.legal_last_name} ({worker.employee_number})
@@ -1877,7 +2544,7 @@ export function MappingPage() {
               text={
                 editingAssignmentId
                   ? "Assignment updated."
-                  : "Worker mapped to project and client."
+                  : `${PersonNoun} mapped to project and client.`
               }
             />
           )}
@@ -1886,7 +2553,7 @@ export function MappingPage() {
               ? "Saving…"
               : editingAssignmentId
                 ? "Save assignment"
-                : "Assign worker"}
+                : `Assign ${personNoun}`}
           </button>
         </div>
       </form>
@@ -1927,7 +2594,7 @@ export function MappingPage() {
         description={
           pendingAssignmentDelete
             ? `Remove assignment for ${workerName(pendingAssignmentDelete.worker_id)} on ${projectName(pendingAssignmentDelete.project_id)}?`
-            : "Remove this worker assignment?"
+            : `Remove this ${personNoun} assignment?`
         }
         busy={deleteAssignmentMutation.isPending}
         error={deleteAssignmentMutation.error?.message}
@@ -1940,6 +2607,38 @@ export function MappingPage() {
           if (!deleteAssignmentMutation.isPending) {
             setPendingAssignmentDeleteId(null);
             deleteAssignmentMutation.reset();
+          }
+        }}
+      />
+      <FeatureConfirmDialog
+        open={Boolean(pendingAssocDeleteId)}
+        title={`Delete ${personNoun} association`}
+        description={`Remove this client→${personNoun} association?`}
+        busy={deleteAssocMutation.isPending}
+        error={deleteAssocMutation.error?.message}
+        onConfirm={() => {
+          if (pendingAssocDeleteId) deleteAssocMutation.mutate(pendingAssocDeleteId);
+        }}
+        onClose={() => {
+          if (!deleteAssocMutation.isPending) {
+            setPendingAssocDeleteId(null);
+            deleteAssocMutation.reset();
+          }
+        }}
+      />
+      <FeatureConfirmDialog
+        open={Boolean(pendingEdgeDeleteId)}
+        title="Delete entity mapping"
+        description="Remove this directed mapping edge?"
+        busy={deleteEdgeMutation.isPending}
+        error={deleteEdgeMutation.error?.message}
+        onConfirm={() => {
+          if (pendingEdgeDeleteId) deleteEdgeMutation.mutate(pendingEdgeDeleteId);
+        }}
+        onClose={() => {
+          if (!deleteEdgeMutation.isPending) {
+            setPendingEdgeDeleteId(null);
+            deleteEdgeMutation.reset();
           }
         }}
       />

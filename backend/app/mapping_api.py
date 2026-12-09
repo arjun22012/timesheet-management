@@ -1,0 +1,401 @@
+"""Independent client mapping tracks + project-level / cyclic entity edges."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.mapping_schemas import (
+    ClientWorkerAssociationCreate,
+    ClientWorkerAssociationRead,
+    ClientWorkerAssociationUpdate,
+    EntityMappingCreate,
+    EntityMappingRead,
+    TenantSettingsRead,
+    TenantSettingsUpdate,
+)
+from app.models import AuditEvent, Client, Implementation, Tenant, Vendor
+from app.permissions import require_permission
+from app.security import Actor, get_actor, resolve_tenant
+from app.workforce_models import ClientWorkerAssociation, EntityMapping, Project, Worker
+
+router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["client mapping tracks"])
+
+ENTITY_TYPES = frozenset({"CLIENT", "IMPLEMENTATION", "VENDOR", "WORKER", "PROJECT"})
+
+
+def _require_mapping(db: Session, membership) -> None:
+    require_permission(
+        db,
+        membership,
+        "operations.mapping",
+        detail="Mapping permission required",
+    )
+
+
+def _require_configure(db: Session, membership) -> None:
+    require_permission(
+        db,
+        membership,
+        "company.configure",
+        detail="Company configure permission required",
+    )
+
+
+def _get_client(db: Session, tenant_id: uuid.UUID, client_id: uuid.UUID) -> Client:
+    client = db.scalar(
+        select(Client).where(Client.id == client_id, Client.tenant_id == tenant_id)
+    )
+    if client is None:
+        raise HTTPException(status_code=404, detail="Client not found")
+    return client
+
+
+def _get_worker(db: Session, tenant_id: uuid.UUID, worker_id: uuid.UUID) -> Worker:
+    worker = db.scalar(
+        select(Worker).where(Worker.id == worker_id, Worker.tenant_id == tenant_id)
+    )
+    if worker is None:
+        raise HTTPException(status_code=404, detail="Worker not found")
+    return worker
+
+
+def _entity_exists(
+    db: Session, tenant_id: uuid.UUID, entity_type: str, entity_id: uuid.UUID
+) -> bool:
+    table = {
+        "CLIENT": Client,
+        "IMPLEMENTATION": Implementation,
+        "VENDOR": Vendor,
+        "WORKER": Worker,
+        "PROJECT": Project,
+    }[entity_type]
+    return (
+        db.scalar(select(table.id).where(table.id == entity_id, table.tenant_id == tenant_id))
+        is not None
+    )
+
+
+@router.get("/settings", response_model=TenantSettingsRead)
+def get_tenant_settings(
+    tenant_slug: str,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> TenantSettingsRead:
+    context = resolve_tenant(tenant_slug, actor, db)
+    tenant = context.tenant
+    return TenantSettingsRead(
+        worker_display_label=getattr(tenant, "worker_display_label", None) or "employee",
+        timezone=tenant.timezone,
+        locale=tenant.locale,
+        currency=tenant.currency,
+    )
+
+
+@router.patch("/settings", response_model=TenantSettingsRead)
+def update_tenant_settings(
+    tenant_slug: str,
+    payload: TenantSettingsUpdate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> TenantSettingsRead:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_configure(db, context.membership)
+    tenant = db.scalar(select(Tenant).where(Tenant.id == context.tenant.id))
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    tenant.worker_display_label = payload.worker_display_label
+    db.add(
+        AuditEvent(
+            tenant_id=tenant.id,
+            actor_id=actor.user.id,
+            action="tenant.settings.update",
+            resource_type="tenant",
+            resource_id=str(tenant.id),
+            reason=f"worker_display_label={payload.worker_display_label}",
+        )
+    )
+    db.commit()
+    db.refresh(tenant)
+    return TenantSettingsRead(
+        worker_display_label=tenant.worker_display_label,
+        timezone=tenant.timezone,
+        locale=tenant.locale,
+        currency=tenant.currency,
+    )
+
+
+@router.get(
+    "/client-worker-associations",
+    response_model=list[ClientWorkerAssociationRead],
+)
+def list_client_worker_associations(
+    tenant_slug: str,
+    client_id: uuid.UUID | None = None,
+    worker_id: uuid.UUID | None = None,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[ClientWorkerAssociation]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_mapping(db, context.membership)
+    query = select(ClientWorkerAssociation).where(
+        ClientWorkerAssociation.tenant_id == context.tenant.id
+    )
+    if client_id:
+        query = query.where(ClientWorkerAssociation.client_id == client_id)
+    if worker_id:
+        query = query.where(ClientWorkerAssociation.worker_id == worker_id)
+    return list(
+        db.scalars(query.order_by(ClientWorkerAssociation.start_date.desc())).all()
+    )
+
+
+@router.post(
+    "/client-worker-associations",
+    response_model=ClientWorkerAssociationRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_client_worker_association(
+    tenant_slug: str,
+    payload: ClientWorkerAssociationCreate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> ClientWorkerAssociation:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_mapping(db, context.membership)
+    _get_client(db, context.tenant.id, payload.client_id)
+    _get_worker(db, context.tenant.id, payload.worker_id)
+    row = ClientWorkerAssociation(
+        id=uuid.uuid4(),
+        tenant_id=context.tenant.id,
+        created_by=actor.user.id,
+        **payload.model_dump(),
+    )
+    db.add(row)
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="client_worker_association.create",
+            resource_type="client_worker_association",
+            resource_id=str(row.id),
+        )
+    )
+    try:
+        db.commit()
+        db.refresh(row)
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Client–worker association already exists",
+        ) from error
+    return row
+
+
+@router.patch(
+    "/client-worker-associations/{association_id}",
+    response_model=ClientWorkerAssociationRead,
+)
+def update_client_worker_association(
+    tenant_slug: str,
+    association_id: uuid.UUID,
+    payload: ClientWorkerAssociationUpdate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> ClientWorkerAssociation:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_mapping(db, context.membership)
+    row = db.scalar(
+        select(ClientWorkerAssociation).where(
+            ClientWorkerAssociation.id == association_id,
+            ClientWorkerAssociation.tenant_id == context.tenant.id,
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Association not found")
+    _get_client(db, context.tenant.id, payload.client_id)
+    _get_worker(db, context.tenant.id, payload.worker_id)
+    for name, value in payload.model_dump().items():
+        setattr(row, name, value)
+    row.updated_at = datetime.now(UTC)
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="client_worker_association.update",
+            resource_type="client_worker_association",
+            resource_id=str(row.id),
+        )
+    )
+    try:
+        db.commit()
+        db.refresh(row)
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Client–worker association conflict",
+        ) from error
+    return row
+
+
+@router.delete(
+    "/client-worker-associations/{association_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_client_worker_association(
+    tenant_slug: str,
+    association_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> None:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_mapping(db, context.membership)
+    row = db.scalar(
+        select(ClientWorkerAssociation).where(
+            ClientWorkerAssociation.id == association_id,
+            ClientWorkerAssociation.tenant_id == context.tenant.id,
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Association not found")
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="client_worker_association.delete",
+            resource_type="client_worker_association",
+            resource_id=str(row.id),
+        )
+    )
+    db.delete(row)
+    db.commit()
+
+
+@router.get("/entity-mappings", response_model=list[EntityMappingRead])
+def list_entity_mappings(
+    tenant_slug: str,
+    project_id: uuid.UUID | None = None,
+    mapping_track: str | None = None,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[EntityMapping]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_mapping(db, context.membership)
+    query = select(EntityMapping).where(EntityMapping.tenant_id == context.tenant.id)
+    if project_id:
+        query = query.where(EntityMapping.project_id == project_id)
+    if mapping_track:
+        query = query.where(EntityMapping.mapping_track == mapping_track)
+    return list(db.scalars(query.order_by(EntityMapping.created_at.desc())).all())
+
+
+@router.post(
+    "/entity-mappings",
+    response_model=EntityMappingRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_entity_mapping(
+    tenant_slug: str,
+    payload: EntityMappingCreate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> EntityMapping:
+    """Create a directed edge. Cycles (A→B and B→A) are allowed intentionally."""
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_mapping(db, context.membership)
+    if not _entity_exists(db, context.tenant.id, payload.source_type, payload.source_id):
+        raise HTTPException(status_code=404, detail="Source entity not found")
+    if not _entity_exists(db, context.tenant.id, payload.target_type, payload.target_id):
+        raise HTTPException(status_code=404, detail="Target entity not found")
+    if payload.project_id is not None:
+        project = db.scalar(
+            select(Project).where(
+                Project.id == payload.project_id,
+                Project.tenant_id == context.tenant.id,
+            )
+        )
+        if project is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+    existing = db.scalar(
+        select(EntityMapping).where(
+            EntityMapping.tenant_id == context.tenant.id,
+            EntityMapping.source_type == payload.source_type,
+            EntityMapping.source_id == payload.source_id,
+            EntityMapping.target_type == payload.target_type,
+            EntityMapping.target_id == payload.target_id,
+            EntityMapping.project_id == payload.project_id,
+        )
+    )
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Mapping edge already exists",
+        )
+    row = EntityMapping(
+        id=uuid.uuid4(),
+        tenant_id=context.tenant.id,
+        created_by=actor.user.id,
+        **payload.model_dump(),
+    )
+    db.add(row)
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="entity_mapping.create",
+            resource_type="entity_mapping",
+            resource_id=str(row.id),
+            reason=f"{payload.mapping_track}:{payload.source_type}->{payload.target_type}",
+        )
+    )
+    try:
+        db.commit()
+        db.refresh(row)
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Mapping edge already exists",
+        ) from error
+    return row
+
+
+@router.delete(
+    "/entity-mappings/{mapping_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_entity_mapping(
+    tenant_slug: str,
+    mapping_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> None:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_mapping(db, context.membership)
+    row = db.scalar(
+        select(EntityMapping).where(
+            EntityMapping.id == mapping_id,
+            EntityMapping.tenant_id == context.tenant.id,
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Mapping not found")
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="entity_mapping.delete",
+            resource_type="entity_mapping",
+            resource_id=str(row.id),
+        )
+    )
+    db.delete(row)
+    db.commit()

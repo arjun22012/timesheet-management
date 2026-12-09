@@ -1661,7 +1661,7 @@ export function Timesheets() {
           <FeatureDialog
             open={activeFeature === "invites"}
             title="Invitations & reminders"
-            description="Invite workers and send period reminders."
+            description="Invite employees and send period reminders."
             onClose={closeFeature}
           >
             <div className="stack-gap">

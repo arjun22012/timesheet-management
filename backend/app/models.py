@@ -98,6 +98,8 @@ class Tenant(Base):
     timezone: Mapped[str] = mapped_column(String(64))
     locale: Mapped[str] = mapped_column(String(16))
     currency: Mapped[str] = mapped_column(String(3))
+    # UI noun for the workforce person record (API identifiers stay worker_*).
+    worker_display_label: Mapped[str] = mapped_column(String(20), default="employee")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -323,6 +325,7 @@ class Vendor(Base):
             "implementation_id",
             name="uq_vendors_assignment_chain",
         ),
+        # implementation_id may be null for independent client→vendor mapping.
         CheckConstraint("status IN ('ACTIVE', 'INACTIVE')", name="ck_vendors_status"),
         CheckConstraint(
             "contract_end_date IS NULL OR contract_start_date IS NULL "
@@ -334,7 +337,8 @@ class Vendor(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
     client_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    implementation_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    # Null = direct client→vendor track (no implementation required).
+    implementation_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     code: Mapped[str] = mapped_column(String(30))
     legal_name: Mapped[str] = mapped_column(String(200))
     trading_name: Mapped[str | None] = mapped_column(String(200))

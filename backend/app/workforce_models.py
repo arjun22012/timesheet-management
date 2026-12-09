@@ -539,3 +539,102 @@ class ExtractionJob(Base):
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ClientWorkerAssociation(Base):
+    """Independent client→worker track (work or leave). Separate from vendor mapping."""
+
+    __tablename__ = "client_worker_associations"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["client_id", "tenant_id"],
+            ["clients.id", "clients.tenant_id"],
+            name="fk_client_worker_assoc_client_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["worker_id", "tenant_id"],
+            ["workers.id", "workers.tenant_id"],
+            name="fk_client_worker_assoc_worker_tenant",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "client_id",
+            "worker_id",
+            name="uq_client_worker_association",
+        ),
+        CheckConstraint(
+            "association_kind IN ('WORK', 'LEAVE')",
+            name="ck_client_worker_assoc_kind",
+        ),
+        CheckConstraint(
+            "status IN ('ACTIVE', 'LEFT', 'ON_LEAVE')",
+            name="ck_client_worker_assoc_status",
+        ),
+        CheckConstraint(
+            "end_date IS NULL OR end_date >= start_date",
+            name="ck_client_worker_assoc_dates",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    client_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    worker_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    association_kind: Mapped[str] = mapped_column(String(20), default="WORK")
+    status: Mapped[str] = mapped_column(String(20), default="ACTIVE")
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    leave_reason: Mapped[str | None] = mapped_column(String(500))
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class EntityMapping(Base):
+    """Directed entity edge for project-level and cyclic mappings across tracks."""
+
+    __tablename__ = "entity_mappings"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "tenant_id"],
+            ["projects.id", "projects.tenant_id"],
+            name="fk_entity_mappings_project_tenant",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "source_type",
+            "source_id",
+            "target_type",
+            "target_id",
+            "project_id",
+            name="uq_entity_mapping_edge",
+        ),
+        CheckConstraint(
+            "source_type IN ('CLIENT', 'IMPLEMENTATION', 'VENDOR', 'WORKER', 'PROJECT')",
+            name="ck_entity_mappings_source_type",
+        ),
+        CheckConstraint(
+            "target_type IN ('CLIENT', 'IMPLEMENTATION', 'VENDOR', 'WORKER', 'PROJECT')",
+            name="ck_entity_mappings_target_type",
+        ),
+        CheckConstraint(
+            "mapping_track IN ("
+            "'CLIENT_IMPLEMENTATION', 'CLIENT_VENDOR', 'CLIENT_WORKER', 'PROJECT_LINK')",
+            name="ck_entity_mappings_track",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    source_type: Mapped[str] = mapped_column(String(30))
+    source_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    target_type: Mapped[str] = mapped_column(String(30))
+    target_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    mapping_track: Mapped[str] = mapped_column(String(40))
+    project_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

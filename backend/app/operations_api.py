@@ -435,18 +435,23 @@ def create_vendor(
 ) -> Vendor:
     context = resolve_tenant(tenant_slug, actor, db)
     require_manager(db, context.membership, "operations.vendors")
-    implementation = db.scalar(
-        select(Implementation).where(
-            Implementation.id == payload.implementation_id,
-            Implementation.client_id == payload.client_id,
-            Implementation.tenant_id == context.tenant.id,
+    client = get_tenant_client(db, context.tenant.id, payload.client_id)
+    if client.status != "ACTIVE":
+        raise HTTPException(status_code=404, detail="Active client not found")
+    # Independent client→vendor track: implementation_id may be omitted.
+    if payload.implementation_id is not None:
+        implementation = db.scalar(
+            select(Implementation).where(
+                Implementation.id == payload.implementation_id,
+                Implementation.client_id == payload.client_id,
+                Implementation.tenant_id == context.tenant.id,
+            )
         )
-    )
-    if implementation is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Implementation was not found for the selected client",
-        )
+        if implementation is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Implementation was not found for the selected client",
+            )
     replay = claim_idempotency_key(
         db,
         actor=actor.user,
@@ -495,18 +500,22 @@ def update_vendor(
     context = resolve_tenant(tenant_slug, actor, db)
     require_manager(db, context.membership, "operations.vendors")
     vendor = get_tenant_vendor(db, context.tenant.id, vendor_id)
-    implementation = db.scalar(
-        select(Implementation).where(
-            Implementation.id == payload.implementation_id,
-            Implementation.client_id == payload.client_id,
-            Implementation.tenant_id == context.tenant.id,
+    client = get_tenant_client(db, context.tenant.id, payload.client_id)
+    if client.status != "ACTIVE":
+        raise HTTPException(status_code=404, detail="Active client not found")
+    if payload.implementation_id is not None:
+        implementation = db.scalar(
+            select(Implementation).where(
+                Implementation.id == payload.implementation_id,
+                Implementation.client_id == payload.client_id,
+                Implementation.tenant_id == context.tenant.id,
+            )
         )
-    )
-    if implementation is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Implementation was not found for the selected client",
-        )
+        if implementation is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Implementation was not found for the selected client",
+            )
     for name, value in payload.model_dump().items():
         setattr(vendor, name, value)
     vendor.version += 1
