@@ -481,11 +481,23 @@ def test_generate_period_windows_cover_weekly_biweekly_monthly_custom() -> None:
         (date(2026, 6, 15), date(2026, 6, 21)),
         (date(2026, 6, 22), date(2026, 6, 28)),
     ]
+    # CUSTOM same policy week → one exact start–end sheet.
+    assert generate_period_windows(
+        "CUSTOM",
+        start_date=date(2026, 6, 3),
+        end_date=date(2026, 6, 5),
+        week_start=0,
+    ) == [(date(2026, 6, 3), date(2026, 6, 5))]
+    # CUSTOM cross-week → one clipped sheet per intersecting policy week (same as WEEKLY).
     assert generate_period_windows(
         "CUSTOM",
         start_date=date(2026, 6, 3),
         end_date=date(2026, 6, 10),
-    ) == [(date(2026, 6, 3), date(2026, 6, 10))]
+        week_start=0,
+    ) == [
+        (date(2026, 6, 3), date(2026, 6, 7)),
+        (date(2026, 6, 8), date(2026, 6, 10)),
+    ]
     weekly = generate_period_windows(
         "WEEKLY",
         start_date=date(2026, 6, 1),
@@ -557,6 +569,7 @@ def test_admin_generate_weekly_biweekly_and_custom_ranges(
     assert biweekly.json()["period_start"] == "2026-07-06"
     assert biweekly.json()["period_end"] == "2026-08-02"
 
+    # Same-week CUSTOM (Mon–Sun) → one exact start–end sheet.
     custom = client.post(
         "/api/v1/t/timeco/timesheets/generate",
         json={
@@ -571,6 +584,61 @@ def test_admin_generate_weekly_biweekly_and_custom_ranges(
     assert custom.json()["created_count"] == 1
     assert custom.json()["period_start"] == "2026-08-03"
     assert custom.json()["period_end"] == "2026-08-09"
+
+
+def test_admin_generate_custom_cross_week_splits_into_weekly_sheets(
+    client: TestClient,
+    engine: Engine,
+) -> None:
+    """CUSTOM that crosses a policy week boundary creates one clipped sheet per week."""
+    chain = setup_timesheet_chain(client, engine)
+    admin_headers = {"X-User-Email": chain["admin_email"]}
+
+    generated = client.post(
+        "/api/v1/t/timeco/timesheets/generate",
+        json={
+            "mode": "CUSTOM",
+            "start_date": "2026-11-04",
+            "end_date": "2026-11-12",
+            "week_start": 0,
+            "all_employees": True,
+        },
+        headers=admin_headers,
+    )
+    assert generated.status_code == 201, generated.text
+    body = generated.json()
+    assert body["created_count"] == 2
+    assert body["period_start"] == "2026-11-04"
+    assert body["period_end"] == "2026-11-12"
+    assert len(body["timesheet_ids"]) == 2
+
+    listed = client.get("/api/v1/t/timeco/timesheets", headers=admin_headers)
+    assert listed.status_code == 200
+    created = {
+        (row["period_start"], row["period_end"])
+        for row in listed.json()
+        if row["id"] in body["timesheet_ids"]
+    }
+    # Wed 11/04–Sun 11/08, then Mon 11/09–Thu 11/12 (week_start=Monday).
+    assert created == {
+        ("2026-11-04", "2026-11-08"),
+        ("2026-11-09", "2026-11-12"),
+    }
+
+    again = client.post(
+        "/api/v1/t/timeco/timesheets/generate",
+        json={
+            "mode": "CUSTOM",
+            "start_date": "2026-11-04",
+            "end_date": "2026-11-12",
+            "week_start": 0,
+            "all_employees": True,
+        },
+        headers=admin_headers,
+    )
+    assert again.status_code == 200, again.text
+    assert again.json()["created_count"] == 0
+    assert again.json()["existing_count"] == 2
 
 
 def test_admin_generate_monthly_creates_four_weekly_sheets(

@@ -168,7 +168,11 @@ def generate_period_windows(
 ) -> list[tuple[date, date]]:
     """Build one or more (start, end) windows for admin timesheet generation.
 
-    Product rule: Monthly = 4 weekly sheets from start_date (not one calendar-month sheet).
+    Product rules:
+    - Monthly = 4 weekly sheets from start_date (not one calendar-month sheet).
+    - Custom = if [start,end] stays in one policy week → one exact start–end sheet;
+      if it crosses a week boundary → one sheet per intersecting policy week, clipped
+      to [start,end] (same week_start / clip rules as WEEKLY).
     """
     if mode == "MONTH":
         # Prefer explicit start_date; legacy year/month maps to the 1st of that month.
@@ -193,10 +197,12 @@ def generate_period_windows(
         return windows
 
     assert start_date is not None and end_date is not None
-    if mode == "CUSTOM":
-        return [(start_date, end_date)]
-
-    step_days = 7 if mode == "WEEKLY" else 14
+    # CUSTOM uses the same weekly clip expansion as WEEKLY: one exact sheet when the
+    # range stays inside a single policy week; otherwise one clipped sheet per week.
+    if mode in {"WEEKLY", "CUSTOM"}:
+        step_days = 7
+    else:
+        step_days = 14
     length_days = step_days - 1
     cursor = aligned_period_start(start_date, week_start)
     windows = []

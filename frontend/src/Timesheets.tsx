@@ -776,7 +776,7 @@ export function Timesheets() {
       ? "Monthly = 4 weekly sheets from start date (not one calendar-month sheet)."
       : generateMode === "WEEKLY" || generateMode === "BIWEEKLY"
         ? `Employees will receive one timesheet per ${generateModeLabel} period clipped to the selected range.`
-        : "Each employee will receive one timesheet for the selected period.";
+        : "Custom range: one sheet when the dates stay in a single policy week; if the range crosses a week boundary, one clipped weekly sheet per intersecting week.";
 
   function confirmGenerate() {
     if (eligibleGenerateCount === 0) {
@@ -1028,7 +1028,7 @@ export function Timesheets() {
         <FeatureDialog
           open={activeFeature === "generate"}
           title="Generate timesheets"
-          description="Create employee timesheets by weekly, biweekly, monthly (4 weeks from start), or custom range."
+          description="Create employee timesheets by weekly, biweekly, monthly (4 weeks from start), or custom range (auto-splits across weeks)."
           onClose={closeFeature}
           wide
         >
@@ -1042,7 +1042,7 @@ export function Timesheets() {
                 <option value="WEEKLY">Weekly</option>
                 <option value="BIWEEKLY">Biweekly</option>
                 <option value="MONTH">Monthly (4 weeks from start)</option>
-                <option value="CUSTOM">Custom range</option>
+                <option value="CUSTOM">Custom range (weekly split if needed)</option>
               </select>
             </label>
             {generateMode === "MONTH" ? (
@@ -1152,8 +1152,8 @@ export function Timesheets() {
           </div>
           <p className="muted form-span">
             {generateSheetHint} Week alignment uses policy week_start = {policyWeekStart} (0 =
-            Monday … 6 = Sunday). Weekly, biweekly, and monthly (4-week) periods are clipped to
-            your selected range and each setup’s effective dates.
+            Monday … 6 = Sunday). Weekly, biweekly, monthly (4-week), and cross-week custom
+            ranges are clipped to your selected dates and each setup’s effective dates.
           </p>
           {generateNotice && (
             <p
