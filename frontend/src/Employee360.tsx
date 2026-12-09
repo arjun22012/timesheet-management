@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useForm } from "react-hook-form";
+import { Navigate } from "react-router";
 import { z } from "zod";
 
 import {
@@ -192,10 +193,12 @@ export function Employee360() {
   const queryClient = useQueryClient();
   const granted = permissionsForSession(session);
   const canInvite = granted.has("users.manage");
-  const canListStaff =
-    canInvite || granted.has("workforce.manage") || granted.has("timesheets.manage");
+  // F-EP-3: staff listing is invite/HR capability — not timesheets.manage.
+  const canListStaff = canInvite || granted.has("workforce.manage");
   const canManageHr = granted.has("workforce.manage");
   const canReadHr = granted.has("workforce.read") || canManageHr;
+  // F-EP-4: timesheet-only company_admin must not deep-link into Employee 360.
+  const canAccessEmployee360 = canInvite || canReadHr;
 
   const [activeFeature, setActiveFeature] = useState<string | null>("directory");
   const [selected, setSelected] = useState<PersonRow | null>(null);
@@ -431,6 +434,18 @@ export function Employee360() {
       ? (staff.error as Error).message
       : null) ||
     (canReadHr && workers.error ? (workers.error as Error).message : null);
+
+  if (!canAccessEmployee360) {
+    // Prefer timesheets home for timesheet-capable sessions; otherwise company home.
+    const fallback =
+      granted.has("timesheets.read") ||
+      granted.has("timesheets.manage") ||
+      granted.has("timesheets.fill") ||
+      granted.has("timesheets.approve")
+        ? "/timesheets"
+        : "/home";
+    return <Navigate to={fallback} replace />;
+  }
 
   return (
     <section className="page-stack">

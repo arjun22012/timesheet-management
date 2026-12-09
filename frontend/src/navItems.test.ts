@@ -119,4 +119,28 @@ describe("navItemsForSession role gates", () => {
     expect(items.map((item) => item.to)).not.toContain("/workforce");
     expect(items.map((item) => item.to)).not.toContain("/timesheets");
   });
+
+  // F-EP-2 / F-EP-4: workers get Timesheets, never staff Employee 360.
+  it("keeps WORKER on timesheets without Employees", () => {
+    const paths = navItemsForSession(session("WORKER", "employee")).map((item) => item.to);
+    expect(paths).toContain("/timesheets");
+    expect(paths).not.toContain("/employees");
+    expect(paths).not.toContain("/staff");
+    expect(paths).not.toContain("/workforce");
+  });
+
+  // F-EP-3: timesheet admin capability must not unlock Employees nav.
+  it("does not expose Employees for timesheet-only custom roles", () => {
+    const paths = navItemsForSession(
+      session("TIMESHEET_LEAD", "company_admin", [
+        "timesheets.read",
+        "timesheets.manage",
+        "notifications.read",
+        "company.read",
+      ]),
+    ).map((item) => item.to);
+    expect(paths).toContain("/timesheets");
+    expect(paths).not.toContain("/employees");
+    expect(paths).not.toContain("/workforce");
+  });
 });
