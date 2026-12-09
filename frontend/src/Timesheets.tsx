@@ -478,14 +478,26 @@ export function Timesheets() {
   const [generateNotice, setGenerateNotice] = useState<string | null>(null);
   const [generateConfirmOpen, setGenerateConfirmOpen] = useState(false);
   const [inviteNotice, setInviteNotice] = useState<string | null>(null);
-  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  // BUG-OPEN-TS: workers land on My timesheets (not an empty FeatureHub shell).
+  const [activeFeature, setActiveFeature] = useState<string | null>(() =>
+    sheetFromUrl ? "sheet" : isEmployee ? "manage" : null,
+  );
 
   const enabled = Boolean(userEmail && session?.tenantSlug);
 
   useEffect(() => {
     setSelectedId(sheetFromUrl);
-    if (sheetFromUrl) setActiveFeature("sheet");
-  }, [sheetFromUrl]);
+    if (sheetFromUrl) {
+      setActiveFeature("sheet");
+      return;
+    }
+    // Keep workers on the list when the sheet query is cleared; admins return to hub.
+    setActiveFeature((current) => {
+      if (current === "sheet") return isEmployee ? "manage" : null;
+      if (current == null && isEmployee) return "manage";
+      return current;
+    });
+  }, [sheetFromUrl, isEmployee]);
 
   const selectSheet = (id: string | null) => {
     setSelectedId(id);
@@ -495,12 +507,16 @@ export function Timesheets() {
       setActiveFeature("sheet");
     } else {
       next.delete("sheet");
+      setActiveFeature(isEmployee ? "manage" : null);
     }
     setSearchParams(next, { replace: true });
   };
 
   const closeFeature = () => {
-    if (activeFeature === "sheet") selectSheet(null);
+    if (activeFeature === "sheet") {
+      selectSheet(null);
+      return;
+    }
     setActiveFeature(null);
   };
 
@@ -1354,7 +1370,7 @@ export function Timesheets() {
       </FeatureDialog>
 
       <FeatureDialog
-        open={activeFeature === "sheet" && Boolean(selected.data)}
+        open={activeFeature === "sheet" && Boolean(selectedId)}
         title={
           selected.data
             ? `${selected.data.period_start} – ${selected.data.period_end}`
@@ -1363,11 +1379,24 @@ export function Timesheets() {
         description={
           selected.data
             ? `${selected.data.employee_name} — ${statusLabel(selected.data.status)}`
-            : undefined
+            : selected.isLoading
+              ? "Loading timesheet…"
+              : selected.isError
+                ? "Could not open this timesheet."
+                : undefined
         }
         onClose={closeFeature}
         wide
       >
+        {selected.isLoading && !selected.data ? (
+          <p className="muted">Loading timesheet…</p>
+        ) : null}
+        {selected.isError && !selected.data ? (
+          <p className="error" role="alert">
+            {(selected.error as Error)?.message ||
+              "Timesheet could not be opened. Return to My timesheets and try again."}
+          </p>
+        ) : null}
         {selected.data && (
           <>
             <dl className="feature-record-meta">
@@ -1388,6 +1417,12 @@ export function Timesheets() {
                 <dd>{statusLabel(selected.data.status)}</dd>
               </div>
             </dl>
+            {selected.data.entries.length === 0 ? (
+              <p className="muted" role="status">
+                No day rows yet for this period. The grid below lets you enter hours for weekdays,
+                then save draft.
+              </p>
+            ) : null}
             <Editor
               key={selected.data.version.id}
               sheet={selected.data}

@@ -233,6 +233,87 @@ def version_entries(
     )
 
 
+def iter_weekday_dates(start: date, end: date):
+    """Yield Mon–Fri dates in [start, end] (matches worker fill grid)."""
+    cursor = start
+    while cursor <= end:
+        if cursor.weekday() < 5:
+            yield cursor
+        cursor += timedelta(days=1)
+
+
+def seed_weekday_draft_entries(
+    db: Session,
+    *,
+    tenant_id: uuid.UUID,
+    version_id: uuid.UUID,
+    start: date,
+    end: date,
+    project_code: str | None = None,
+) -> int:
+    """F-P0-2 / BUG-OPEN-TS: pre-create empty weekday rows so workers can open and fill hours."""
+    existing = {
+        entry.work_date
+        for entry in version_entries(db, tenant_id, version_id)
+    }
+    created = 0
+    for work_date in iter_weekday_dates(start, end):
+        if work_date in existing:
+            continue
+        db.add(
+            TimesheetEntry(
+                tenant_id=tenant_id,
+                version_id=version_id,
+                work_date=work_date,
+                regular_minutes=0,
+                overtime_minutes=0,
+                other_minutes=0,
+                check_in=None,
+                check_out=None,
+                break_minutes=0,
+                description=None,
+                project_code=project_code,
+                task_name=None,
+            )
+        )
+        created += 1
+    if created:
+        db.flush()
+    return created
+
+
+def ensure_editable_day_grid(
+    db: Session,
+    sheet: Timesheet,
+    setup: TimesheetSetup | None,
+) -> bool:
+    """Materialize empty weekday rows for editable drafts (repairs sheets created before seed)."""
+    if sheet.current_version_id is None:
+        return False
+    if sheet.status not in {"PENDING_SUBMISSION", "DRAFT", "REVISION_REQUESTED"}:
+        return False
+    version = db.scalar(
+        select(TimesheetVersion).where(
+            TimesheetVersion.id == sheet.current_version_id,
+            TimesheetVersion.tenant_id == sheet.tenant_id,
+        )
+    )
+    if version is None or version.state != "DRAFT":
+        return False
+    if version_entries(db, sheet.tenant_id, version.id):
+        return False
+    _, default_project_code = fill_projects_for_sheet(db, sheet, setup)
+    seeded = seed_weekday_draft_entries(
+        db,
+        tenant_id=sheet.tenant_id,
+        version_id=version.id,
+        start=sheet.period_start,
+        end=sheet.period_end,
+        project_code=default_project_code,
+    )
+    return seeded > 0
+
+
 def minutes_from_clock(
     check_in: time,
     check_out: time,
@@ -413,6 +494,18 @@ def create_period_sheet(
     db.add(version)
     db.flush()
     sheet.current_version_id = version.id
+    # F-P0-2: seed empty weekday rows at create so open → fill hours works immediately.
+    project = db.scalar(
+        select(Project).where(Project.id == setup.project_id, Project.tenant_id == tenant_id)
+    )
+    seed_weekday_draft_entries(
+        db,
+        tenant_id=tenant_id,
+        version_id=version.id,
+        start=start,
+        end=end,
+        project_code=project.code if project else None,
+    )
     return sheet, True
 
 
@@ -1373,6 +1466,10 @@ def read_timesheet(
     sheet, setup, _ = get_sheet_context(db, context.tenant.id, sheet_id)
     if not setup_accessible(setup, actor, context.membership.role, db=db, membership=context.membership):
         raise HTTPException(status_code=404, detail="Timesheet not found")
+    # Repair pre-seed sheets (e.g. Padma Dec 1–7) so open returns an editable day grid.
+    if ensure_editable_day_grid(db, sheet, setup):
+        db.commit()
+        set_tenant_context(db, str(context.tenant.id))
     return detail(db, sheet)
 
 

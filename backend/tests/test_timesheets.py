@@ -159,6 +159,16 @@ def test_complete_sequential_timesheet_workflow_and_immutable_versions(
     sheet = period.json()
     assert sheet["period_start"] == "2026-06-08"
     assert sheet["period_end"] == "2026-06-14"
+    # F-P0-2 / BUG-OPEN-TS: weekday draft rows exist so worker can open and fill.
+    assert len(sheet["entries"]) == 5
+    assert all(entry["regular_minutes"] == 0 for entry in sheet["entries"])
+    assert [entry["work_date"] for entry in sheet["entries"]] == [
+        "2026-06-08",
+        "2026-06-09",
+        "2026-06-10",
+        "2026-06-11",
+        "2026-06-12",
+    ]
 
     entries = [
         {
@@ -333,6 +343,9 @@ def test_admin_generate_clock_entries_and_admin_decision(
     assert mine[0]["employee_number"]
 
     detail = client.get(f"/api/v1/t/timeco/timesheets/{sheet_id}", headers=worker_headers).json()
+    # Generated month sheet should already expose weekday rows for the fill grid.
+    assert len(detail["entries"]) >= 20
+    assert all(entry["regular_minutes"] == 0 for entry in detail["entries"])
     saved = client.put(
         f"/api/v1/t/timeco/timesheets/{sheet_id}/entries",
         json={
