@@ -97,6 +97,12 @@ export type AssignmentDeleteImpact = {
   warning: string;
 };
 
+export type ProjectDeleteImpact = {
+  project_id: string;
+  dependents: AssignmentDeleteImpactItem[];
+  warning: string;
+};
+
 const SESSION_FAILURE =
   /invalid or expired session|authorization bearer session required|unknown user/i;
 
@@ -731,6 +737,12 @@ export function updateProject(projectId: string, payload: unknown): Promise<Proj
 
 export function deleteProject(projectId: string): Promise<void> {
   return tenantRequest(`/projects/${projectId}`, { method: "DELETE" });
+}
+
+export function getProjectDeleteImpact(
+  projectId: string,
+): Promise<ProjectDeleteImpact> {
+  return tenantRequest(`/projects/${projectId}/delete-impact`);
 }
 
 export function assignWorker(payload: unknown): Promise<WorkerAssignment> {

@@ -20,6 +20,7 @@ from app.workforce_models import (
     Document,
     DocumentExtraction,
     DocumentVersion,
+    EntityMapping,
     Project,
     ProjectDocument,
     ProjectPartyLink,
@@ -28,7 +29,19 @@ from app.workforce_models import (
     WorkerPrivateDetails,
     WorkerProjectAssignment,
 )
-from app.billing_models import AssignmentBillingRate, InvoiceSource
+from app.billing_models import (
+    AssignmentBillingRate,
+    CreditNote,
+    CreditNoteLine,
+    Invoice,
+    InvoiceDocument,
+    InvoiceHistory,
+    InvoiceLine,
+    InvoiceReview,
+    InvoiceSource,
+    PaymentAllocation,
+    ProjectBillingTerms,
+)
 from app.timesheet_models import (
     Timesheet,
     TimesheetEntry,
@@ -44,6 +57,7 @@ from app.workforce_schemas import (
     ExtractionConfirm,
     ExtractionRead,
     ProjectCreate,
+    ProjectDeleteImpact,
     ProjectRead,
     ProjectUpdate,
     WorkerAssignmentCreate,
@@ -493,6 +507,452 @@ def update_project(
     return project
 
 
+def _merge_dependent_counts(
+    target: dict[str, dict[str, object]], items: list[dict[str, object]]
+) -> None:
+    for item in items:
+        key = str(item["type"])
+        if key in target:
+            target[key]["count"] = int(target[key]["count"]) + int(item["count"])
+        else:
+            target[key] = {
+                "type": item["type"],
+                "count": int(item["count"]),
+                "label": item["label"],
+            }
+
+
+def _project_delete_dependents(
+    db: Session, *, tenant_id: uuid.UUID, project_id: uuid.UUID
+) -> list[dict[str, object]]:
+    """Count related rows that cascade-delete with a project."""
+    merged: dict[str, dict[str, object]] = {}
+
+    party_link_count = db.scalar(
+        select(func.count())
+        .select_from(ProjectPartyLink)
+        .where(
+            ProjectPartyLink.tenant_id == tenant_id,
+            ProjectPartyLink.project_id == project_id,
+        )
+    )
+    if party_link_count:
+        _merge_dependent_counts(
+            merged,
+            [
+                {
+                    "type": "party_link",
+                    "count": int(party_link_count),
+                    "label": "Party link",
+                }
+            ],
+        )
+
+    mapping_count = db.scalar(
+        select(func.count())
+        .select_from(EntityMapping)
+        .where(
+            EntityMapping.tenant_id == tenant_id,
+            EntityMapping.project_id == project_id,
+        )
+    )
+    if mapping_count:
+        _merge_dependent_counts(
+            merged,
+            [
+                {
+                    "type": "entity_mapping",
+                    "count": int(mapping_count),
+                    "label": "Entity mapping",
+                }
+            ],
+        )
+
+    assignment_ids = list(
+        db.scalars(
+            select(WorkerProjectAssignment.id).where(
+                WorkerProjectAssignment.tenant_id == tenant_id,
+                WorkerProjectAssignment.project_id == project_id,
+            )
+        ).all()
+    )
+    if assignment_ids:
+        _merge_dependent_counts(
+            merged,
+            [
+                {
+                    "type": "assignment",
+                    "count": len(assignment_ids),
+                    "label": "Worker assignment",
+                }
+            ],
+        )
+        for assignment_id in assignment_ids:
+            _merge_dependent_counts(
+                merged,
+                _assignment_delete_dependents(
+                    db, tenant_id=tenant_id, assignment_id=assignment_id
+                ),
+            )
+
+    document_count = db.scalar(
+        select(func.count())
+        .select_from(ProjectDocument)
+        .where(
+            ProjectDocument.tenant_id == tenant_id,
+            ProjectDocument.project_id == project_id,
+        )
+    )
+    if document_count:
+        _merge_dependent_counts(
+            merged,
+            [
+                {
+                    "type": "project_document",
+                    "count": int(document_count),
+                    "label": "Project document",
+                }
+            ],
+        )
+
+    billing_terms_count = db.scalar(
+        select(func.count())
+        .select_from(ProjectBillingTerms)
+        .where(
+            ProjectBillingTerms.tenant_id == tenant_id,
+            ProjectBillingTerms.project_id == project_id,
+        )
+    )
+    if billing_terms_count:
+        _merge_dependent_counts(
+            merged,
+            [
+                {
+                    "type": "billing_terms",
+                    "count": int(billing_terms_count),
+                    "label": "Billing terms",
+                }
+            ],
+        )
+
+    invoice_count = db.scalar(
+        select(func.count())
+        .select_from(Invoice)
+        .where(Invoice.tenant_id == tenant_id, Invoice.project_id == project_id)
+    )
+    if invoice_count:
+        _merge_dependent_counts(
+            merged,
+            [
+                {
+                    "type": "invoice",
+                    "count": int(invoice_count),
+                    "label": "Invoice",
+                }
+            ],
+        )
+
+    return list(merged.values())
+
+
+def _cascade_delete_project_invoices(
+    db: Session, *, tenant_id: uuid.UUID, project_id: uuid.UUID
+) -> None:
+    invoice_ids = list(
+        db.scalars(
+            select(Invoice.id).where(
+                Invoice.tenant_id == tenant_id,
+                Invoice.project_id == project_id,
+            )
+        ).all()
+    )
+    if not invoice_ids:
+        return
+
+    line_ids = list(
+        db.scalars(
+            select(InvoiceLine.id).where(
+                InvoiceLine.tenant_id == tenant_id,
+                InvoiceLine.invoice_id.in_(invoice_ids),
+            )
+        ).all()
+    )
+    credit_note_ids = list(
+        db.scalars(
+            select(CreditNote.id).where(
+                CreditNote.tenant_id == tenant_id,
+                CreditNote.invoice_id.in_(invoice_ids),
+            )
+        ).all()
+    )
+    if credit_note_ids:
+        db.execute(
+            delete(CreditNoteLine).where(
+                CreditNoteLine.tenant_id == tenant_id,
+                CreditNoteLine.credit_note_id.in_(credit_note_ids),
+            )
+        )
+        db.execute(
+            delete(CreditNote).where(
+                CreditNote.tenant_id == tenant_id,
+                CreditNote.id.in_(credit_note_ids),
+            )
+        )
+    db.execute(
+        delete(PaymentAllocation).where(
+            PaymentAllocation.tenant_id == tenant_id,
+            PaymentAllocation.invoice_id.in_(invoice_ids),
+        )
+    )
+    if line_ids:
+        db.execute(
+            delete(InvoiceSource).where(
+                InvoiceSource.tenant_id == tenant_id,
+                InvoiceSource.invoice_line_id.in_(line_ids),
+            )
+        )
+        db.execute(
+            delete(InvoiceLine).where(
+                InvoiceLine.tenant_id == tenant_id,
+                InvoiceLine.id.in_(line_ids),
+            )
+        )
+    db.execute(
+        delete(InvoiceReview).where(
+            InvoiceReview.tenant_id == tenant_id,
+            InvoiceReview.invoice_id.in_(invoice_ids),
+        )
+    )
+    db.execute(
+        delete(InvoiceHistory).where(
+            InvoiceHistory.tenant_id == tenant_id,
+            InvoiceHistory.invoice_id.in_(invoice_ids),
+        )
+    )
+    db.execute(
+        delete(InvoiceDocument).where(
+            InvoiceDocument.tenant_id == tenant_id,
+            InvoiceDocument.invoice_id.in_(invoice_ids),
+        )
+    )
+    db.execute(
+        delete(Invoice).where(
+            Invoice.tenant_id == tenant_id,
+            Invoice.id.in_(invoice_ids),
+        )
+    )
+
+
+def _cascade_delete_project(
+    db: Session, *, tenant_id: uuid.UUID, project_id: uuid.UUID
+) -> list[dict[str, object]]:
+    """Delete project and all FK dependents (party links, assignments, timesheets, etc.)."""
+    dependents = _project_delete_dependents(
+        db, tenant_id=tenant_id, project_id=project_id
+    )
+    assignment_ids = list(
+        db.scalars(
+            select(WorkerProjectAssignment.id).where(
+                WorkerProjectAssignment.tenant_id == tenant_id,
+                WorkerProjectAssignment.project_id == project_id,
+            )
+        ).all()
+    )
+    for assignment_id in assignment_ids:
+        _cascade_delete_assignment(
+            db, tenant_id=tenant_id, assignment_id=assignment_id
+        )
+
+    # Safety: clear any leftover setups that still point at the project.
+    leftover_setup_ids = list(
+        db.scalars(
+            select(TimesheetSetup.id).where(
+                TimesheetSetup.tenant_id == tenant_id,
+                TimesheetSetup.project_id == project_id,
+            )
+        ).all()
+    )
+    if leftover_setup_ids:
+        leftover_sheet_ids = list(
+            db.scalars(
+                select(Timesheet.id).where(
+                    Timesheet.tenant_id == tenant_id,
+                    Timesheet.setup_id.in_(leftover_setup_ids),
+                )
+            ).all()
+        )
+        leftover_version_ids = (
+            list(
+                db.scalars(
+                    select(TimesheetVersion.id).where(
+                        TimesheetVersion.tenant_id == tenant_id,
+                        TimesheetVersion.timesheet_id.in_(leftover_sheet_ids),
+                    )
+                ).all()
+            )
+            if leftover_sheet_ids
+            else []
+        )
+        leftover_entry_ids = (
+            list(
+                db.scalars(
+                    select(TimesheetEntry.id).where(
+                        TimesheetEntry.tenant_id == tenant_id,
+                        TimesheetEntry.version_id.in_(leftover_version_ids),
+                    )
+                ).all()
+            )
+            if leftover_version_ids
+            else []
+        )
+        source_filters = []
+        if leftover_version_ids:
+            source_filters.append(
+                InvoiceSource.timesheet_version_id.in_(leftover_version_ids)
+            )
+        if leftover_entry_ids:
+            source_filters.append(
+                InvoiceSource.timesheet_entry_id.in_(leftover_entry_ids)
+            )
+        if source_filters:
+            db.execute(
+                delete(InvoiceSource).where(
+                    InvoiceSource.tenant_id == tenant_id,
+                    or_(*source_filters),
+                )
+            )
+        if leftover_sheet_ids:
+            db.execute(
+                update(Timesheet)
+                .where(
+                    Timesheet.tenant_id == tenant_id,
+                    Timesheet.id.in_(leftover_sheet_ids),
+                )
+                .values(current_version_id=None)
+            )
+            db.execute(
+                delete(TimesheetNotification).where(
+                    TimesheetNotification.tenant_id == tenant_id,
+                    TimesheetNotification.timesheet_id.in_(leftover_sheet_ids),
+                )
+            )
+        if leftover_version_ids:
+            db.execute(
+                delete(TimesheetVersionDocument).where(
+                    TimesheetVersionDocument.tenant_id == tenant_id,
+                    TimesheetVersionDocument.timesheet_version_id.in_(
+                        leftover_version_ids
+                    ),
+                )
+            )
+            db.execute(
+                delete(TimesheetReview).where(
+                    TimesheetReview.tenant_id == tenant_id,
+                    TimesheetReview.version_id.in_(leftover_version_ids),
+                )
+            )
+            db.execute(
+                delete(TimesheetEntry).where(
+                    TimesheetEntry.tenant_id == tenant_id,
+                    TimesheetEntry.version_id.in_(leftover_version_ids),
+                )
+            )
+            db.execute(
+                delete(TimesheetVersion).where(
+                    TimesheetVersion.tenant_id == tenant_id,
+                    TimesheetVersion.id.in_(leftover_version_ids),
+                )
+            )
+        if leftover_sheet_ids:
+            db.execute(
+                delete(Timesheet).where(
+                    Timesheet.tenant_id == tenant_id,
+                    Timesheet.id.in_(leftover_sheet_ids),
+                )
+            )
+        db.execute(
+            delete(TimesheetSetup).where(
+                TimesheetSetup.tenant_id == tenant_id,
+                TimesheetSetup.id.in_(leftover_setup_ids),
+            )
+        )
+
+    _cascade_delete_project_invoices(db, tenant_id=tenant_id, project_id=project_id)
+
+    db.execute(
+        delete(ProjectBillingTerms).where(
+            ProjectBillingTerms.tenant_id == tenant_id,
+            ProjectBillingTerms.project_id == project_id,
+        )
+    )
+    db.execute(
+        delete(ProjectDocument).where(
+            ProjectDocument.tenant_id == tenant_id,
+            ProjectDocument.project_id == project_id,
+        )
+    )
+    db.execute(
+        delete(ProjectPartyLink).where(
+            ProjectPartyLink.tenant_id == tenant_id,
+            ProjectPartyLink.project_id == project_id,
+        )
+    )
+    db.execute(
+        delete(EntityMapping).where(
+            EntityMapping.tenant_id == tenant_id,
+            EntityMapping.project_id == project_id,
+        )
+    )
+    db.execute(
+        delete(Project).where(
+            Project.tenant_id == tenant_id,
+            Project.id == project_id,
+        )
+    )
+    return dependents
+
+
+@router.get(
+    "/projects/{project_id}/delete-impact",
+    response_model=ProjectDeleteImpact,
+)
+def get_project_delete_impact(
+    tenant_slug: str,
+    project_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> ProjectDeleteImpact:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(db, context.membership, "workforce.manage", "Project delete required")
+    project = db.scalar(
+        select(Project).where(
+            Project.id == project_id,
+            Project.tenant_id == context.tenant.id,
+        )
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    dependents = _project_delete_dependents(
+        db, tenant_id=context.tenant.id, project_id=project.id
+    )
+    if dependents:
+        names = ", ".join(
+            f"{item['count']} {item['label']}{'s' if int(item['count']) != 1 else ''}"
+            for item in dependents
+        )
+        warning = (
+            f"Deleting this project will also permanently delete {names}. "
+            "This cannot be undone."
+        )
+    else:
+        warning = "This project has no linked party, assignment, or billing records."
+    return ProjectDeleteImpact(
+        project_id=project.id,
+        dependents=dependents,
+        warning=warning,
+    )
+
+
 @router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_project(
     tenant_slug: str,
@@ -510,37 +970,35 @@ def delete_project(
     )
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
-    dependent_assignments = db.scalar(
-        select(func.count())
-        .select_from(WorkerProjectAssignment)
-        .where(
-            WorkerProjectAssignment.project_id == project.id,
-            WorkerProjectAssignment.tenant_id == context.tenant.id,
-        )
+
+    dependents = _cascade_delete_project(
+        db, tenant_id=context.tenant.id, project_id=project.id
     )
-    if dependent_assignments:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Remove worker assignments for this project before deleting it",
-        )
+    reason = (
+        "; ".join(f"{item['type']}={item['count']}" for item in dependents)
+        if dependents
+        else "no_dependents"
+    )
     db.add(
         AuditEvent(
             tenant_id=context.tenant.id,
             actor_id=actor.user.id,
             action="project.delete",
             resource_type="project",
-            resource_id=str(project.id),
-            reason=project.code,
+            resource_id=str(project_id),
+            reason=f"cascade_delete; {project.code}; {reason}",
         )
     )
-    db.delete(project)
     try:
         db.commit()
     except IntegrityError as error:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Project is still referenced by other records",
+            detail=(
+                "Project could not be deleted because related records still reference it. "
+                "Refresh and try again."
+            ),
         ) from error
 
 

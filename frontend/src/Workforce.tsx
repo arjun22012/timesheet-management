@@ -13,6 +13,7 @@ import {
   createWorker,
   deleteProject,
   deleteWorker,
+  getProjectDeleteImpact,
   getWorkerPrivate,
   listClients,
   listImplementations,
@@ -1291,7 +1292,16 @@ function ProjectOnboarding() {
     onSuccess: () => {
       setPendingDeleteId(null);
       queryClient.invalidateQueries({ queryKey: ["acme-demo", "projects"] });
+      queryClient.invalidateQueries({ queryKey: ["project-party-links"] });
+      queryClient.invalidateQueries({ queryKey: ["timesheet-assignments"] });
+      queryClient.invalidateQueries({ queryKey: ["timesheet-setups"] });
+      queryClient.invalidateQueries({ queryKey: ["timesheets"] });
     },
+  });
+  const projectDeleteImpact = useQuery({
+    queryKey: ["project-delete-impact", pendingDeleteId],
+    queryFn: () => getProjectDeleteImpact(pendingDeleteId!),
+    enabled: Boolean(pendingDeleteId),
   });
   const pendingDelete = projects.data?.find((item: Project) => item.id === pendingDeleteId);
   const clientLabel = (id: string | null | undefined) => {
@@ -1498,19 +1508,36 @@ function ProjectOnboarding() {
         title="Delete project"
         description={
           pendingDelete
-            ? `Remove ${pendingDelete.name} (${pendingDelete.code}) from this workspace?`
-            : "Remove this project from the workspace?"
+            ? [
+                `Delete ${pendingDelete.name} (${pendingDelete.code})?`,
+                projectDeleteImpact.data?.warning,
+                projectDeleteImpact.data?.dependents?.length
+                  ? `Also removes: ${projectDeleteImpact.data.dependents
+                      .map(
+                        (item) =>
+                          `${item.count} ${item.label}${item.count === 1 ? "" : "s"}`,
+                      )
+                      .join(", ")}.`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" ")
+            : "Delete this project? Everything related will also be deleted."
         }
-        busy={deleteMutation.isPending}
-        error={deleteMutation.error?.message}
+        confirmLabel="Delete all"
+        busy={deleteMutation.isPending || projectDeleteImpact.isLoading}
+        error={
+          deleteMutation.error?.message ||
+          (projectDeleteImpact.error as Error | null)?.message
+        }
         onConfirm={() => {
-          if (pendingDeleteId) deleteMutation.mutate(pendingDeleteId);
+          if (!pendingDeleteId || projectDeleteImpact.isLoading) return;
+          deleteMutation.mutate(pendingDeleteId);
         }}
         onClose={() => {
-          if (!deleteMutation.isPending) {
-            setPendingDeleteId(null);
-            deleteMutation.reset();
-          }
+          if (deleteMutation.isPending) return;
+          setPendingDeleteId(null);
+          deleteMutation.reset();
         }}
       />
     </section>

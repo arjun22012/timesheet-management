@@ -290,6 +290,12 @@ class WorkerAssignmentDeleteImpact(BaseModel):
     warning: str
 
 
+class ProjectDeleteImpact(BaseModel):
+    project_id: uuid.UUID
+    dependents: list[AssignmentDeleteImpactItem]
+    warning: str
+
+
 class DocumentRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

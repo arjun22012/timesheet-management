@@ -197,3 +197,86 @@ def test_party_links_dual_write_and_multi_vendor(
     )
     assert listed.status_code == 200
     assert len(listed.json()) == 4
+
+
+def test_project_delete_cascades_party_links(client: TestClient, engine: Engine) -> None:
+    seed_tenant(engine, "party-del", "owner-party-del@tenant.co.uk")
+    headers = {
+        "X-User-Email": "owner-party-del@tenant.co.uk",
+        "Idempotency-Key": "party-del-base",
+    }
+
+    created_client = client.post(
+        "/api/v1/t/party-del/clients",
+        json=client_payload("PDCL"),
+        headers=headers,
+    )
+    assert created_client.status_code == 201, created_client.text
+    client_id = created_client.json()["id"]
+
+    vendor = client.post(
+        "/api/v1/t/party-del/vendors",
+        json={"code": "PDV", "legal_name": "Party Del Vendor"},
+        headers={**headers, "Idempotency-Key": "party-del-vendor"},
+    )
+    assert vendor.status_code == 201, vendor.text
+    vendor_id = vendor.json()["id"]
+
+    project = client.post(
+        "/api/v1/t/party-del/projects",
+        json={
+            "code": "PPE7AE",
+            "name": "Party Project Smoke",
+            "description": "Cascade delete smoke.",
+            "technology_stack": ["Python"],
+            "status": "ACTIVE",
+            "start_date": "2026-02-01",
+            "location_type": "REMOTE",
+            "location_country": "US",
+            "manager_name": "Morgan Manager",
+            "manager_email": "morgan@client.example.com",
+        },
+        headers={**headers, "Idempotency-Key": "party-del-project"},
+    )
+    assert project.status_code == 201, project.text
+    project_id = project.json()["id"]
+
+    link = client.post(
+        f"/api/v1/t/party-del/projects/{project_id}/party-links",
+        json={
+            "pair_kind": "CLIENT_VENDOR",
+            "a_type": "CLIENT",
+            "a_id": client_id,
+            "b_type": "VENDOR",
+            "b_id": vendor_id,
+            "is_primary": True,
+        },
+        headers=headers,
+    )
+    assert link.status_code == 201, link.text
+
+    impact = client.get(
+        f"/api/v1/t/party-del/projects/{project_id}/delete-impact",
+        headers=headers,
+    )
+    assert impact.status_code == 200, impact.text
+    body = impact.json()
+    assert "permanently delete" in body["warning"]
+    types = {item["type"] for item in body["dependents"]}
+    assert "party_link" in types
+
+    deleted = client.delete(
+        f"/api/v1/t/party-del/projects/{project_id}",
+        headers=headers,
+    )
+    assert deleted.status_code == 204, deleted.text
+
+    remaining = client.get("/api/v1/t/party-del/projects", headers=headers)
+    assert remaining.status_code == 200
+    assert all(item["id"] != project_id for item in remaining.json())
+
+    links = client.get(
+        f"/api/v1/t/party-del/projects/{project_id}/party-links",
+        headers=headers,
+    )
+    assert links.status_code == 404
