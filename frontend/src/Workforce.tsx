@@ -11,6 +11,7 @@ import {
   confirmDocumentExpiry,
   createProject,
   createWorker,
+  deleteProject,
   deleteWorker,
   getWorkerPrivate,
   listClients,
@@ -24,6 +25,7 @@ import {
   uploadWorkerDocument,
   type DocumentUploadResult,
   type IdentityProposedFields,
+  type Project,
   type Worker,
 } from "./api";
 import { useAuth } from "./auth";
@@ -90,9 +92,9 @@ const workerSchema = z.object({
 });
 const projectSchema = z
   .object({
-    client_id: z.uuid(),
-    implementation_id: z.uuid(),
-    vendor_id: z.uuid(),
+    client_id: z.uuid().or(z.literal("")),
+    implementation_id: z.uuid().or(z.literal("")),
+    vendor_id: z.uuid().or(z.literal("")),
     code: z.string().min(2),
     name: z.string().min(2),
     description: z.string().min(5),
@@ -1221,12 +1223,14 @@ function EmployeeOnboarding() {
 function ProjectOnboarding() {
   const queryClient = useQueryClient();
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const wantList = activeFeature === "list";
   const wantProject = activeFeature === "project";
   const wantDocs = activeFeature === "docs";
   const clients = useQuery({
     queryKey: ["acme-demo", "clients"],
     queryFn: listClients,
-    enabled: wantProject,
+    enabled: wantProject || wantList,
   });
   const form = useForm<ProjectForm>({
     resolver: zodResolver(projectSchema),
@@ -1238,7 +1242,7 @@ function ProjectOnboarding() {
       end_date: "",
       location_type: "REMOTE",
       location_city: "",
-      location_country: "GB",
+      location_country: "US",
       manager_phone: "",
     },
   });
@@ -1246,7 +1250,7 @@ function ProjectOnboarding() {
   const selectedImplementation = useWatch({ control: form.control, name: "implementation_id" });
   const implementations = useQuery({
     queryKey: ["acme-demo", "implementations", selectedClient],
-    queryFn: () => listImplementations(selectedClient),
+    queryFn: () => listImplementations(selectedClient || undefined),
     enabled: wantProject && Boolean(selectedClient),
   });
   const vendors = useQuery({
@@ -1257,15 +1261,21 @@ function ProjectOnboarding() {
   const projects = useQuery({
     queryKey: ["acme-demo", "projects"],
     queryFn: listProjects,
-    enabled: wantProject || wantDocs,
   });
   const eligibleVendors = vendors.data?.filter(
-    (vendor) => vendor.client_id === selectedClient && vendor.implementation_id === selectedImplementation,
+    (vendor) =>
+      (!selectedClient || vendor.client_id === selectedClient || vendor.client_id == null) &&
+      (!selectedImplementation ||
+        vendor.implementation_id === selectedImplementation ||
+        vendor.implementation_id == null),
   );
   const mutation = useMutation({
     mutationFn: (value: ProjectForm) =>
       createProject({
         ...value,
+        client_id: value.client_id || null,
+        implementation_id: value.implementation_id || null,
+        vendor_id: value.vendor_id || null,
         technology_stack: value.technology_stack_text.split(",").map((item) => item.trim()).filter(Boolean),
         technology_stack_text: undefined,
         end_date: value.end_date || null,
@@ -1273,17 +1283,36 @@ function ProjectOnboarding() {
     onSuccess: () => {
       form.reset();
       queryClient.invalidateQueries({ queryKey: ["acme-demo", "projects"] });
+      setActiveFeature("list");
     },
   });
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => deleteProject(id),
+    onSuccess: () => {
+      setPendingDeleteId(null);
+      queryClient.invalidateQueries({ queryKey: ["acme-demo", "projects"] });
+    },
+  });
+  const pendingDelete = projects.data?.find((item: Project) => item.id === pendingDeleteId);
+  const clientLabel = (id: string | null | undefined) => {
+    if (!id) return "—";
+    return clients.data?.find((item) => item.id === id)?.display_name ?? id.slice(0, 8);
+  };
   return (
     <section className="onboarding-flow page-stack">
       <div className="page-heading">
         <p className="eyebrow">Workforce</p>
-        <h1>Project onboarding</h1>
+        <h1>Projects</h1>
       </div>
       <FeatureHub
         tiles={
           [
+            {
+              id: "list",
+              title: "Current projects",
+              description: "Manage",
+              meta: projects.data ? `${projects.data.length} projects` : undefined,
+            },
             {
               id: "project",
               title: "Create project",
@@ -1300,6 +1329,42 @@ function ProjectOnboarding() {
         onSelect={setActiveFeature}
       />
       <FeatureDialog
+        open={activeFeature === "list"}
+        title="Current projects"
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
+        {projects.isLoading && <p className="muted">Loading projects…</p>}
+        {projects.error && (
+          <p className="error" role="alert">
+            {projects.error.message}
+          </p>
+        )}
+        {!projects.isLoading && (
+          <FeatureManageableRecords
+            label="Projects"
+            emptyMessage="No projects yet. Create a project to get started."
+            addLabel="Create project"
+            onAdd={() => setActiveFeature("project")}
+            onDelete={setPendingDeleteId}
+            busyId={deleteMutation.isPending ? pendingDeleteId : null}
+            records={projects.data?.map((project) => ({
+              id: project.id,
+              title: project.name,
+              meta: [
+                { label: "Code", value: project.code },
+                { label: "Status", value: formatFeatureCode(project.status) },
+                { label: "Client", value: clientLabel(project.client_id) },
+              ],
+            }))}
+          />
+        )}
+        <p className="muted">
+          Map clients, vendors, and implementation partners on Operations → Mapping → Project party
+          map.
+        </p>
+      </FeatureDialog>
+      <FeatureDialog
         open={activeFeature === "project"}
         title="Create project"
         onClose={() => setActiveFeature(null)}
@@ -1310,12 +1375,12 @@ function ProjectOnboarding() {
         onSubmit={form.handleSubmit((value) => mutation.mutate(value))}
       >
         <FormSection
-          title="1. Commercial mapping"
-          description="Client chain."
+          title="1. Parties (optional)"
+          description="Leave blank and map later on Operations → Mapping → Project party map."
         >
-          <Field label="Client">
+          <Field label="Client (optional)">
             <select {...form.register("client_id")}>
-              <option value="">Select client</option>
+              <option value="">None — map later</option>
               {clients.data?.map((client) => (
                 <option key={client.id} value={client.id}>
                   {client.display_name}
@@ -1323,9 +1388,9 @@ function ProjectOnboarding() {
               ))}
             </select>
           </Field>
-          <Field label="Implementation">
+          <Field label="Implementation (optional)">
             <select {...form.register("implementation_id")}>
-              <option value="">Select implementation</option>
+              <option value="">None — map later</option>
               {implementations.data?.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
@@ -1333,10 +1398,10 @@ function ProjectOnboarding() {
               ))}
             </select>
           </Field>
-          <Field label="Vendor">
+          <Field label="Vendor (optional)">
             <select {...form.register("vendor_id")}>
-              <option value="">Select vendor</option>
-              {eligibleVendors?.map((vendor) => (
+              <option value="">None — map later</option>
+              {(eligibleVendors ?? vendors.data)?.map((vendor) => (
                 <option key={vendor.id} value={vendor.id}>
                   {vendor.legal_name}
                 </option>
@@ -1428,6 +1493,26 @@ function ProjectOnboarding() {
         onUpload={uploadProjectDocument}
       />
       </FeatureDialog>
+      <FeatureConfirmDialog
+        open={Boolean(pendingDeleteId)}
+        title="Delete project"
+        description={
+          pendingDelete
+            ? `Remove ${pendingDelete.name} (${pendingDelete.code}) from this workspace?`
+            : "Remove this project from the workspace?"
+        }
+        busy={deleteMutation.isPending}
+        error={deleteMutation.error?.message}
+        onConfirm={() => {
+          if (pendingDeleteId) deleteMutation.mutate(pendingDeleteId);
+        }}
+        onClose={() => {
+          if (!deleteMutation.isPending) {
+            setPendingDeleteId(null);
+            deleteMutation.reset();
+          }
+        }}
+      />
     </section>
   );
 }
