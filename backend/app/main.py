@@ -32,6 +32,8 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_cors_origins,
+    # Cloudflare Pages peek/preview hosts: https://<hash>.gft-connect.pages.dev
+    allow_origin_regex=r"https://([a-z0-9-]+\.)?gft-connect\.pages\.dev",
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
     # If-Match is required for optimistic concurrency on timesheet/billing mutations;

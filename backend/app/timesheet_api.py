@@ -910,6 +910,28 @@ def create_setup(
     worker = db.get(Worker, assignment.worker_id)
     assert worker is not None
     employee = db.scalar(select(User).where(User.email == worker.work_email.lower()))
+    existing = db.scalar(
+        select(TimesheetSetup.id).where(
+            TimesheetSetup.tenant_id == context.tenant.id,
+            TimesheetSetup.worker_project_assignment_id == assignment.id,
+        )
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This assignment already has a timesheet setup. "
+                "Open Project setups / Invitations, or pick a different assignment."
+            ),
+        )
+    if not assignment.client_id or not assignment.implementation_id or not assignment.vendor_id:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Assignment is missing client / implementation / vendor. "
+                "Map parties on the project (or re-assign after parties are set), then retry."
+            ),
+        )
     setup = TimesheetSetup(
         tenant_id=context.tenant.id,
         worker_project_assignment_id=assignment.id,
@@ -927,7 +949,6 @@ def create_setup(
         created_by=actor.user.id,
     )
     db.add(setup)
-    db.flush()
     add_audit(
         db,
         context.tenant.id,
@@ -943,7 +964,11 @@ def create_setup(
     except IntegrityError as error:
         db.rollback()
         raise HTTPException(
-            status_code=409, detail="Assignment already has timesheet setup"
+            status_code=409,
+            detail=(
+                "Assignment already has a timesheet setup. "
+                "Open Project setups / Invitations, or pick a different assignment."
+            ),
         ) from error
     return setup
 
