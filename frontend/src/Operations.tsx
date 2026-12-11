@@ -184,7 +184,7 @@ const projectSchema = z
     technology_stack_text: z.string().min(1),
     status: z.enum(["PLANNED", "ACTIVE", "ON_HOLD", "COMPLETED"]),
     start_date: z.string().min(1),
-    end_date: z.string(),
+    end_date: z.string().optional().or(z.literal("")),
     location_type: z.enum(["REMOTE", "HYBRID", "ONSITE"]),
     location_city: z.string(),
     location_country: z.string().regex(/^[A-Za-z]{2}$/),
@@ -207,7 +207,7 @@ const assignmentSchema = z
     project_id: z.uuid(),
     role_title: z.string().min(2),
     start_date: z.string().min(1),
-    end_date: z.string(),
+    end_date: z.string().optional().or(z.literal("")),
   })
   .refine((value) => !value.end_date || value.end_date >= value.start_date, {
     message: "End date cannot precede start date",
@@ -2656,7 +2656,10 @@ export function MappingPage() {
           <Field label="Start date">
             <input {...projectForm.register("start_date")} type="date" />
           </Field>
-          <Field label="End date" error={projectForm.formState.errors.end_date?.message}>
+          <Field
+            label="End date (optional)"
+            error={projectForm.formState.errors.end_date?.message}
+          >
             <input {...projectForm.register("end_date")} type="date" />
           </Field>
           <Field label="Location type">

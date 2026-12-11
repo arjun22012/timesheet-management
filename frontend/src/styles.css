@@ -2653,6 +2653,25 @@ input.field-locked[type="date"] {
   line-height: 1.35;
   margin: 0;
 }
+.feature-record-title-button {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  display: block;
+  padding: 0;
+  text-align: left;
+  width: 100%;
+}
+.feature-record-title-button:hover .feature-record-title,
+.feature-record-title-button:focus-visible .feature-record-title {
+  color: var(--accent, var(--ink));
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+}
+.feature-record-row.is-selectable .feature-record-title-button:focus-visible {
+  outline: 2px solid var(--accent, var(--ink));
+  outline-offset: 2px;
+}
 .feature-record-meta {
   display: grid;
   gap: 0.4rem 1.35rem;

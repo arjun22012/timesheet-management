@@ -316,15 +316,28 @@ type FeatureRecordRowProps = {
   meta?: FeatureRecordMeta[];
   actions?: ReactNode;
   children?: ReactNode;
+  onOpen?: () => void;
 };
 
 /** Shared readable list row for FeatureDialog bodies (name + labeled meta). */
-export function FeatureRecordRow({ title, meta, actions, children }: FeatureRecordRowProps) {
+export function FeatureRecordRow({
+  title,
+  meta,
+  actions,
+  children,
+  onOpen,
+}: FeatureRecordRowProps) {
   return (
-    <li className="feature-record-row">
+    <li className={`feature-record-row${onOpen ? " is-selectable" : ""}`}>
       <div className="feature-record-main">
         <div className="feature-record-copy">
-          <p className="feature-record-title">{title}</p>
+          {onOpen ? (
+            <button type="button" className="feature-record-title-button" onClick={onOpen}>
+              <span className="feature-record-title">{title}</span>
+            </button>
+          ) : (
+            <p className="feature-record-title">{title}</p>
+          )}
           {meta && meta.length > 0 ? (
             <dl className="feature-record-meta">
               {meta.map((item) => (
@@ -371,6 +384,7 @@ type FeatureManageableRecordsProps = {
   emptyMessage?: string;
   addLabel?: string;
   onAdd?: () => void;
+  onOpen?: (id: string) => void;
   onEdit?: (id: string) => void;
   onDelete?: (id: string) => void;
   busyId?: string | null;
@@ -379,6 +393,7 @@ type FeatureManageableRecordsProps = {
 /**
  * Shared Current-X list: optional Add toolbar + Edit/Delete row actions.
  * All ops hubs inherit manageability by swapping RecordSummary for this.
+ * Pass onOpen to make selecting a record title open a detail pop-out.
  */
 export function FeatureManageableRecords({
   records,
@@ -386,6 +401,7 @@ export function FeatureManageableRecords({
   emptyMessage = "No records yet.",
   addLabel,
   onAdd,
+  onOpen,
   onEdit,
   onDelete,
   busyId = null,
@@ -414,6 +430,7 @@ export function FeatureManageableRecords({
           key={record.id}
           title={record.title}
           meta={record.meta}
+          onOpen={onOpen ? () => onOpen(record.id) : undefined}
           actions={
             showActions ? (
               <>

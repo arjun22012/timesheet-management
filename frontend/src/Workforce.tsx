@@ -102,7 +102,7 @@ const projectSchema = z
     technology_stack_text: z.string().min(1),
     status: z.enum(["PLANNED", "ACTIVE", "ON_HOLD", "COMPLETED"]),
     start_date: z.string().min(1),
-    end_date: z.string(),
+    end_date: z.string().optional().or(z.literal("")),
     location_type: z.enum(["REMOTE", "HYBRID", "ONSITE"]),
     location_city: z.string(),
     location_country: z.string().regex(/^[A-Za-z]{2}$/),
@@ -124,7 +124,7 @@ const assignmentSchema = z
     project_id: z.uuid(),
     role_title: z.string().min(2),
     start_date: z.string().min(1),
-    end_date: z.string(),
+    end_date: z.string().optional().or(z.literal("")),
   })
   .refine((value) => !value.end_date || value.end_date >= value.start_date, {
     message: "End date cannot precede start date",
@@ -1224,6 +1224,7 @@ function EmployeeOnboarding() {
 function ProjectOnboarding() {
   const queryClient = useQueryClient();
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const wantList = activeFeature === "list";
   const wantProject = activeFeature === "project";
@@ -1304,10 +1305,21 @@ function ProjectOnboarding() {
     enabled: Boolean(pendingDeleteId),
   });
   const pendingDelete = projects.data?.find((item: Project) => item.id === pendingDeleteId);
+  const selectedProject = projects.data?.find((item: Project) => item.id === selectedProjectId);
   const clientLabel = (id: string | null | undefined) => {
     if (!id) return "—";
     return clients.data?.find((item) => item.id === id)?.display_name ?? id.slice(0, 8);
   };
+  const implementationLabel = (id: string | null | undefined) => {
+    if (!id) return "—";
+    return implementations.data?.find((item) => item.id === id)?.name ?? id.slice(0, 8);
+  };
+  const vendorLabel = (id: string | null | undefined) => {
+    if (!id) return "—";
+    return vendors.data?.find((item) => item.id === id)?.legal_name ?? id.slice(0, 8);
+  };
+  const displayDate = (value: string | null | undefined) =>
+    value ? value.slice(0, 10) : "—";
   return (
     <section className="onboarding-flow page-stack">
       <div className="page-heading">
@@ -1356,6 +1368,7 @@ function ProjectOnboarding() {
             emptyMessage="No projects yet. Create a project to get started."
             addLabel="Create project"
             onAdd={() => setActiveFeature("project")}
+            onOpen={setSelectedProjectId}
             onDelete={setPendingDeleteId}
             busyId={deleteMutation.isPending ? pendingDeleteId : null}
             records={projects.data?.map((project) => ({
@@ -1370,9 +1383,65 @@ function ProjectOnboarding() {
           />
         )}
         <p className="muted">
-          Map clients, vendors, and implementation partners on Operations → Mapping → Project party
-          map.
+          Select a project name to view full details. Map clients, vendors, and implementation
+          partners on Operations → Mapping → Project party map.
         </p>
+      </FeatureDialog>
+      <FeatureDialog
+        open={Boolean(selectedProject)}
+        title={selectedProject ? selectedProject.name : "Project details"}
+        description={
+          selectedProject
+            ? `${selectedProject.code} · ${formatFeatureCode(selectedProject.status)}`
+            : undefined
+        }
+        onClose={() => setSelectedProjectId(null)}
+        wide
+      >
+        {selectedProject ? (
+          <dl className="feature-record-meta">
+            {[
+              { label: "Code", value: selectedProject.code },
+              { label: "Status", value: formatFeatureCode(selectedProject.status) },
+              { label: "Description", value: selectedProject.description || "—" },
+              {
+                label: "Technology stack",
+                value:
+                  selectedProject.technology_stack?.length
+                    ? selectedProject.technology_stack.join(", ")
+                    : "—",
+              },
+              { label: "Start date", value: displayDate(selectedProject.start_date) },
+              { label: "End date", value: displayDate(selectedProject.end_date) },
+              { label: "Client", value: clientLabel(selectedProject.client_id) },
+              {
+                label: "Implementation",
+                value: implementationLabel(selectedProject.implementation_id),
+              },
+              { label: "Vendor", value: vendorLabel(selectedProject.vendor_id) },
+              {
+                label: "Location",
+                value: [
+                  selectedProject.location_type
+                    ? formatFeatureCode(selectedProject.location_type)
+                    : null,
+                  selectedProject.location_city,
+                  selectedProject.location_country,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "—",
+              },
+              { label: "Manager", value: selectedProject.manager_name || "—" },
+              { label: "Manager email", value: selectedProject.manager_email || "—" },
+              { label: "Manager phone", value: selectedProject.manager_phone || "—" },
+            ].map((item) => (
+              <div className="feature-record-meta-item" key={item.label}>
+                <dt>{item.label}</dt>
+                <dd>{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
       </FeatureDialog>
       <FeatureDialog
         open={activeFeature === "project"}
@@ -1444,7 +1513,7 @@ function ProjectOnboarding() {
           <Field label="Start date">
             <input {...form.register("start_date")} type="date" />
           </Field>
-          <Field label="End date" error={form.formState.errors.end_date?.message}>
+          <Field label="End date (optional)" error={form.formState.errors.end_date?.message}>
             <input {...form.register("end_date")} type="date" />
           </Field>
         </FormSection>
