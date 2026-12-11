@@ -451,23 +451,23 @@ export function PlatformCredentials() {
             {
               id: "create-company",
               title: "Create company",
-              description: "Bootstrap a tenant from scratch with an optional first admin.",
+              description: "Create",
             },
             {
               id: "add",
               title: "Add user",
-              description: "Provision a company admin or operations manager.",
+              description: "Invite",
             },
             {
               id: "admins",
               title: "Company credentials",
-              description: `Administrators and managers for ${selectedLabel}.`,
+              description: "Admins",
               meta: `${companyAdmins.length} users`,
             },
             {
               id: "employees",
               title: "Employee list",
-              description: `Non-admin memberships for ${selectedLabel}.`,
+              description: "Members",
               meta: `${employees.length} users`,
             },
           ] satisfies FeatureTile[]
@@ -488,7 +488,6 @@ export function PlatformCredentials() {
       <FeatureDialog
         open={activeFeature === "create-company"}
         title="Create company"
-        description="Manually create an ACTIVE company workspace. Optionally provision the first company administrator with a password or enrollment email."
         onClose={() => setActiveFeature(null)}
         wide
       >
@@ -570,7 +569,6 @@ export function PlatformCredentials() {
       <FeatureDialog
         open={activeFeature === "add"}
         title="Add user"
-        description="Provision a company administrator or operations manager. Set a temporary password, or send an enrollment email."
         onClose={() => setActiveFeature(null)}
         wide
       >
@@ -649,7 +647,6 @@ export function PlatformCredentials() {
       <FeatureDialog
         open={activeFeature === "admins"}
         title="Company credentials"
-        description={`Company administrators and operations managers for ${selectedLabel}.`}
         onClose={() => setActiveFeature(null)}
         wide
       >
@@ -669,7 +666,6 @@ export function PlatformCredentials() {
       <FeatureDialog
         open={activeFeature === "employees"}
         title="Employee list"
-        description={`Non-admin memberships for ${selectedLabel}. Edit email or password, block, activate, or delete.`}
         onClose={() => setActiveFeature(null)}
         wide
       >

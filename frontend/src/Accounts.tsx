@@ -149,36 +149,36 @@ export function Accounts() {
       {
         id: "register",
         title: "Invoice register",
-        description: "Browse draft through issued invoices for this workspace.",
+        description: "Browse",
         meta: invoices.data ? `${invoices.data.length} invoices` : undefined,
       },
       {
         id: "calculate",
         title: "Approved job sheets",
-        description: "Select approved time and calculate a draft invoice.",
+        description: "Calculate",
       },
       {
         id: "invoice",
         title: "Selected invoice",
-        description: "Review, issue, credit, or download the active record.",
+        description: "Review",
         meta: selectedId ? "Open" : "None selected",
       },
       {
         id: "payment",
         title: "Record payment",
-        description: "Post a bank transfer against a client balance.",
+        description: "Record",
       },
       {
         id: "ledger",
         title: "Payment ledger",
-        description: "Allocations and reversals for posted payments.",
+        description: "Ledger",
       },
       ...(isFinance
         ? [
             {
               id: "setup",
               title: "Billing setup",
-              description: "Legal entities, invoice numbering, terms, and rates.",
+              description: "Setup",
               meta: entities.data ? `${entities.data.length} entities` : undefined,
             } satisfies FeatureTile,
           ]
@@ -217,7 +217,6 @@ export function Accounts() {
       <div className="page-heading">
         <p className="eyebrow">Accounts receivable</p>
         <h1>Invoices and payments</h1>
-        <p>Choose a billing feature below to work with invoices, payments, or setup.</p>
         <p className="session-inline">Signed in as {email}</p>
       </div>
 
@@ -295,7 +294,6 @@ export function Accounts() {
       <FeatureDialog
         open={activeFeature === "register"}
         title="Invoice register"
-        description="Draft through issued invoices for this workspace."
         onClose={() => setActiveFeature(null)}
       >
         {invoices.data && invoices.data.length > 0 ? (
@@ -339,7 +337,6 @@ export function Accounts() {
           <FeatureDialog
             open={activeFeature === "calculate"}
             title="Approved job sheets"
-            description="Select approved time to calculate a draft invoice."
             onClose={() => setActiveFeature(null)}
           >
             {eligible.data?.map((source) => (
@@ -381,7 +378,6 @@ export function Accounts() {
       <FeatureDialog
         open={activeFeature === "invoice" && Boolean(selected.data)}
         title="Selected invoice"
-        description="Review, issue, credit, or download the active record."
         onClose={() => setActiveFeature(null)}
         wide
       >
@@ -482,7 +478,6 @@ export function Accounts() {
           <FeatureDialog
             open={activeFeature === "payment"}
             title="Record payment"
-            description="Post a bank transfer against a client balance."
             onClose={() => setActiveFeature(null)}
           >
           <form className="form-grid" onSubmit={(event) => {
@@ -507,7 +502,6 @@ export function Accounts() {
           <FeatureDialog
             open={activeFeature === "ledger"}
             title="Payment ledger"
-            description="Allocations and reversals for posted payments."
             onClose={() => setActiveFeature(null)}
             wide
           >
@@ -583,7 +577,6 @@ export function Accounts() {
         <FeatureDialog
           open={activeFeature === "setup"}
           title="Billing setup"
-          description="Legal entities, invoice numbering, project terms, and assignment rates."
           onClose={() => setActiveFeature(null)}
         >
           <p className="muted">

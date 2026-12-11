@@ -78,13 +78,13 @@ export function Notifications() {
       {
         id: "inbox",
         title: "Inbox",
-        description: "Unread alerts for timesheets, documents, invoices, and security.",
+        description: "Alerts",
         meta: unread.data ? `${unread.data.unread} unread` : undefined,
       },
       {
         id: "preferences",
         title: "Delivery preferences",
-        description: "Choose in-app and email channels per event type.",
+        description: "Channels",
       },
     ],
     [unread.data],
@@ -95,10 +95,6 @@ export function Notifications() {
       <div className="page-heading">
         <p className="eyebrow">Notifications</p>
         <h1>Inbox and preferences</h1>
-        <p>
-          Choose a feature below to review alerts or adjust delivery.
-          {unread.data ? ` ${unread.data.unread} unread.` : ""}
-        </p>
       </div>
 
       <FeatureHub tiles={tiles} activeId={activeFeature} onSelect={setActiveFeature} />
@@ -106,7 +102,6 @@ export function Notifications() {
       <FeatureDialog
         open={activeFeature === "inbox"}
         title="Inbox"
-        description="Unread alerts for this workspace."
         onClose={() => setActiveFeature(null)}
         wide
       >
@@ -165,7 +160,6 @@ export function Notifications() {
       <FeatureDialog
         open={activeFeature === "preferences"}
         title="Delivery preferences"
-        description="Quiet hours and SMS are deferred. Mandatory security alerts stay on."
         onClose={() => setActiveFeature(null)}
       >
         {preferences.isLoading && <p className="muted">Loading preferences…</p>}

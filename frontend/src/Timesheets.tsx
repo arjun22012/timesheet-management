@@ -836,7 +836,7 @@ export function Timesheets() {
         {
           id: "overview",
           title: "Overview",
-          description: "Active setups, pending work, review load, and alerts.",
+          description: "Status",
           meta: dashboard.data
             ? `${dashboard.data.pending_timesheets.length} pending`
             : undefined,
@@ -844,34 +844,34 @@ export function Timesheets() {
         {
           id: "setups",
           title: "Project setups",
-          description: "Review timing setups and open a pay period for an employee.",
+          description: "Setups",
           meta: setups.data ? `${mySetups.length} active` : undefined,
         },
         {
           id: "generate",
           title: "Generate timesheets",
-          description: "Create weekly, biweekly, monthly, or custom-range sheets.",
+          description: "Create",
         },
         {
           id: "manage",
           title: "Manage timesheets",
-          description: "Filter, open, and act on employee timesheet periods.",
+          description: "Manage",
           meta: sheets.data ? `${sheets.data.length} listed` : undefined,
         },
         {
           id: "policy",
           title: "Timing policy",
-          description: "Define cadence and hour limits for new setups.",
+          description: "Configure",
         },
         {
           id: "assignment",
           title: "Connect assignment",
-          description: "Link an employee–project assignment to a timing policy.",
+          description: "Connect",
         },
         {
           id: "invites",
           title: "Invitations & reminders",
-          description: "Invite portal users and run due or overdue reminders.",
+          description: "Invite",
         },
       ];
     }
@@ -880,18 +880,18 @@ export function Timesheets() {
         {
           id: "overview",
           title: "Overview",
-          description: "Your setups, pending timesheets, and alerts at a glance.",
+          description: "Status",
         },
         {
           id: "setups",
           title: "Open a period",
-          description: "Choose a pay period date and open your timesheet.",
+          description: "Open",
           meta: setups.data ? `${mySetups.length} setup(s)` : undefined,
         },
         {
           id: "manage",
           title: "My timesheets",
-          description: "Open a generated timesheet to enter hours or check status.",
+          description: "Enter hours",
           meta: sheets.data ? `${sheets.data.length} sheet(s)` : undefined,
         },
       ];
@@ -900,12 +900,12 @@ export function Timesheets() {
       {
         id: "overview",
         title: "Overview",
-        description: "Review queue and pending timesheet load.",
+        description: "Status",
       },
       {
         id: "manage",
         title: "Review timesheets",
-        description: "Open submitted timesheets assigned to you.",
+        description: "Review",
         meta: sheets.data ? `${sheets.data.length} listed` : undefined,
       },
     ];
@@ -935,13 +935,6 @@ export function Timesheets() {
       <div className="page-heading">
         <p className="eyebrow">Time operations</p>
         <h1>{isEmployee ? "My timesheets" : "Timesheet workspace"}</h1>
-        <p>
-          {isEmployee
-            ? "Choose a feature below to open your timesheets, enter hours, or submit for approval."
-            : isReviewer
-              ? "Choose a feature below to review submitted timesheets for your projects."
-              : "Choose a feature below to generate, manage, or configure timesheets."}
-        </p>
         <p className="session-inline">Signed in as {userEmail}</p>
       </div>
 
@@ -950,7 +943,6 @@ export function Timesheets() {
       <FeatureDialog
         open={activeFeature === "overview"}
         title="Overview"
-        description="Setups, pending work, and review load."
         onClose={closeFeature}
       >
         <div className="metric-grid compact-metrics">
@@ -981,11 +973,6 @@ export function Timesheets() {
       <FeatureDialog
         open={activeFeature === "setups"}
         title={isEmployee ? "Open a period" : "Project setups"}
-        description={
-          isEmployee
-            ? "Choose a pay period date and open your timesheet."
-            : "Policies and employee–project timing setups."
-        }
         onClose={closeFeature}
       >
         {mySetups.length === 0 && (
@@ -1053,7 +1040,6 @@ export function Timesheets() {
         <FeatureDialog
           open={activeFeature === "generate"}
           title="Generate timesheets"
-          description="Create employee timesheets by weekly, biweekly, monthly (4 weeks from start), or custom range (auto-splits across weeks)."
           onClose={closeFeature}
           wide
         >
@@ -1226,11 +1212,6 @@ export function Timesheets() {
       <FeatureDialog
         open={activeFeature === "manage"}
         title={isAdmin ? "Manage timesheets" : isEmployee ? "My timesheets" : "Review timesheets"}
-        description={
-          isAdmin
-            ? "Filter and open employee timesheets to review hours and take action."
-            : "Open a generated timesheet to enter hours or review status."
-        }
         onClose={closeFeature}
         wide
       >
@@ -1537,7 +1518,6 @@ export function Timesheets() {
           <FeatureDialog
             open={activeFeature === "policy"}
             title="Timing policy"
-            description="Cadence and hour limits for new setups."
             onClose={closeFeature}
           >
             <form
@@ -1599,7 +1579,6 @@ export function Timesheets() {
           <FeatureDialog
             open={activeFeature === "assignment"}
             title="Connect assignment"
-            description="Match the employee portal user by work email after assigning them to a project. Pick an employer-only policy to skip client reviewers; approvers are staff with timesheets.approve (company admin works)."
             onClose={() => {
               setConnectPolicyId("");
               closeFeature();
@@ -1725,7 +1704,6 @@ export function Timesheets() {
           <FeatureDialog
             open={activeFeature === "invites"}
             title="Invitations & reminders"
-            description="Invite employees and send period reminders."
             onClose={closeFeature}
           >
             <div className="stack-gap">

@@ -139,17 +139,17 @@ export function Staff() {
       {
         id: "matrix",
         title: "Role permissions",
-        description: "Edit the permissions matrix and create custom roles.",
+        description: "Roles",
       },
       {
         id: "invite",
         title: "Invite user",
-        description: "Send a secure enrollment link with a role assignment.",
+        description: "Invite",
       },
       {
         id: "directory",
         title: "Company directory",
-        description: "Review active and pending memberships for this workspace.",
+        description: "Directory",
         meta: staff.data ? `${staff.data.length} users` : undefined,
       },
     ],
@@ -455,11 +455,6 @@ export function Staff() {
       <div className="page-heading">
         <p className="eyebrow">Administration</p>
         <h1>User management</h1>
-        <p>
-          Choose a feature below to configure roles, invite users, or manage directory credentials.
-          Company Administrator and Operations Manager remain elevated membership types with full
-          company access.
-        </p>
       </div>
 
       {accessDenied ? (
@@ -483,7 +478,6 @@ export function Staff() {
           <FeatureDialog
             open={activeFeature === "matrix"}
             title="Role permissions matrix"
-            description="Rows are features from the permission catalog. Columns are role names — elevated types are read-only; custom roles are editable."
             onClose={() => setActiveFeature(null)}
             wide
           >
@@ -755,7 +749,6 @@ export function Staff() {
           <FeatureDialog
             open={activeFeature === "invite"}
             title="Invite user"
-            description="Assign an elevated membership or a custom permission role. Recipients complete enrollment through a secure link."
             onClose={() => setActiveFeature(null)}
           >
           <form onSubmit={onSubmit}>
@@ -848,7 +841,6 @@ export function Staff() {
           <FeatureDialog
             open={activeFeature === "directory"}
             title="Company directory"
-            description="Active and pending memberships for this workspace."
             onClose={() => setActiveFeature(null)}
             wide
           >

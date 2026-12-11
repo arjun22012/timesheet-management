@@ -42,12 +42,12 @@ export function Audit() {
       {
         id: "filters",
         title: "Filters & export",
-        description: "Narrow the event stream and download CSV for compliance.",
+        description: "Filter",
       },
       {
         id: "events",
         title: "Event log",
-        description: "Immutable activity for this company workspace.",
+        description: "Events",
         meta: events.data ? `${events.data.length} events` : undefined,
       },
     ],
@@ -59,7 +59,6 @@ export function Audit() {
       <div className="page-heading">
         <p className="eyebrow">Governance</p>
         <h1>Audit log</h1>
-        <p>Choose a feature below to filter, export, or review tenant activity.</p>
       </div>
 
       <FeatureHub tiles={tiles} activeId={activeFeature} onSelect={setActiveFeature} />
@@ -67,7 +66,6 @@ export function Audit() {
       <FeatureDialog
         open={activeFeature === "filters"}
         title="Filters & export"
-        description="Narrow the event stream before export."
         onClose={() => setActiveFeature(null)}
       >
         <div className="form-grid">
@@ -132,7 +130,6 @@ export function Audit() {
       <FeatureDialog
         open={activeFeature === "events"}
         title="Event log"
-        description="Immutable activity for this company workspace."
         onClose={() => setActiveFeature(null)}
         wide
       >

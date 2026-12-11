@@ -20,7 +20,6 @@ import {
   deleteProject,
   deleteVendor,
   deleteWorkerAssignment,
-  getTenantSettings,
   getWorkerPrivate,
   listClientWorkerAssociations,
   listClients,
@@ -34,7 +33,6 @@ import {
   updateClientWorkerAssociation,
   updateImplementation,
   updateProject,
-  updateTenantSettings,
   updateVendor,
   updateWorkerAssignment,
   uploadProjectDocument,
@@ -394,7 +392,7 @@ function OnboardingPage({
   children,
 }: {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   current: "clients" | "vendors" | "implementations" | "mapping";
   children: ReactNode;
 }) {
@@ -403,7 +401,7 @@ function OnboardingPage({
       <div className="page-heading">
         <p className="eyebrow">Operations</p>
         <h1>{title}</h1>
-        <p>{subtitle}</p>
+        {subtitle ? <p>{subtitle}</p> : null}
       </div>
       <OperationsPageLinks current={current} />
       {children}
@@ -497,12 +495,12 @@ export function ClientsPage() {
       {
         id: "create",
         title: "Create client",
-        description: "Onboard a company-scoped client and commercial contacts.",
+        description: "Create",
       },
       {
         id: "list",
         title: "Current clients",
-        description: "Review, edit, or remove clients on this workspace.",
+        description: "Manage",
         meta: clients.data ? `${clients.data.length} clients` : undefined,
       },
     ],
@@ -513,7 +511,6 @@ export function ClientsPage() {
     <OnboardingPage
       current="clients"
       title="Clients"
-      subtitle="Choose a feature below to create a client or manage the current list."
     >
       <FeatureHub
         tiles={clientTiles}
@@ -529,7 +526,6 @@ export function ClientsPage() {
       <FeatureDialog
         open={activeFeature === "create"}
         title={editingId ? "Edit client" : "Create client"}
-        description="Legal identity and commercial contacts."
         onClose={() => {
           setActiveFeature(null);
           setEditingId(null);
@@ -642,7 +638,6 @@ export function ClientsPage() {
       <FeatureDialog
         open={activeFeature === "list"}
         title="Current clients"
-        description="Clients already registered for this workspace."
         onClose={() => setActiveFeature(null)}
       >
         {clients.isLoading && <p className="muted">Loading clients…</p>}
@@ -780,12 +775,12 @@ export function ImplementationsPage() {
       {
         id: "create",
         title: "Create implementation",
-        description: "Associate delivery and support ownership with a client.",
+        description: "Create",
       },
       {
         id: "list",
         title: "Current implementations",
-        description: "Review, edit, or remove implementations on this workspace.",
+        description: "Manage",
         meta: implementations.data ? `${implementations.data.length} records` : undefined,
       },
     ],
@@ -796,7 +791,6 @@ export function ImplementationsPage() {
     <OnboardingPage
       current="implementations"
       title="Implementations"
-      subtitle="Choose a feature below to create an implementation or manage the list."
     >
       <FeatureHub
         tiles={implementationTiles}
@@ -812,7 +806,6 @@ export function ImplementationsPage() {
       <FeatureDialog
         open={activeFeature === "create"}
         title={editingId ? "Edit implementation" : "Create implementation"}
-        description="Delivery ownership linked to a client."
         onClose={() => {
           setActiveFeature(null);
           setEditingId(null);
@@ -927,7 +920,6 @@ export function ImplementationsPage() {
       <FeatureDialog
         open={activeFeature === "list"}
         title="Current implementations"
-        description="Implementations already registered for this workspace."
         onClose={() => setActiveFeature(null)}
       >
         {implementations.isLoading && <p className="muted">Loading implementations…</p>}
@@ -1075,12 +1067,12 @@ export function VendorsPage() {
       {
         id: "create",
         title: "Create vendor",
-        description: "Map a vendor to a client; implementation is optional.",
+        description: "Create",
       },
       {
         id: "list",
         title: "Current vendors",
-        description: "Review, edit, or remove vendors on this workspace.",
+        description: "Manage",
         meta: vendors.data ? `${vendors.data.length} vendors` : undefined,
       },
     ],
@@ -1091,7 +1083,6 @@ export function VendorsPage() {
     <OnboardingPage
       current="vendors"
       title="Vendors"
-      subtitle="Choose a feature below to create a vendor or manage the list."
     >
       <FeatureHub
         tiles={vendorTiles}
@@ -1107,7 +1098,6 @@ export function VendorsPage() {
       <FeatureDialog
         open={activeFeature === "create"}
         title={editingId ? "Edit vendor" : "Create vendor"}
-        description="Client→vendor mapping is independent. Leave implementation blank for a direct link."
         onClose={() => {
           setActiveFeature(null);
           setEditingId(null);
@@ -1275,7 +1265,6 @@ export function VendorsPage() {
       <FeatureDialog
         open={activeFeature === "list"}
         title="Current vendors"
-        description="Vendors already registered for this workspace."
         onClose={() => setActiveFeature(null)}
       >
         {vendors.isLoading && <p className="muted">Loading vendors…</p>}
@@ -1348,7 +1337,6 @@ export function MappingPage() {
   const needTrackVendor = activeFeature === "track-vendor";
   const needTrackWorker = activeFeature === "track-worker";
   const needProjectEdges = activeFeature === "project-edges";
-  const needLabel = activeFeature === "labels";
   const clients = useQuery({
     queryKey: ["acme-demo", "clients"],
     queryFn: listClients,
@@ -1393,18 +1381,9 @@ export function MappingPage() {
     queryFn: () => listTimesheetAssignments(email),
     enabled: Boolean(email && session?.tenantSlug) && (needLinks || needAssign),
   });
-  const tenantSettings = useQuery({
-    queryKey: ["tenant-settings", session?.tenantSlug],
-    queryFn: getTenantSettings,
-    enabled: Boolean(session?.tenantSlug),
-  });
-  const personNoun = workerLabel(tenantSettings.data?.worker_display_label);
-  const PersonNoun = workerLabel(tenantSettings.data?.worker_display_label, {
-    capitalize: true,
-  });
-  const personNouns = workerLabel(tenantSettings.data?.worker_display_label, {
-    plural: true,
-  });
+  const personNoun = workerLabel();
+  const PersonNoun = workerLabel(undefined, { capitalize: true });
+  const personNouns = workerLabel(undefined, { plural: true });
   const associations = useQuery({
     queryKey: ["client-worker-associations", session?.tenantSlug],
     queryFn: () => listClientWorkerAssociations(),
@@ -1438,12 +1417,6 @@ export function MappingPage() {
     project_id: "",
     notes: "",
   });
-  const [labelDraft, setLabelDraft] = useState<"employee" | "consultant">("employee");
-  useEffect(() => {
-    if (tenantSettings.data?.worker_display_label) {
-      setLabelDraft(tenantSettings.data.worker_display_label);
-    }
-  }, [tenantSettings.data?.worker_display_label]);
   const assocMutation = useMutation({
     mutationFn: () => {
       const payload = {
@@ -1505,13 +1478,6 @@ export function MappingPage() {
       queryClient.invalidateQueries({ queryKey: ["entity-mappings"] });
     },
   });
-  const labelMutation = useMutation({
-    mutationFn: () => updateTenantSettings({ worker_display_label: labelDraft }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["tenant-settings"] });
-    },
-  });
-
   const projectForm = useForm<ProjectForm>({
     resolver: zodResolver(projectSchema),
     defaultValues: {
@@ -1668,58 +1634,53 @@ export function MappingPage() {
       {
         id: "guide",
         title: "How mapping works",
-        description: "Three independent client tracks, plus optional commercial project chains.",
+        description: "Guide",
       },
       {
         id: "track-impl",
         title: "Client → implementation",
-        description: "Independent implementation mapping (no vendor or person required).",
+        description: "Map",
       },
       {
         id: "track-vendor",
         title: "Client → vendor",
-        description: "Independent vendor mapping — separate from person associations.",
+        description: "Map",
       },
       {
         id: "track-worker",
         title: `Client → ${personNoun}`,
-        description: `Map clients to ${personNouns} for work or leave — separate from vendors.`,
+        description: "Map",
       },
       {
         id: "project-edges",
         title: "Project entity links",
-        description: "Map entities over a project independently; cycles allowed.",
+        description: "Link",
       },
       {
         id: "chains",
         title: "Project chains",
-        description: "Review, edit, or remove commercial project chains.",
+        description: "Manage",
         meta: projects.data ? `${projects.data.length} projects` : undefined,
       },
       {
         id: "links",
         title: `${PersonNoun} project links`,
-        description: `Manage ${personNoun} ↔ project ↔ client timesheet assignments.`,
+        description: "Manage",
       },
       {
         id: "project",
         title: "Create project",
-        description: "Map a new project through the commercial chain.",
+        description: "Create",
       },
       {
         id: "assign",
         title: `Assign ${personNoun}`,
-        description: `Link a ${personNoun} to a project for timesheets.`,
-      },
-      {
-        id: "labels",
-        title: "Person label",
-        description: "Show consultant or employee in the UI (API ids stay worker_*).",
+        description: "Assign",
       },
       {
         id: "docs",
         title: "Contract documents",
-        description: "Upload project contract files.",
+        description: "Upload",
       },
     ],
     [projects.data, personNoun, personNouns, PersonNoun],
@@ -1777,7 +1738,6 @@ export function MappingPage() {
     <OnboardingPage
       current="mapping"
       title="Mapping"
-      subtitle={`Three independent client tracks (implementation, vendor, ${personNoun}), project entity links, and optional commercial chains.`}
     >
       <FeatureHub
         tiles={mappingTiles}
@@ -1797,7 +1757,6 @@ export function MappingPage() {
       <FeatureDialog
         open={activeFeature === "guide"}
         title="How mapping works"
-        description="Three fully separate client tracks, plus optional commercial chains for timesheets."
         onClose={() => setActiveFeature(null)}
       >
         <p className="muted">
@@ -1819,7 +1778,6 @@ export function MappingPage() {
       <FeatureDialog
         open={activeFeature === "chains"}
         title="Current project chains"
-        description="Commercial chains already saved for this workspace."
         onClose={() => setActiveFeature(null)}
         wide
       >
@@ -1859,7 +1817,6 @@ export function MappingPage() {
       <FeatureDialog
         open={activeFeature === "links"}
         title={`${PersonNoun} ↔ project ↔ client`}
-        description="Active assignments used for timesheet setups."
         onClose={() => setActiveFeature(null)}
         wide
       >
@@ -1894,7 +1851,6 @@ export function MappingPage() {
       <FeatureDialog
         open={activeFeature === "track-impl"}
         title="Client → implementation"
-        description="Independent track — no vendor or person required."
         onClose={() => setActiveFeature(null)}
         wide
       >
@@ -1930,7 +1886,6 @@ export function MappingPage() {
       <FeatureDialog
         open={activeFeature === "track-vendor"}
         title="Client → vendor"
-        description="Independent vendor track — fully separate from person mapping."
         onClose={() => setActiveFeature(null)}
         wide
       >
@@ -1961,7 +1916,6 @@ export function MappingPage() {
       <FeatureDialog
         open={activeFeature === "track-worker"}
         title={`Client → ${personNoun}`}
-        description={`Associate ${personNouns} who work or leave with a client. Separate from the vendor track.`}
         onClose={() => {
           setActiveFeature(null);
           setEditingAssocId(null);
@@ -2139,7 +2093,6 @@ export function MappingPage() {
       <FeatureDialog
         open={activeFeature === "project-edges"}
         title="Project entity links"
-        description="Create directed mappings over a project without requiring the commercial chain. Cycles (A→B and B→A) are allowed."
         onClose={() => setActiveFeature(null)}
         wide
       >
@@ -2305,48 +2258,8 @@ export function MappingPage() {
       </FeatureDialog>
 
       <FeatureDialog
-        open={activeFeature === "labels"}
-        title="Person label"
-        description="UI copy only — API identifiers remain worker_*."
-        onClose={() => setActiveFeature(null)}
-      >
-        <form
-          className="form-grid"
-          onSubmit={(event) => {
-            event.preventDefault();
-            labelMutation.mutate();
-          }}
-        >
-          <Field label="Display as">
-            <select
-              value={labelDraft}
-              onChange={(event) =>
-                setLabelDraft(event.target.value as "employee" | "consultant")
-              }
-            >
-              <option value="employee">Employee</option>
-              <option value="consultant">Consultant</option>
-            </select>
-          </Field>
-          <p className="muted">
-            Preview: “Assign {workerLabel(labelDraft)}” / “{workerLabel(labelDraft, { plural: true })}”
-          </p>
-          {labelMutation.error && (
-            <p className="error" role="alert">
-              {(labelMutation.error as Error).message}
-            </p>
-          )}
-          {labelMutation.isSuccess && <SuccessMessage text="Label setting saved." />}
-          <button type="submit" disabled={labelMutation.isPending}>
-            {labelMutation.isPending ? "Saving…" : "Save label"}
-          </button>
-        </form>
-      </FeatureDialog>
-
-      <FeatureDialog
         open={activeFeature === "project"}
         title={editingProjectId ? "Edit project" : "Create project"}
-        description="Select client → implementation → vendor, then capture delivery details."
         onClose={() => {
           setActiveFeature(null);
           setEditingProjectId(null);
@@ -2359,7 +2272,6 @@ export function MappingPage() {
       >
         <FormSection
           title="Commercial mapping"
-          description="Build the client → implementation → vendor → project chain."
         >
           <Field label="Client">
             <select {...projectForm.register("client_id")}>
@@ -2475,7 +2387,6 @@ export function MappingPage() {
             ? `Edit ${personNoun} assignment`
             : `Assign ${personNoun} to project`
         }
-        description={`Link a ${personNoun} to a project. The assignment stores ${personNoun} → project → client for timesheet setups. Visa expiry is suggested as the end date when available.`}
         onClose={() => {
           setActiveFeature(null);
           setEditingAssignmentId(null);
@@ -2562,7 +2473,6 @@ export function MappingPage() {
       <FeatureDialog
         open={activeFeature === "docs"}
         title="Project contract documents"
-        description="Attach MSA / PO files to an existing mapped project."
         onClose={() => setActiveFeature(null)}
       >
         <ProjectDocumentUpload projects={projects.data ?? []} />

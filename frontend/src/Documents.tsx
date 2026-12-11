@@ -157,7 +157,7 @@ export function DocumentUpload() {
       {
         id: "upload",
         title: "Secure upload",
-        description: "Versioned intake with owner, category, and retention.",
+        description: "Upload",
         meta: `${categories.data?.length ?? 0} categories`,
       },
     ],
@@ -169,7 +169,6 @@ export function DocumentUpload() {
       <div className="page-heading">
         <p className="eyebrow">Document governance</p>
         <h1>Upload a document</h1>
-        <p>Choose a feature below to start a secure contract upload.</p>
       </div>
 
       <FeatureHub tiles={uploadTiles} activeId={activeFeature} onSelect={setActiveFeature} />
@@ -179,7 +178,7 @@ export function DocumentUpload() {
       <FeatureDialog
         open={activeFeature === "upload"}
         title="Secure upload"
-        description="PDF, PNG, or JPEG — max 20 MB."
+        description="PDF, PNG, or JPEG · 20 MB max"
         onClose={() => setActiveFeature(null)}
         wide
       >
@@ -302,7 +301,7 @@ export function DocumentRepository() {
       {
         id: "browse",
         title: "Browse contracts",
-        description: "Search, open, and govern stored contract files.",
+        description: "Browse",
         meta: documents.data ? `${documents.data.length} documents` : undefined,
       },
     ],
@@ -338,7 +337,6 @@ export function DocumentRepository() {
       <div className="page-heading">
         <p className="eyebrow">Document governance</p>
         <h1>Contracts repository</h1>
-        <p>Open browse to search records and manage holds, versions, and disposal.</p>
       </div>
 
       <FeatureHub tiles={repoTiles} activeId={activeFeature} onSelect={setActiveFeature} />
@@ -346,7 +344,6 @@ export function DocumentRepository() {
       <FeatureDialog
         open={activeFeature === "browse"}
         title="Browse contracts"
-        description="Search and open governed records."
         onClose={() => {
           setActiveFeature(null);
           setSelected(null);
@@ -577,19 +574,19 @@ export function DocumentSettings() {
       {
         id: "categories",
         title: "Categories",
-        description: "Document types and sensitivity for repository intake.",
+        description: "Types",
         meta: categories.data ? `${categories.data.length} categories` : undefined,
       },
       {
         id: "retention",
         title: "Retention policies",
-        description: "Archive and disposal rules for stored contracts.",
+        description: "Policies",
         meta: policies.data ? `${policies.data.length} policies` : undefined,
       },
       {
         id: "disposal",
         title: "Disposal requests",
-        description: "Review outstanding disposal jobs for this tenant.",
+        description: "Requests",
         meta: disposals.data ? `${disposals.data.length} requests` : undefined,
       },
     ],
@@ -601,7 +598,6 @@ export function DocumentSettings() {
       <div className="page-heading">
         <p className="eyebrow">Document governance</p>
         <h1>Document settings</h1>
-        <p>Choose a feature below to manage categories, retention, or disposal.</p>
       </div>
 
       <FeatureHub tiles={settingsTiles} activeId={activeFeature} onSelect={setActiveFeature} />
@@ -613,7 +609,6 @@ export function DocumentSettings() {
       <FeatureDialog
         open={activeFeature === "categories"}
         title="Categories"
-        description="Document types and sensitivity for repository intake."
         onClose={() => setActiveFeature(null)}
       >
         <div className="feature-dialog-toolbar">
@@ -662,7 +657,6 @@ export function DocumentSettings() {
       <FeatureDialog
         open={activeFeature === "retention"}
         title="Retention policies"
-        description="Archive and disposal rules for stored contracts."
         onClose={() => setActiveFeature(null)}
       >
         <div className="feature-dialog-toolbar">
@@ -711,7 +705,6 @@ export function DocumentSettings() {
       <FeatureDialog
         open={activeFeature === "disposal"}
         title="Disposal requests"
-        description="Outstanding disposal jobs for this tenant."
         onClose={() => setActiveFeature(null)}
       >
         <p className="feature-dialog-section-label">Outstanding requests</p>

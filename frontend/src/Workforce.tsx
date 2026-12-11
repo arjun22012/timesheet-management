@@ -672,6 +672,8 @@ function EmployeeOnboarding() {
       status: "ACTIVE",
     },
   });
+  const editingWorker = workers.data?.find((item) => item.id === editingWorkerId);
+  const editingStatusLocked = editingWorker?.status === "ACTIVE";
   const updateMutation = useMutation({
     mutationFn: (value: {
       employee_number: string;
@@ -683,10 +685,12 @@ function EmployeeOnboarding() {
       status: "DRAFT" | "ACTIVE" | "INACTIVE";
     }) => {
       if (!editingWorkerId) throw new Error("No employee selected");
+      const { status, ...rest } = value;
       return updateWorker(editingWorkerId, {
-        ...value,
+        ...rest,
         preferred_name: value.preferred_name || null,
         phone: value.phone || null,
+        ...(editingStatusLocked ? {} : { status }),
       });
     },
     onSuccess: () => {
@@ -750,10 +754,6 @@ function EmployeeOnboarding() {
         <div className="page-heading">
           <p className="eyebrow">Workforce</p>
           <h1>Employee compliance</h1>
-          <p>
-            Review employee identity documents, confirm passport and visa details, and keep the
-            compliance record current.
-          </p>
         </div>
         <div className="card form-section">
           <div className="form-section-heading">
@@ -798,10 +798,6 @@ function EmployeeOnboarding() {
       <div className="page-heading">
         <p className="eyebrow">Workforce</p>
         <h1>Employee onboarding</h1>
-        <p>
-          Choose a feature below to create an employee profile with travel documents, or allocate an
-          employee to a project.
-        </p>
       </div>
 
       <FeatureHub
@@ -810,18 +806,18 @@ function EmployeeOnboarding() {
             {
               id: "profile",
               title: "Employee profile",
-              description: "Capture identity, address, and travel documents, then save the employee.",
+              description: "Create",
             },
             {
               id: "list",
               title: "Current employees",
-              description: "Review, edit, or deactivate employees already on this workspace.",
+              description: "Manage",
               meta: workers.data ? `${workers.data.length} employees` : undefined,
             },
             {
               id: "allocate",
               title: "Project allocation",
-              description: "Link an employee to a project for timesheet setups.",
+              description: "Assign",
             },
           ] satisfies FeatureTile[]
         }
@@ -838,7 +834,6 @@ function EmployeeOnboarding() {
       <FeatureDialog
         open={activeFeature === "list"}
         title="Current employees"
-        description="Employees already registered for this workspace."
         onClose={() => setActiveFeature(null)}
       >
         {workers.isLoading && <p className="muted">Loading employees…</p>}
@@ -870,7 +865,6 @@ function EmployeeOnboarding() {
       <FeatureDialog
         open={activeFeature === "edit"}
         title="Edit employee"
-        description="Update identity and employment status. Travel documents stay on Employee 360."
         onClose={() => {
           setActiveFeature(null);
           setEditingWorkerId(null);
@@ -884,11 +878,18 @@ function EmployeeOnboarding() {
             <input {...editForm.register("employee_number")} />
           </Field>
           <Field label="Status">
-            <select {...editForm.register("status")}>
-              <option value="DRAFT">Draft</option>
-              <option value="ACTIVE">Active</option>
-              <option value="INACTIVE">Inactive</option>
-            </select>
+            {editingStatusLocked ? (
+              <>
+                <input value="Active" disabled readOnly />
+                <p className="muted">Use Deactivate on the list to set Inactive.</p>
+              </>
+            ) : (
+              <select {...editForm.register("status")}>
+                <option value="DRAFT">Draft</option>
+                <option value="ACTIVE">Active</option>
+                <option value="INACTIVE">Inactive</option>
+              </select>
+            )}
           </Field>
           <Field label="Legal first name">
             <input {...editForm.register("legal_first_name")} />
@@ -942,7 +943,6 @@ function EmployeeOnboarding() {
       <FeatureDialog
         open={activeFeature === "profile"}
         title="Employee profile"
-        description="Upload passport and visa photos — details are fetched into the form automatically. Review, then save."
         onClose={() => setActiveFeature(null)}
         wide
       >
@@ -952,7 +952,7 @@ function EmployeeOnboarding() {
       >
         <FormSection
           title="1. Employee profile"
-          description="Corporate identity used across workforce and timesheet setups. Passport photos can also fill legal names."
+          description="Identity and employment."
         >
           <Field label="Employee number">
             <input {...form.register("employee_number")} />
@@ -1137,7 +1137,6 @@ function EmployeeOnboarding() {
       <FeatureDialog
         open={activeFeature === "allocate"}
         title="Project allocation"
-        description="Link the employee to a project. Visa expiry from the identity record is suggested as the allocation end date when available."
         onClose={() => setActiveFeature(null)}
         wide
       >
@@ -1275,10 +1274,6 @@ function ProjectOnboarding() {
       <div className="page-heading">
         <p className="eyebrow">Workforce</p>
         <h1>Project onboarding</h1>
-        <p>
-          Choose a feature below to map a project through the commercial chain, or attach contract
-          documents.
-        </p>
       </div>
       <FeatureHub
         tiles={
@@ -1286,12 +1281,12 @@ function ProjectOnboarding() {
             {
               id: "project",
               title: "Create project",
-              description: "Map client, implementation, vendor, and delivery details.",
+              description: "Create",
             },
             {
               id: "docs",
               title: "Contract documents",
-              description: "Upload MSA / PO files for an existing project.",
+              description: "Upload",
             },
           ] satisfies FeatureTile[]
         }
@@ -1301,7 +1296,6 @@ function ProjectOnboarding() {
       <FeatureDialog
         open={activeFeature === "project"}
         title="Create project"
-        description="Map client, implementation, and vendor relationships, then capture delivery details."
         onClose={() => setActiveFeature(null)}
         wide
       >
@@ -1311,7 +1305,7 @@ function ProjectOnboarding() {
       >
         <FormSection
           title="1. Commercial mapping"
-          description="Select the client chain that this project inherits."
+          description="Client chain."
         >
           <Field label="Client">
             <select {...form.register("client_id")}>
@@ -1414,7 +1408,6 @@ function ProjectOnboarding() {
       <FeatureDialog
         open={activeFeature === "docs"}
         title="Contract documents"
-        description="Upload MSA / PO files for an existing project."
         onClose={() => setActiveFeature(null)}
       >
       <DocumentUpload

@@ -173,10 +173,6 @@ export function PlatformAdmin() {
       <div className="page-heading">
         <p className="eyebrow">Platform administration</p>
         <h1>User credentials</h1>
-        <p>
-          Credentials-only console: manage company logins, review applications, and create
-          companies. No operational menus.
-        </p>
       </div>
 
       <nav className="section-nav" aria-label="Platform sections">

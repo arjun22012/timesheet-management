@@ -5,7 +5,8 @@ import { Link } from "react-router";
 export type FeatureTile = {
   id: string;
   title: string;
-  description: string;
+  /** Short enterprise label only; omit marketing blurbs. */
+  description?: string;
   meta?: string;
 };
 
@@ -31,7 +32,9 @@ export function FeatureHub({ tiles, activeId, onSelect }: FeatureHubProps) {
             onClick={() => onSelect(tile.id)}
           >
             <span className="feature-hub-tile-title">{tile.title}</span>
-            <span className="feature-hub-tile-desc">{tile.description}</span>
+            {tile.description ? (
+              <span className="feature-hub-tile-desc">{tile.description}</span>
+            ) : null}
             {tile.meta ? <span className="feature-hub-tile-meta">{tile.meta}</span> : null}
           </button>
         );

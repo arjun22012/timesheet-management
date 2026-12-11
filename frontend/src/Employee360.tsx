@@ -280,7 +280,7 @@ export function Employee360() {
       {
         id: "directory",
         title: "People directory",
-        description: "Invite status and HR records in one place. Open anyone for a 360 view.",
+        description: "Directory",
         meta: `${people.length} people`,
       },
     ];
@@ -288,7 +288,7 @@ export function Employee360() {
       next.push({
         id: "invite",
         title: "Invite person",
-        description: "Create login membership and send a secure enrollment link.",
+        description: "Invite",
       });
     }
     return next;
@@ -387,6 +387,10 @@ export function Employee360() {
     mutationFn: async (value: WorkerForm) => {
       const payload = toWorkerPayload(value);
       if (selected?.worker?.id) {
+        if (selected.worker.status === "ACTIVE") {
+          const { status: _status, ...rest } = payload;
+          return updateWorker(selected.worker.id, rest);
+        }
         return updateWorker(selected.worker.id, payload);
       }
       return createWorker(payload);
@@ -457,10 +461,6 @@ export function Employee360() {
       <div className="page-heading">
         <p className="eyebrow">People</p>
         <h1>Employee 360</h1>
-        <p>
-          Invite a person, open their profile, and complete workforce HR details in one workflow.
-          Login membership and HR records are matched by work email.
-        </p>
       </div>
 
       <FeatureHub
@@ -554,7 +554,6 @@ export function Employee360() {
       <FeatureDialog
         open={activeFeature === "invite" && canInvite}
         title="Invite person"
-        description="Creates a login membership and sends a secure enrollment link. You can add HR details from their 360 view next."
         onClose={() => setActiveFeature("directory")}
       >
         <form onSubmit={onInviteSubmit}>
@@ -646,7 +645,6 @@ export function Employee360() {
       <FeatureDialog
         open={Boolean(selected)}
         title={selected ? selected.displayName : "Employee 360"}
-        description="Credential status and workforce HR details for this person."
         onClose={() => setSelected(null)}
         wide
       >
@@ -744,11 +742,20 @@ export function Employee360() {
                       <input {...form.register("employee_number")} />
                     </Field>
                     <Field label="Status">
-                      <select {...form.register("status")}>
-                        <option value="DRAFT">Draft</option>
-                        <option value="ACTIVE">Active</option>
-                        <option value="INACTIVE">Inactive</option>
-                      </select>
+                      {selected?.worker?.status === "ACTIVE" ? (
+                        <>
+                          <input value="Active" disabled readOnly />
+                          <p className="muted">
+                            Active status is locked. Soft-delete from Employees to deactivate.
+                          </p>
+                        </>
+                      ) : (
+                        <select {...form.register("status")}>
+                          <option value="DRAFT">Draft</option>
+                          <option value="ACTIVE">Active</option>
+                          <option value="INACTIVE">Inactive</option>
+                        </select>
+                      )}
                     </Field>
                     <Field label="Legal first name">
                       <input {...form.register("legal_first_name")} />
