@@ -2699,6 +2699,44 @@ input.field-locked[type="date"] {
   margin: 0;
   text-transform: none;
 }
+
+/* Project (and similar) detail pop-outs: readable contrast, no overlapping columns. */
+.feature-detail-grid {
+  display: grid;
+  gap: 1rem 1.5rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+.feature-detail-grid > .feature-detail-item {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.feature-detail-grid > .feature-detail-item.is-wide {
+  grid-column: 1 / -1;
+}
+.feature-detail-item dt {
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold, 600);
+  letter-spacing: 0.01em;
+  line-height: 1.3;
+  margin: 0;
+}
+.feature-detail-item dd {
+  color: var(--ink);
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  line-height: 1.45;
+  margin: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+@media (max-width: 640px) {
+  .feature-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
 .feature-record-actions {
   align-items: center;
   display: flex;

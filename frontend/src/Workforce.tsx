@@ -1229,10 +1229,11 @@ function ProjectOnboarding() {
   const wantList = activeFeature === "list";
   const wantProject = activeFeature === "project";
   const wantDocs = activeFeature === "docs";
+  const wantPartyLabels = wantList || wantProject || Boolean(selectedProjectId);
   const clients = useQuery({
     queryKey: ["acme-demo", "clients"],
     queryFn: listClients,
-    enabled: wantProject || wantList,
+    enabled: wantPartyLabels,
   });
   const form = useForm<ProjectForm>({
     resolver: zodResolver(projectSchema),
@@ -1251,14 +1252,14 @@ function ProjectOnboarding() {
   const selectedClient = useWatch({ control: form.control, name: "client_id" });
   const selectedImplementation = useWatch({ control: form.control, name: "implementation_id" });
   const implementations = useQuery({
-    queryKey: ["acme-demo", "implementations", selectedClient],
-    queryFn: () => listImplementations(selectedClient || undefined),
-    enabled: wantProject && Boolean(selectedClient),
+    queryKey: ["acme-demo", "implementations"],
+    queryFn: () => listImplementations(),
+    enabled: wantPartyLabels,
   });
   const vendors = useQuery({
     queryKey: ["acme-demo", "vendors"],
     queryFn: listVendors,
-    enabled: wantProject,
+    enabled: wantPartyLabels,
   });
   const projects = useQuery({
     queryKey: ["acme-demo", "projects"],
@@ -1308,15 +1309,16 @@ function ProjectOnboarding() {
   const selectedProject = projects.data?.find((item: Project) => item.id === selectedProjectId);
   const clientLabel = (id: string | null | undefined) => {
     if (!id) return "—";
-    return clients.data?.find((item) => item.id === id)?.display_name ?? id.slice(0, 8);
+    const match = clients.data?.find((item) => item.id === id);
+    return match?.display_name || match?.legal_name || "—";
   };
   const implementationLabel = (id: string | null | undefined) => {
     if (!id) return "—";
-    return implementations.data?.find((item) => item.id === id)?.name ?? id.slice(0, 8);
+    return implementations.data?.find((item) => item.id === id)?.name || "—";
   };
   const vendorLabel = (id: string | null | undefined) => {
     if (!id) return "—";
-    return vendors.data?.find((item) => item.id === id)?.legal_name ?? id.slice(0, 8);
+    return vendors.data?.find((item) => item.id === id)?.legal_name || "—";
   };
   const displayDate = (value: string | null | undefined) =>
     value ? value.slice(0, 10) : "—";
@@ -1399,43 +1401,62 @@ function ProjectOnboarding() {
         wide
       >
         {selectedProject ? (
-          <dl className="feature-record-meta">
-            {[
-              { label: "Code", value: selectedProject.code },
-              { label: "Status", value: formatFeatureCode(selectedProject.status) },
-              { label: "Description", value: selectedProject.description || "—" },
-              {
-                label: "Technology stack",
-                value:
-                  selectedProject.technology_stack?.length
-                    ? selectedProject.technology_stack.join(", ")
-                    : "—",
-              },
-              { label: "Start date", value: displayDate(selectedProject.start_date) },
-              { label: "End date", value: displayDate(selectedProject.end_date) },
-              { label: "Client", value: clientLabel(selectedProject.client_id) },
-              {
-                label: "Implementation",
-                value: implementationLabel(selectedProject.implementation_id),
-              },
-              { label: "Vendor", value: vendorLabel(selectedProject.vendor_id) },
-              {
-                label: "Location",
-                value: [
-                  selectedProject.location_type
-                    ? formatFeatureCode(selectedProject.location_type)
-                    : null,
-                  selectedProject.location_city,
-                  selectedProject.location_country,
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "—",
-              },
-              { label: "Manager", value: selectedProject.manager_name || "—" },
-              { label: "Manager email", value: selectedProject.manager_email || "—" },
-              { label: "Manager phone", value: selectedProject.manager_phone || "—" },
-            ].map((item) => (
-              <div className="feature-record-meta-item" key={item.label}>
+          <dl className="feature-detail-grid">
+            {(
+              [
+                { label: "Code", value: selectedProject.code },
+                { label: "Status", value: formatFeatureCode(selectedProject.status) },
+                {
+                  label: "Description",
+                  value: selectedProject.description || "—",
+                  wide: true,
+                },
+                {
+                  label: "Technology stack",
+                  value:
+                    selectedProject.technology_stack?.length
+                      ? selectedProject.technology_stack.join(", ")
+                      : "—",
+                  wide: true,
+                },
+                { label: "Start date", value: displayDate(selectedProject.start_date) },
+                { label: "End date", value: displayDate(selectedProject.end_date) },
+                { label: "Client", value: clientLabel(selectedProject.client_id) },
+                {
+                  label: "Implementation",
+                  value: implementationLabel(selectedProject.implementation_id),
+                },
+                { label: "Vendor", value: vendorLabel(selectedProject.vendor_id), wide: true },
+                {
+                  label: "Location",
+                  value: [
+                    selectedProject.location_type
+                      ? formatFeatureCode(selectedProject.location_type)
+                      : null,
+                    selectedProject.location_city,
+                    selectedProject.location_country,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || "—",
+                  wide: true,
+                },
+                { label: "Manager", value: selectedProject.manager_name || "—", wide: true },
+                {
+                  label: "Manager email",
+                  value: selectedProject.manager_email || "—",
+                  wide: true,
+                },
+                {
+                  label: "Manager phone",
+                  value: selectedProject.manager_phone || "—",
+                  wide: true,
+                },
+              ] as const
+            ).map((item) => (
+              <div
+                className={`feature-detail-item${"wide" in item && item.wide ? " is-wide" : ""}`}
+                key={item.label}
+              >
                 <dt>{item.label}</dt>
                 <dd>{item.value}</dd>
               </div>
