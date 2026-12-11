@@ -420,7 +420,7 @@ function FormSection({
   children: ReactNode;
 }) {
   return (
-    <div className="card form-section">
+    <div className="gft-surface card form-section">
       <div className="form-section-heading">
         <h2>{title}</h2>
         {description ? <p className="muted">{description}</p> : null}
@@ -2362,7 +2362,7 @@ export function MappingPage() {
             <input {...projectForm.register("manager_phone")} />
           </Field>
         </FormSection>
-        <div className="card form-actions">
+        <div className="gft-surface card form-actions">
           {projectMutation.error && (
             <p className="error" role="alert">
               {projectMutation.error.message}

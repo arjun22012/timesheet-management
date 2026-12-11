@@ -141,7 +141,7 @@ function CompanyOnboarding() {
 
   if (submitted) {
     return (
-      <section className="card success" aria-live="polite">
+      <section className="gft-surface card success" aria-live="polite">
         <p className="eyebrow">Application received</p>
         <h2>Thanks, {submitted.admin_name}</h2>
         <p>
@@ -162,7 +162,7 @@ function CompanyOnboarding() {
           activates your isolated workspace.
         </p>
       </div>
-      <form className="card form-grid" onSubmit={handleSubmit((values) => mutation.mutate(values))}>
+      <form className="gft-surface card form-grid" onSubmit={handleSubmit((values) => mutation.mutate(values))}>
         <h2>Company identity</h2>
         <Field label="Legal company name" error={errors.legal_name?.message}>
           <input {...register("legal_name")} aria-label="Legal company name" autoComplete="organization" />
@@ -346,7 +346,7 @@ function InvitationAcceptance() {
       }),
   });
   return (
-    <section className="card login-form">
+    <section className="gft-surface card login-form">
       <p className="eyebrow">Secure invitation</p>
       <h1>Enroll in GFT Connect</h1>
       <p>Set your password to activate membership. You will sign in with this email afterward.</p>

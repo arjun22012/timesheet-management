@@ -198,7 +198,7 @@ export function PlatformAdmin() {
       {tab === "credentials" ? <PlatformCredentials /> : null}
 
       {tab === "applications" ? (
-        <div className="card form-section">
+        <div className="gft-surface card form-section">
           <div className="form-section-heading">
             <h2>Company applications</h2>
             <p className="muted">

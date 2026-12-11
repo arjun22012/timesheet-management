@@ -273,7 +273,7 @@ export function Home() {
       </header>
 
       <div className="staff-home-grid">
-        <section className="home-panel timesheet-panel">
+        <section className="gft-surface home-panel timesheet-panel">
           <header className="home-panel-head">
             <h2>Timesheet</h2>
           </header>
@@ -337,7 +337,7 @@ export function Home() {
         </section>
 
         <div className="staff-home-side">
-          <section className="home-panel tasks-panel">
+          <section className="gft-surface home-panel tasks-panel">
             <header className="home-panel-head">
               <h2>Tasks</h2>
             </header>
@@ -373,7 +373,7 @@ export function Home() {
             )}
           </section>
 
-          <section className="home-panel announcements-panel">
+          <section className="gft-surface home-panel announcements-panel">
             <header className="home-panel-head">
               <h2>Announcements</h2>
             </header>

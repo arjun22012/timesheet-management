@@ -162,7 +162,7 @@ function FormSection({
   beforeGrid?: React.ReactNode;
 }) {
   return (
-    <section className="card form-section">
+    <section className="gft-surface card form-section">
       <div className="form-section-heading">
         <h2>{title}</h2>
         {description && <p className="muted">{description}</p>}
@@ -413,7 +413,7 @@ function DocumentUpload({
   const proposedEntries = Object.entries(editedFields);
 
   return (
-    <section className="card form-section upload-card">
+    <section className="gft-surface card form-section upload-card">
       <div className="form-section-heading">
         <h2>Identity document upload</h2>
         <p className="muted">
@@ -755,7 +755,7 @@ function EmployeeOnboarding() {
           <p className="eyebrow">Workforce</p>
           <h1>Employee compliance</h1>
         </div>
-        <div className="card form-section">
+        <div className="gft-surface card form-section">
           <div className="form-section-heading">
             <h2>1. Employee directory</h2>
             <p className="muted">Active and draft workforce records available for compliance review.</p>
@@ -1116,7 +1116,7 @@ function EmployeeOnboarding() {
           </Field>
         </FormSection>
 
-        <div className="card form-actions">
+        <div className="gft-surface card form-actions">
           {createMutation.error && (
             <p className="error" role="alert">
               {createMutation.error.message}
@@ -1393,7 +1393,7 @@ function ProjectOnboarding() {
           </Field>
         </FormSection>
 
-        <div className="card form-actions">
+        <div className="gft-surface card form-actions">
           {mutation.error && (
             <p className="error" role="alert">
               {mutation.error.message}

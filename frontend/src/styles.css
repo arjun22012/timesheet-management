@@ -29,9 +29,23 @@
   --danger-soft: #fde8e6;
   --success: #1a6b5a;
   --success-soft: #e6f4f0;
-  --shadow: 0 1px 2px rgb(21 32 43 / 4%), 0 6px 18px rgb(21 32 43 / 5%);
+  --shadow: 0 1px 2px rgb(21 32 43 / 5%), 0 4px 12px rgb(21 32 43 / 6%);
   --radius: 0.45rem;
   --radius-sm: 0.3rem;
+  /* Shared 3D surface system (one card language site-wide) */
+  --gft-surface-bg: var(--surface-elevated);
+  --gft-surface-border: 1px solid var(--line);
+  --gft-surface-radius: var(--radius);
+  --gft-surface-shadow: var(--shadow);
+  --gft-surface-shadow-hover: 0 4px 10px rgb(21 32 43 / 7%), 0 14px 28px rgb(21 32 43 / 10%);
+  --gft-surface-shadow-press: 0 1px 2px rgb(21 32 43 / 7%);
+  --gft-surface-lift: -2px;
+  --gft-surface-press: 1px;
+  --gft-surface-transition:
+    box-shadow 160ms ease,
+    transform 160ms ease,
+    border-color 160ms ease,
+    background 160ms ease;
   --font-sans: "IBM Plex Sans", "Segoe UI", sans-serif;
   --font-display: "IBM Plex Serif", Georgia, serif;
   /* Professional type + spacing scale */
@@ -157,19 +171,86 @@ main {
 }
 .muted { color: var(--ink-muted); font-weight: var(--weight-regular); }
 
+/* —— Shared surface language —— */
+.gft-surface,
+.card,
+.panel-surface,
+.home-panel,
+.feature-record-list,
+.feature-dialog-panel {
+  background: var(--gft-surface-bg);
+  border: var(--gft-surface-border);
+  border-radius: var(--gft-surface-radius);
+  box-shadow: var(--gft-surface-shadow);
+}
+
+.gft-surface {
+  padding: 0;
+}
+
+.gft-surface--interactive {
+  cursor: pointer;
+  transform: translateY(0) translateZ(0);
+  transition: var(--gft-surface-transition);
+  will-change: transform;
+}
+.gft-surface--interactive:hover {
+  border-color: #c5d3e3;
+  box-shadow: var(--gft-surface-shadow-hover);
+  transform: translateY(var(--gft-surface-lift));
+}
+.gft-surface--interactive:active {
+  box-shadow: var(--gft-surface-shadow-press);
+  transform: translateY(var(--gft-surface-press));
+}
+
+.gft-surface--tilt {
+  transform:
+    perspective(760px)
+    rotateX(var(--tilt-x, 0deg))
+    rotateY(var(--tilt-y, 0deg))
+    translateY(0);
+  transform-style: preserve-3d;
+  transition: var(--gft-surface-transition);
+}
+.gft-surface--tilt:hover {
+  border-color: #c5d3e3;
+  box-shadow: var(--gft-surface-shadow-hover);
+  transform:
+    perspective(760px)
+    rotateX(var(--tilt-x, 0deg))
+    rotateY(var(--tilt-y, 0deg))
+    translateY(var(--gft-surface-lift));
+}
+.gft-surface--tilt:active {
+  box-shadow: var(--gft-surface-shadow-press);
+  transform:
+    perspective(760px)
+    rotateX(var(--tilt-x, 0deg))
+    rotateY(var(--tilt-y, 0deg))
+    translateY(var(--gft-surface-press));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gft-surface--interactive,
+  .gft-surface--tilt,
+  .feature-hub-tile {
+    transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+  }
+  .gft-surface--interactive:hover,
+  .gft-surface--interactive:active,
+  .gft-surface--tilt:hover,
+  .gft-surface--tilt:active,
+  .feature-hub-tile:hover,
+  .feature-hub-tile:active {
+    transform: none;
+  }
+}
+
 .card {
-  background: var(--surface-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
   padding: clamp(1.1rem, 3vw, 1.75rem);
 }
 
-.panel-surface {
-  background: var(--surface-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
 
 .form-grid {
   display: grid;
@@ -622,11 +703,13 @@ input.field-locked[type="date"] {
 }
 .entry-card {
   background: var(--surface-muted);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border: var(--gft-surface-border);
+  border-radius: var(--gft-surface-radius);
+  box-shadow: var(--gft-surface-shadow);
   display: grid;
   gap: 0.55rem;
   padding: 0.85rem;
+  transition: var(--gft-surface-transition);
 }
 .entry-fill-wrap {
   margin: 0.75rem 0 1rem;
@@ -1485,10 +1568,12 @@ input.field-locked[type="date"] {
 .staff-home-side { display: grid; gap: 1rem; }
 
 .home-panel {
-  background: var(--surface-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
   overflow: hidden;
+  transition: var(--gft-surface-transition);
+}
+.home-panel:hover {
+  border-color: #c5d3e3;
+  box-shadow: var(--gft-surface-shadow-hover);
 }
 .home-panel-head {
   align-items: center;
@@ -1678,12 +1763,18 @@ input.field-locked[type="date"] {
 
 .staff-chrome .card.form-section,
 .staff-chrome .card {
-  background: var(--surface-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: none;
+  background: var(--gft-surface-bg);
+  border: var(--gft-surface-border);
+  border-radius: var(--gft-surface-radius);
+  box-shadow: var(--gft-surface-shadow);
   padding: 0;
   overflow: hidden;
+  transition: var(--gft-surface-transition);
+}
+.staff-chrome .card.form-section:hover,
+.staff-chrome .card:hover {
+  border-color: #c5d3e3;
+  box-shadow: var(--gft-surface-shadow-hover);
 }
 .staff-chrome .card.form-section > .form-section-heading,
 .staff-chrome .card > .form-section-heading {
@@ -2263,10 +2354,10 @@ input.field-locked[type="date"] {
   align-items: flex-start;
   background:
     linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
-  border: 1px solid var(--line);
+  border: var(--gft-surface-border);
   border-left: 3px solid var(--action);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  border-radius: var(--gft-surface-radius);
+  box-shadow: var(--gft-surface-shadow);
   color: var(--ink);
   cursor: pointer;
   display: grid;
@@ -2275,29 +2366,40 @@ input.field-locked[type="date"] {
   min-height: 4.75rem;
   padding: 0.95rem 1.05rem 1rem 1rem;
   text-align: left;
-  transform: none;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease,
-    background 0.15s ease,
-    border-left-color 0.15s ease;
+  transform:
+    perspective(760px)
+    rotateX(var(--tilt-x, 0deg))
+    rotateY(var(--tilt-y, 0deg))
+    translateY(0);
+  transform-style: preserve-3d;
+  transition: var(--gft-surface-transition), border-left-color 160ms ease;
+  will-change: transform;
 }
 .feature-hub-tile:hover {
   background: #ffffff;
   border-color: #b9cde3;
   border-left-color: var(--action-hover);
-  box-shadow: 0 1px 2px rgb(21 32 43 / 5%), 0 10px 24px rgb(21 32 43 / 8%);
+  box-shadow: var(--gft-surface-shadow-hover);
   filter: none;
-  transform: none;
+  transform:
+    perspective(760px)
+    rotateX(var(--tilt-x, 0deg))
+    rotateY(var(--tilt-y, 0deg))
+    translateY(var(--gft-surface-lift));
 }
 .feature-hub-tile:active {
-  transform: none;
+  box-shadow: var(--gft-surface-shadow-press);
+  transform:
+    perspective(760px)
+    rotateX(var(--tilt-x, 0deg))
+    rotateY(var(--tilt-y, 0deg))
+    translateY(var(--gft-surface-press));
 }
 .feature-hub-tile.is-active {
   background: linear-gradient(180deg, #eef5fb 0%, var(--action-soft) 100%);
   border-color: #9eb9d6;
   border-left-color: var(--brand);
-  box-shadow: 0 0 0 1px rgb(37 99 168 / 12%), var(--shadow);
+  box-shadow: 0 0 0 1px rgb(37 99 168 / 12%), var(--gft-surface-shadow);
 }
 .feature-hub-tile-title {
   color: var(--brand-deep);
@@ -2339,10 +2441,8 @@ input.field-locked[type="date"] {
   position: absolute;
 }
 .feature-dialog-panel {
-  background: var(--surface-elevated);
-  border: 1px solid var(--line);
-  border-radius: calc(var(--radius) + 0.1rem);
-  box-shadow: 0 12px 40px rgb(21 32 43 / 16%);
+  border-radius: calc(var(--gft-surface-radius) + 0.1rem);
+  box-shadow: 0 10px 32px rgb(21 32 43 / 14%), var(--gft-surface-shadow);
   display: grid;
   gap: 0;
   grid-template-rows: auto minmax(0, 1fr);
@@ -2432,8 +2532,6 @@ input.field-locked[type="date"] {
   gap: 0.55rem;
 }
 .feature-record-list {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
   display: grid;
   gap: 0;
   list-style: none;
@@ -2442,10 +2540,14 @@ input.field-locked[type="date"] {
   padding: 0;
 }
 .feature-record-row {
-  background: var(--surface-elevated);
+  background: transparent;
   border-bottom: 1px solid var(--line);
   margin: 0;
   padding: 0.95rem 1.05rem;
+  transition: background 140ms ease;
+}
+.feature-record-row:hover {
+  background: var(--surface-muted);
 }
 .feature-record-row:last-child {
   border-bottom: 0;

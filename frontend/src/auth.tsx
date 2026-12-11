@@ -195,7 +195,7 @@ function LoginForm() {
           enrollment link from their company administrator.
         </p>
       </div>
-      <form className="card form-grid login-form" onSubmit={onSubmit} noValidate>
+      <form className="gft-surface card form-grid login-form" onSubmit={onSubmit} noValidate>
         <label className="field">
           <span className="field-label">Work email</span>
           <input
@@ -282,7 +282,7 @@ export function ForgotPasswordPage() {
         <h1>Forgot password</h1>
         <p>Enter your work email and we will send a one-time reset link if an account exists.</p>
       </div>
-      <form className="card form-grid login-form" onSubmit={onSubmit} noValidate>
+      <form className="gft-surface card form-grid login-form" onSubmit={onSubmit} noValidate>
         <label className="field">
           <span className="field-label">Work email</span>
           <input
@@ -365,7 +365,7 @@ export function ResetPasswordPage() {
         <h1>Choose a new password</h1>
         <p>This link works once. After saving, you will be signed in automatically.</p>
       </div>
-      <form className="card form-grid login-form" onSubmit={onSubmit} noValidate>
+      <form className="gft-surface card form-grid login-form" onSubmit={onSubmit} noValidate>
         <label className="field">
           <span className="field-label">New password</span>
           <input

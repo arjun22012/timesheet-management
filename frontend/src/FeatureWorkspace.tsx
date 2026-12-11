@@ -1,4 +1,10 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router";
 
@@ -16,6 +22,31 @@ type FeatureHubProps = {
   onSelect: (id: string) => void;
 };
 
+const TILT_MAX_DEG = 4.5;
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function clearTileTilt(el: HTMLElement) {
+  el.style.removeProperty("--tilt-x");
+  el.style.removeProperty("--tilt-y");
+}
+
+function setTileTilt(el: HTMLElement, event: ReactPointerEvent<HTMLButtonElement>) {
+  if (prefersReducedMotion()) {
+    clearTileTilt(el);
+    return;
+  }
+  const rect = el.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return;
+  const px = (event.clientX - rect.left) / rect.width - 0.5;
+  const py = (event.clientY - rect.top) / rect.height - 0.5;
+  el.style.setProperty("--tilt-x", `${(-py * TILT_MAX_DEG).toFixed(2)}deg`);
+  el.style.setProperty("--tilt-y", `${(px * TILT_MAX_DEG).toFixed(2)}deg`);
+}
+
 /** PERF: pure presentational hub — parent should pass a stable/memoized `tiles` array. */
 export function FeatureHub({ tiles, activeId, onSelect }: FeatureHubProps) {
   return (
@@ -27,9 +58,12 @@ export function FeatureHub({ tiles, activeId, onSelect }: FeatureHubProps) {
             key={tile.id}
             type="button"
             role="listitem"
-            className={`feature-hub-tile${active ? " is-active" : ""}`}
+            className={`feature-hub-tile gft-surface gft-surface--tilt${active ? " is-active" : ""}`}
             aria-pressed={active}
             onClick={() => onSelect(tile.id)}
+            onPointerMove={(event) => setTileTilt(event.currentTarget, event)}
+            onPointerLeave={(event) => clearTileTilt(event.currentTarget)}
+            onPointerCancel={(event) => clearTileTilt(event.currentTarget)}
           >
             <span className="feature-hub-tile-title">{tile.title}</span>
             {tile.description ? (
@@ -166,7 +200,7 @@ export function FeatureDialog({
       />
       <div
         ref={panelRef}
-        className={`feature-dialog-panel card form-section${wide ? " is-wide" : ""}`}
+        className={`feature-dialog-panel gft-surface card form-section${wide ? " is-wide" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -295,7 +329,7 @@ export function FeatureRecordList({ children, label, toolbar }: FeatureRecordLis
     <div className="feature-record-block">
       {toolbar ? <div className="feature-dialog-toolbar">{toolbar}</div> : null}
       {label ? <p className="feature-dialog-section-label">{label}</p> : null}
-      <ul className="feature-record-list">{children}</ul>
+      <ul className="gft-surface feature-record-list">{children}</ul>
     </div>
   );
 }

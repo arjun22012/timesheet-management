@@ -397,7 +397,7 @@ export function PlatformCredentials() {
 
   return (
     <div className="page-stack platform-credentials">
-      <section className="card form-section platform-filter-card" aria-label="Company filter">
+      <section className="gft-surface card form-section platform-filter-card" aria-label="Company filter">
         <div className="form-section-heading">
           <h2>Company filter</h2>
           <p className="muted">

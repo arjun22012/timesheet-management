@@ -472,7 +472,7 @@ export function Employee360() {
         }}
       />
 
-      <div className="card form-section">
+      <div className="gft-surface card form-section">
         <div className="form-section-heading">
           <h2>Directory</h2>
           <p className="muted">
@@ -650,7 +650,7 @@ export function Employee360() {
       >
         {selected && (
           <div className="onboarding-stack">
-            <section className="card form-section">
+            <section className="gft-surface card form-section">
               <div className="form-section-heading">
                 <h2>1. Credential & invite</h2>
                 <p className="muted">Login membership for this work email.</p>
@@ -718,7 +718,7 @@ export function Employee360() {
                 saveHr.mutate(value);
               })}
             >
-              <section className="card form-section">
+              <section className="gft-surface card form-section">
                 <div className="form-section-heading">
                   <h2>2. Workforce employee details</h2>
                   <p className="muted">

@@ -232,7 +232,7 @@ export function Accounts() {
       />
 
       {isFinance && entities.isSuccess && entities.data.length === 0 && (
-        <div className="card form-section empty-state">
+        <div className="gft-surface card form-section empty-state">
           <div className="form-section-heading">
             <h2>Billing setup required</h2>
             <p className="muted">

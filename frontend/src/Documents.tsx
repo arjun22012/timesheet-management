@@ -43,7 +43,7 @@ function nextNumberedName(base: string, existing: string[] | undefined): string 
 function CategoriesEmptyState() {
   const queryClient = useQueryClient();
   return (
-    <div className="card form-section empty-state">
+    <div className="gft-surface card form-section empty-state">
       <div className="form-section-heading">
         <h2>Set up document categories</h2>
         <p className="muted">
