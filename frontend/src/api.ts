@@ -66,8 +66,36 @@ function problemMessage(detail: unknown, status: number): string {
   if (Array.isArray(detail) && detail[0] && typeof detail[0].msg === "string") {
     return detail[0].msg;
   }
+  if (detail && typeof detail === "object" && "message" in detail) {
+    const message = (detail as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim()) return message;
+  }
   return `Request failed (${status})`;
 }
+
+export class ApiError extends Error {
+  status: number;
+  detail: unknown;
+
+  constructor(status: number, detail: unknown) {
+    super(problemMessage(detail, status));
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+export type AssignmentDeleteImpactItem = {
+  type: string;
+  count: number;
+  label: string;
+};
+
+export type AssignmentDeleteImpact = {
+  assignment_id: string;
+  dependents: AssignmentDeleteImpactItem[];
+  warning: string;
+};
 
 const SESSION_FAILURE =
   /invalid or expired session|authorization bearer session required|unknown user/i;
@@ -110,7 +138,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: unknown } | null;
     invalidateSessionIfUnauthorized(response.status, problem?.detail);
-    throw new Error(problemMessage(problem?.detail, response.status));
+    throw new ApiError(response.status, problem?.detail);
   }
   if (response.status === 204) {
     return undefined as T;
@@ -656,6 +684,12 @@ export function deleteWorkerAssignment(assignmentId: string): Promise<void> {
   });
 }
 
+export function getAssignmentDeleteImpact(
+  assignmentId: string,
+): Promise<AssignmentDeleteImpact> {
+  return tenantRequest(`/worker-project-assignments/${assignmentId}/delete-impact`);
+}
+
 async function uploadDocument(path: string, documentType: string, file: File): Promise<DocumentUploadResult> {
   const data = new FormData();
   data.set("document_type", documentType);
@@ -668,7 +702,7 @@ async function uploadDocument(path: string, documentType: string, file: File): P
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: unknown } | null;
     invalidateSessionIfUnauthorized(response.status, problem?.detail);
-    throw new Error(problemMessage(problem?.detail, response.status));
+    throw new ApiError(response.status, problem?.detail);
   }
   return response.json() as Promise<DocumentUploadResult>;
 }

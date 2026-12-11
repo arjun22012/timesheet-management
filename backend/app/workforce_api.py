@@ -5,7 +5,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -26,6 +26,16 @@ from app.workforce_models import (
     WorkerPrivateDetails,
     WorkerProjectAssignment,
 )
+from app.billing_models import AssignmentBillingRate, InvoiceSource
+from app.timesheet_models import (
+    Timesheet,
+    TimesheetEntry,
+    TimesheetNotification,
+    TimesheetReview,
+    TimesheetSetup,
+    TimesheetVersion,
+    TimesheetVersionDocument,
+)
 from app.workforce_schemas import (
     DocumentRead,
     DocumentUploadResult,
@@ -35,6 +45,7 @@ from app.workforce_schemas import (
     ProjectRead,
     ProjectUpdate,
     WorkerAssignmentCreate,
+    WorkerAssignmentDeleteImpact,
     WorkerAssignmentRead,
     WorkerAssignmentUpdate,
     WorkerCreate,
@@ -545,6 +556,256 @@ def update_worker_assignment(
     return assignment
 
 
+def _assignment_delete_dependents(
+    db: Session, *, tenant_id: uuid.UUID, assignment_id: uuid.UUID
+) -> list[dict[str, object]]:
+    """Count related rows that cascade-delete with a worker↔project assignment."""
+    dependents: list[dict[str, object]] = []
+    setup_ids = list(
+        db.scalars(
+            select(TimesheetSetup.id).where(
+                TimesheetSetup.tenant_id == tenant_id,
+                TimesheetSetup.worker_project_assignment_id == assignment_id,
+            )
+        ).all()
+    )
+    if setup_ids:
+        dependents.append(
+            {"type": "timesheet_setup", "count": len(setup_ids), "label": "Timesheet setup"}
+        )
+        sheet_ids = list(
+            db.scalars(
+                select(Timesheet.id).where(
+                    Timesheet.tenant_id == tenant_id,
+                    Timesheet.setup_id.in_(setup_ids),
+                )
+            ).all()
+        )
+        if sheet_ids:
+            dependents.append(
+                {
+                    "type": "timesheet",
+                    "count": len(sheet_ids),
+                    "label": "Timesheet period",
+                }
+            )
+            version_count = db.scalar(
+                select(func.count())
+                .select_from(TimesheetVersion)
+                .where(
+                    TimesheetVersion.tenant_id == tenant_id,
+                    TimesheetVersion.timesheet_id.in_(sheet_ids),
+                )
+            )
+            if version_count:
+                dependents.append(
+                    {
+                        "type": "timesheet_version",
+                        "count": int(version_count),
+                        "label": "Timesheet version",
+                    }
+                )
+    rate_count = db.scalar(
+        select(func.count())
+        .select_from(AssignmentBillingRate)
+        .where(
+            AssignmentBillingRate.tenant_id == tenant_id,
+            AssignmentBillingRate.worker_project_assignment_id == assignment_id,
+        )
+    )
+    if rate_count:
+        dependents.append(
+            {"type": "billing_rate", "count": int(rate_count), "label": "Billing rate"}
+        )
+    return dependents
+
+
+def _cascade_delete_assignment(
+    db: Session, *, tenant_id: uuid.UUID, assignment_id: uuid.UUID
+) -> list[dict[str, object]]:
+    """Delete assignment and all FK dependents (setups, sheets, rates, invoice sources)."""
+    dependents = _assignment_delete_dependents(
+        db, tenant_id=tenant_id, assignment_id=assignment_id
+    )
+    setup_ids = list(
+        db.scalars(
+            select(TimesheetSetup.id).where(
+                TimesheetSetup.tenant_id == tenant_id,
+                TimesheetSetup.worker_project_assignment_id == assignment_id,
+            )
+        ).all()
+    )
+    sheet_ids = (
+        list(
+            db.scalars(
+                select(Timesheet.id).where(
+                    Timesheet.tenant_id == tenant_id,
+                    Timesheet.setup_id.in_(setup_ids),
+                )
+            ).all()
+        )
+        if setup_ids
+        else []
+    )
+    version_ids = (
+        list(
+            db.scalars(
+                select(TimesheetVersion.id).where(
+                    TimesheetVersion.tenant_id == tenant_id,
+                    TimesheetVersion.timesheet_id.in_(sheet_ids),
+                )
+            ).all()
+        )
+        if sheet_ids
+        else []
+    )
+    entry_ids = (
+        list(
+            db.scalars(
+                select(TimesheetEntry.id).where(
+                    TimesheetEntry.tenant_id == tenant_id,
+                    TimesheetEntry.version_id.in_(version_ids),
+                )
+            ).all()
+        )
+        if version_ids
+        else []
+    )
+    rate_ids = list(
+        db.scalars(
+            select(AssignmentBillingRate.id).where(
+                AssignmentBillingRate.tenant_id == tenant_id,
+                AssignmentBillingRate.worker_project_assignment_id == assignment_id,
+            )
+        ).all()
+    )
+
+    source_filters = []
+    if version_ids:
+        source_filters.append(InvoiceSource.timesheet_version_id.in_(version_ids))
+    if entry_ids:
+        source_filters.append(InvoiceSource.timesheet_entry_id.in_(entry_ids))
+    if rate_ids:
+        source_filters.append(InvoiceSource.billing_rate_id.in_(rate_ids))
+    if source_filters:
+        db.execute(
+            delete(InvoiceSource).where(
+                InvoiceSource.tenant_id == tenant_id,
+                or_(*source_filters),
+            )
+        )
+
+    if sheet_ids:
+        db.execute(
+            update(Timesheet)
+            .where(
+                Timesheet.tenant_id == tenant_id,
+                Timesheet.id.in_(sheet_ids),
+            )
+            .values(current_version_id=None)
+        )
+        db.execute(
+            delete(TimesheetNotification).where(
+                TimesheetNotification.tenant_id == tenant_id,
+                TimesheetNotification.timesheet_id.in_(sheet_ids),
+            )
+        )
+    if version_ids:
+        db.execute(
+            delete(TimesheetVersionDocument).where(
+                TimesheetVersionDocument.tenant_id == tenant_id,
+                TimesheetVersionDocument.timesheet_version_id.in_(version_ids),
+            )
+        )
+        db.execute(
+            delete(TimesheetReview).where(
+                TimesheetReview.tenant_id == tenant_id,
+                TimesheetReview.version_id.in_(version_ids),
+            )
+        )
+        db.execute(
+            delete(TimesheetEntry).where(
+                TimesheetEntry.tenant_id == tenant_id,
+                TimesheetEntry.version_id.in_(version_ids),
+            )
+        )
+        db.execute(
+            delete(TimesheetVersion).where(
+                TimesheetVersion.tenant_id == tenant_id,
+                TimesheetVersion.id.in_(version_ids),
+            )
+        )
+    if sheet_ids:
+        db.execute(
+            delete(Timesheet).where(
+                Timesheet.tenant_id == tenant_id,
+                Timesheet.id.in_(sheet_ids),
+            )
+        )
+    if setup_ids:
+        db.execute(
+            delete(TimesheetSetup).where(
+                TimesheetSetup.tenant_id == tenant_id,
+                TimesheetSetup.id.in_(setup_ids),
+            )
+        )
+    if rate_ids:
+        db.execute(
+            delete(AssignmentBillingRate).where(
+                AssignmentBillingRate.tenant_id == tenant_id,
+                AssignmentBillingRate.id.in_(rate_ids),
+            )
+        )
+    db.execute(
+        delete(WorkerProjectAssignment).where(
+            WorkerProjectAssignment.tenant_id == tenant_id,
+            WorkerProjectAssignment.id == assignment_id,
+        )
+    )
+    return dependents
+
+
+@router.get(
+    "/worker-project-assignments/{assignment_id}/delete-impact",
+    response_model=WorkerAssignmentDeleteImpact,
+)
+def get_assignment_delete_impact(
+    tenant_slug: str,
+    assignment_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> WorkerAssignmentDeleteImpact:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(db, context.membership, "workforce.manage", "Worker assignment delete required")
+    assignment = db.scalar(
+        select(WorkerProjectAssignment).where(
+            WorkerProjectAssignment.id == assignment_id,
+            WorkerProjectAssignment.tenant_id == context.tenant.id,
+        )
+    )
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    dependents = _assignment_delete_dependents(
+        db, tenant_id=context.tenant.id, assignment_id=assignment.id
+    )
+    if dependents:
+        names = ", ".join(
+            f"{item['count']} {item['label']}{'s' if int(item['count']) != 1 else ''}"
+            for item in dependents
+        )
+        warning = (
+            f"Deleting this assignment will also permanently delete {names}. "
+            "This cannot be undone."
+        )
+    else:
+        warning = "This assignment has no linked timesheet or billing records."
+    return WorkerAssignmentDeleteImpact(
+        assignment_id=assignment.id,
+        dependents=dependents,
+        warning=warning,
+    )
+
+
 @router.delete(
     "/worker-project-assignments/{assignment_id}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -565,23 +826,35 @@ def delete_worker_assignment(
     )
     if assignment is None:
         raise HTTPException(status_code=404, detail="Assignment not found")
+
+    dependents = _cascade_delete_assignment(
+        db, tenant_id=context.tenant.id, assignment_id=assignment.id
+    )
+    reason = (
+        "; ".join(f"{item['type']}={item['count']}" for item in dependents)
+        if dependents
+        else "no_dependents"
+    )
     db.add(
         AuditEvent(
             tenant_id=context.tenant.id,
             actor_id=actor.user.id,
             action="worker.project.assign.delete",
             resource_type="worker_project_assignment",
-            resource_id=str(assignment.id),
+            resource_id=str(assignment_id),
+            reason=f"cascade_delete; {reason}",
         )
     )
-    db.delete(assignment)
     try:
         db.commit()
     except IntegrityError as error:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Assignment is still referenced by other records",
+            detail=(
+                "Assignment could not be deleted because related records still reference it. "
+                "Refresh and try again."
+            ),
         ) from error
 
 

@@ -20,6 +20,7 @@ import {
   deleteProject,
   deleteVendor,
   deleteWorkerAssignment,
+  getAssignmentDeleteImpact,
   getWorkerPrivate,
   listClientWorkerAssociations,
   listClients,
@@ -1585,7 +1586,14 @@ export function MappingPage() {
     onSuccess: () => {
       setPendingAssignmentDeleteId(null);
       queryClient.invalidateQueries({ queryKey: ["timesheet-assignments"] });
+      queryClient.invalidateQueries({ queryKey: ["timesheet-setups"] });
+      queryClient.invalidateQueries({ queryKey: ["timesheets"] });
     },
+  });
+  const assignmentDeleteImpact = useQuery({
+    queryKey: ["assignment-delete-impact", pendingAssignmentDeleteId],
+    queryFn: () => getAssignmentDeleteImpact(pendingAssignmentDeleteId!),
+    enabled: Boolean(pendingAssignmentDeleteId),
   });
 
   const pendingProjectDelete = projects.data?.find((item) => item.id === pendingProjectDeleteId);
@@ -1829,7 +1837,10 @@ export function MappingPage() {
             addLabel={`Assign ${personNoun}`}
             onAdd={openCreateAssignment}
             onEdit={openEditAssignment}
-            onDelete={setPendingAssignmentDeleteId}
+            onDelete={(id) => {
+              deleteAssignmentMutation.reset();
+              setPendingAssignmentDeleteId(id);
+            }}
             busyId={deleteAssignmentMutation.isPending ? pendingAssignmentDeleteId : null}
             records={assignments.data?.map((row) => ({
               id: row.id,
@@ -2496,21 +2507,36 @@ export function MappingPage() {
         title="Delete assignment"
         description={
           pendingAssignmentDelete
-            ? `Remove assignment for ${workerName(pendingAssignmentDelete.worker_id)} on ${projectName(pendingAssignmentDelete.project_id)}?`
-            : `Remove this ${personNoun} assignment?`
+            ? [
+                `Delete assignment for ${workerName(pendingAssignmentDelete.worker_id)} on ${projectName(pendingAssignmentDelete.project_id)}?`,
+                assignmentDeleteImpact.data?.warning,
+                assignmentDeleteImpact.data?.dependents?.length
+                  ? `Also removes: ${assignmentDeleteImpact.data.dependents
+                      .map(
+                        (item) =>
+                          `${item.count} ${item.label}${item.count === 1 ? "" : "s"}`,
+                      )
+                      .join(", ")}.`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" ")
+            : `Delete this ${personNoun} assignment? Related timesheet setups and sheets will also be deleted.`
         }
-        busy={deleteAssignmentMutation.isPending}
-        error={deleteAssignmentMutation.error?.message}
+        confirmLabel="Delete all"
+        busy={deleteAssignmentMutation.isPending || assignmentDeleteImpact.isLoading}
+        error={
+          deleteAssignmentMutation.error?.message ||
+          (assignmentDeleteImpact.error as Error | null)?.message
+        }
         onConfirm={() => {
-          if (pendingAssignmentDeleteId) {
-            deleteAssignmentMutation.mutate(pendingAssignmentDeleteId);
-          }
+          if (!pendingAssignmentDeleteId || assignmentDeleteImpact.isLoading) return;
+          deleteAssignmentMutation.mutate(pendingAssignmentDeleteId);
         }}
         onClose={() => {
-          if (!deleteAssignmentMutation.isPending) {
-            setPendingAssignmentDeleteId(null);
-            deleteAssignmentMutation.reset();
-          }
+          if (deleteAssignmentMutation.isPending) return;
+          setPendingAssignmentDeleteId(null);
+          deleteAssignmentMutation.reset();
         }}
       />
       <FeatureConfirmDialog

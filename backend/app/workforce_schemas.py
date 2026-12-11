@@ -273,6 +273,18 @@ class WorkerAssignmentRead(BaseModel):
     end_date: date | None
 
 
+class AssignmentDeleteImpactItem(BaseModel):
+    type: str
+    count: int
+    label: str
+
+
+class WorkerAssignmentDeleteImpact(BaseModel):
+    assignment_id: uuid.UUID
+    dependents: list[AssignmentDeleteImpactItem]
+    warning: str
+
+
 class DocumentRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

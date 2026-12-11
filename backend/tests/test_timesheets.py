@@ -929,3 +929,116 @@ def test_employer_only_setup_accepts_company_admin_without_client_reviewer(
     assert generated.status_code in {200, 201}, generated.text
     assert generated.json()["created_count"] == 1
 
+
+def test_assignment_delete_cascades_setups_and_sheets(
+    client: TestClient, engine: Engine
+) -> None:
+    seed_tenant(engine, "assign-cascade", "admin@assign-cascade.example.com")
+    headers = {
+        "X-User-Email": "admin@assign-cascade.example.com",
+        "Idempotency-Key": "assign-cascade-chain",
+    }
+    client_id, implementation_id, vendor_id = setup_chain(client, headers, "assign-cascade")
+    worker_data = worker_payload()
+    worker_data["work_email"] = "worker@assign-cascade.example.com"
+    worker_data["employee_number"] = "EMP-CASCADE-1"
+    worker = client.post("/api/v1/t/assign-cascade/workers", json=worker_data, headers=headers)
+    assert worker.status_code == 201, worker.text
+    project = client.post(
+        "/api/v1/t/assign-cascade/projects",
+        json=project_payload(client_id, implementation_id, vendor_id),
+        headers=headers,
+    )
+    assert project.status_code == 201, project.text
+    assignment = client.post(
+        "/api/v1/t/assign-cascade/worker-project-assignments",
+        json={
+            "worker_id": worker.json()["id"],
+            "project_id": project.json()["id"],
+            "role_title": "Engineer",
+            "start_date": "2026-01-01",
+            "end_date": None,
+        },
+        headers=headers,
+    )
+    assert assignment.status_code == 201, assignment.text
+    assignment_id = assignment.json()["id"]
+
+    policy = client.post(
+        "/api/v1/t/assign-cascade/timesheet-policies",
+        json={
+            "name": "Cascade weekly",
+            "cadence": "WEEKLY",
+            "timezone": "America/New_York",
+            "week_start": 0,
+            "increment_minutes": 15,
+            "standard_weekly_minutes": 2400,
+            "standard_work_days": 5,
+            "standard_daily_minutes": 480,
+            "maximum_daily_minutes": 960,
+            "maximum_weekly_minutes": 4800,
+            "notes_required": False,
+            "project_code_required": False,
+            "submission_deadline_days": 2,
+            "grace_period_days": 1,
+            "reminder_days": [1],
+            "late_behavior": "ALLOW_WITH_WARNING",
+            "approval_route": "EMPLOYER_ONLY",
+            "allow_withdrawal": True,
+        },
+        headers=headers,
+    )
+    assert policy.status_code == 201, policy.text
+    setup = client.post(
+        "/api/v1/t/assign-cascade/timesheet-setups",
+        json={
+            "worker_project_assignment_id": assignment_id,
+            "policy_id": policy.json()["id"],
+            "effective_start": "2026-01-01",
+            "effective_end": "2026-12-31",
+            "employer_reviewer_email": "admin@assign-cascade.example.com",
+        },
+        headers=headers,
+    )
+    assert setup.status_code == 201, setup.text
+    setup_id = setup.json()["id"]
+
+    generated = client.post(
+        "/api/v1/t/assign-cascade/timesheets/generate",
+        json={
+            "mode": "CUSTOM",
+            "start_date": "2026-01-05",
+            "end_date": "2026-01-11",
+            "all_employees": False,
+            "worker_ids": [worker.json()["id"]],
+        },
+        headers=headers,
+    )
+    assert generated.status_code in {200, 201}, generated.text
+    assert generated.json()["created_count"] == 1
+
+    impact = client.get(
+        f"/api/v1/t/assign-cascade/worker-project-assignments/{assignment_id}/delete-impact",
+        headers=headers,
+    )
+    assert impact.status_code == 200, impact.text
+    body = impact.json()
+    assert "permanently delete" in body["warning"]
+    types = {item["type"] for item in body["dependents"]}
+    assert "timesheet_setup" in types
+    assert "timesheet" in types
+
+    deleted = client.delete(
+        f"/api/v1/t/assign-cascade/worker-project-assignments/{assignment_id}",
+        headers=headers,
+    )
+    assert deleted.status_code == 204, deleted.text
+
+    setups = client.get("/api/v1/t/assign-cascade/timesheet-setups", headers=headers)
+    assert setups.status_code == 200
+    assert all(item["id"] != setup_id for item in setups.json())
+
+    assignments = client.get("/api/v1/t/assign-cascade/timesheet-assignments", headers=headers)
+    assert assignments.status_code == 200
+    assert all(item["id"] != assignment_id for item in assignments.json())
+
