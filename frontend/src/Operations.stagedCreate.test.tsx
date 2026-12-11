@@ -60,7 +60,7 @@ describe("Operations Phase C staged create", () => {
     setAuthSession({
       email: "ops@example.com",
       displayName: "Ops",
-      persona: "staff",
+      persona: "company_admin",
       tenantSlug: "gft",
       membershipRole: "COMPANY_ADMIN",
       permissions: ["operations.clients", "operations.vendors", "operations.implementations"],
