@@ -73,7 +73,10 @@ from app.workforce_schemas import WorkerAssignmentRead
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["timesheets"])
 SETUP_ROLES = {"COMPANY_ADMIN", "OPERATIONS_MANAGER"}
-EMPLOYER_REVIEW_ROLES = {"COMPANY_ADMIN", "TIMESHEET_APPROVER"}
+# Legacy role codes still accepted for existing memberships; permission bits win for customs.
+EMPLOYER_REVIEW_ROLES = {"COMPANY_ADMIN", "OPERATIONS_MANAGER", "TIMESHEET_APPROVER"}
+CLIENT_REVIEW_ROLES = {"CLIENT_REVIEWER", "COMPANY_ADMIN", "OPERATIONS_MANAGER", "TIMESHEET_APPROVER"}
+REVIEWER_PERMISSIONS = ("timesheets.approve", "timesheets.manage")
 
 
 from app.permissions import has_any_permission, require_any_permission, require_permission
@@ -544,6 +547,11 @@ def reviewer_user(
     email: str | None,
     roles: set[str],
 ) -> User | None:
+    """Resolve an active staff member who may approve timesheets.
+
+    Accepts legacy role codes in ``roles`` or any membership with
+    ``timesheets.approve`` / ``timesheets.manage`` (custom roles included).
+    """
     if email is None:
         return None
     row = db.execute(
@@ -560,11 +568,12 @@ def reviewer_user(
             status_code=422, detail=f"Active reviewer membership not found: {email}"
         )
     user, membership = row
-    if membership.role not in roles:
-        raise HTTPException(
-            status_code=422, detail=f"Active reviewer membership not found: {email}"
-        )
-    return user
+    role = (membership.role or "").strip().upper()
+    if role in roles or has_any_permission(db, membership, REVIEWER_PERMISSIONS):
+        return user
+    raise HTTPException(
+        status_code=422, detail=f"Active reviewer membership not found: {email}"
+    )
 
 
 def approval_steps(policy: TimesheetPolicy) -> list[str]:
@@ -878,7 +887,7 @@ def create_setup(
         db,
         context.tenant.id,
         str(payload.client_reviewer_email) if payload.client_reviewer_email else None,
-        {"CLIENT_REVIEWER"},
+        CLIENT_REVIEW_ROLES,
     )
     employer_reviewer = reviewer_user(
         db,

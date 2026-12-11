@@ -36,7 +36,7 @@ class PolicyCreate(TimesheetBase):
         default="ALLOW_WITH_WARNING", pattern=r"^(ALLOW_WITH_WARNING|BLOCK)$"
     )
     approval_route: str = Field(
-        default="CLIENT_THEN_EMPLOYER",
+        default="EMPLOYER_ONLY",
         pattern=r"^(CLIENT_ONLY|EMPLOYER_ONLY|CLIENT_THEN_EMPLOYER|EMPLOYER_THEN_CLIENT)$",
     )
     allow_withdrawal: bool = True

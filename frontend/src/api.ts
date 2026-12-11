@@ -1554,6 +1554,7 @@ export type StaffMember = {
   status: string;
   invited_at: string;
   accepted_at: string | null;
+  permissions?: string[];
 };
 
 export type StaffInviteResult = {

@@ -53,7 +53,7 @@ class TimesheetPolicy(Base):
     grace_period_days: Mapped[int] = mapped_column(Integer, default=1)
     reminder_days: Mapped[list[int]] = mapped_column(JSON, default=lambda: [2, 1, 0])
     late_behavior: Mapped[str] = mapped_column(String(20), default="ALLOW_WITH_WARNING")
-    approval_route: Mapped[str] = mapped_column(String(40), default="CLIENT_THEN_EMPLOYER")
+    approval_route: Mapped[str] = mapped_column(String(40), default="EMPLOYER_ONLY")
     allow_withdrawal: Mapped[bool] = mapped_column(Boolean, default=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))

@@ -26,7 +26,10 @@ from app.models import (
 )
 from app.passwords import hash_password
 from app.permissions import (
+    ELEVATED_PERMISSIONS,
     effective_membership_role,
+    permissions_for_role_code,
+    permissions_for_tenant_role,
     require_any_permission,
     require_permission,
 )
@@ -67,6 +70,7 @@ class StaffMemberRead(BaseModel):
     status: str
     invited_at: datetime
     accepted_at: datetime | None
+    permissions: list[str] = Field(default_factory=list)
 
 
 class StaffInviteResult(BaseModel):
@@ -122,6 +126,19 @@ def _role_labels(db: Session, tenant_id: uuid.UUID) -> dict[uuid.UUID, TenantRol
     }
 
 
+def _member_permissions(
+    membership: Membership,
+    roles: dict[uuid.UUID, TenantRole],
+) -> list[str]:
+    role_code = (membership.role or "").strip().upper()
+    if role_code in ELEVATED_PERMISSIONS:
+        return sorted(ELEVATED_PERMISSIONS[role_code])
+    custom = roles.get(membership.custom_role_id) if membership.custom_role_id else None
+    if custom is not None:
+        return sorted(permissions_for_tenant_role(custom))
+    return sorted(permissions_for_role_code(role_code))
+
+
 def _member_read(
     membership: Membership,
     user: User,
@@ -140,6 +157,7 @@ def _member_read(
         status=membership.status.value,
         invited_at=membership.invited_at,
         accepted_at=membership.accepted_at,
+        permissions=_member_permissions(membership, roles),
     )
 
 

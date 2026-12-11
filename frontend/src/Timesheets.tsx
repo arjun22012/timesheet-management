@@ -76,17 +76,40 @@ function isPdfFile(file: File): boolean {
   return name.endsWith(".pdf") || file.type === "application/pdf";
 }
 
-const CLIENT_REVIEWER_ROLES = new Set(["CLIENT_REVIEWER"]);
-const EMPLOYER_REVIEWER_ROLES = new Set([
+/** Roles known to carry timesheets.approve (aligned with API EMPLOYER/CLIENT allow-lists). */
+const REVIEWER_ROLE_FALLBACK = new Set([
   "COMPANY_ADMIN",
   "OPERATIONS_MANAGER",
   "TIMESHEET_APPROVER",
-  "COMPLIANCE_MANAGER",
+  "CLIENT_REVIEWER",
 ]);
 
-function reviewerOptions(members: StaffMember[] | undefined, roles: Set<string>) {
+const APPROVAL_ROUTE_OPTIONS = [
+  { value: "EMPLOYER_ONLY", label: "Employer only (default)" },
+  { value: "CLIENT_THEN_EMPLOYER", label: "Client then employer" },
+  { value: "EMPLOYER_THEN_CLIENT", label: "Employer then client" },
+  { value: "CLIENT_ONLY", label: "Client only" },
+] as const;
+
+function approvalNeedsClient(route: string | undefined): boolean {
+  return route === "CLIENT_ONLY" || route === "CLIENT_THEN_EMPLOYER" || route === "EMPLOYER_THEN_CLIENT";
+}
+
+function approvalNeedsEmployer(route: string | undefined): boolean {
+  return route === "EMPLOYER_ONLY" || route === "CLIENT_THEN_EMPLOYER" || route === "EMPLOYER_THEN_CLIENT";
+}
+
+function canApproveTimesheets(member: StaffMember): boolean {
+  const granted = new Set((member.permissions ?? []).map((item) => item.toLowerCase()));
+  if (granted.has("timesheets.approve") || granted.has("timesheets.manage")) {
+    return true;
+  }
+  return REVIEWER_ROLE_FALLBACK.has(member.role.toUpperCase());
+}
+
+function reviewerOptions(members: StaffMember[] | undefined) {
   return (members ?? []).filter(
-    (member) => member.status === "ACTIVE" && roles.has(member.role.toUpperCase()),
+    (member) => member.status === "ACTIVE" && canApproveTimesheets(member),
   );
 }
 
@@ -566,13 +589,15 @@ export function Timesheets() {
     queryFn: () => listStaff(userEmail),
     enabled: enabled && isAdmin && needPolicy,
   });
-  const clientReviewers = useMemo(
-    () => reviewerOptions(staff.data, CLIENT_REVIEWER_ROLES),
-    [staff.data],
+  const approverStaff = useMemo(() => reviewerOptions(staff.data), [staff.data]);
+  const [connectPolicyId, setConnectPolicyId] = useState("");
+  const connectPolicy = useMemo(
+    () => policies.data?.find((item) => item.id === connectPolicyId),
+    [policies.data, connectPolicyId],
   );
-  const employerReviewers = useMemo(
-    () => reviewerOptions(staff.data, EMPLOYER_REVIEWER_ROLES),
-    [staff.data],
+  const connectNeedsClient = approvalNeedsClient(connectPolicy?.approval_route);
+  const connectNeedsEmployer = approvalNeedsEmployer(
+    connectPolicy?.approval_route ?? (connectPolicyId ? undefined : "EMPLOYER_ONLY"),
   );
   const versions = useQuery({
     queryKey: ["timesheet-versions", selectedId, userEmail],
@@ -1538,7 +1563,7 @@ export function Timesheets() {
                     grace_period_days: 1,
                     reminder_days: [2, 1, 0],
                     late_behavior: "ALLOW_WITH_WARNING",
-                    approval_route: "CLIENT_THEN_EMPLOYER",
+                    approval_route: data.get("approval_route") || "EMPLOYER_ONLY",
                     allow_withdrawal: true,
                   },
                   userEmail,
@@ -1557,6 +1582,16 @@ export function Timesheets() {
                   <option>MONTHLY</option>
                 </select>
               </label>
+              <label className="field">
+                <span>Approval route</span>
+                <select name="approval_route" defaultValue="EMPLOYER_ONLY">
+                  {APPROVAL_ROUTE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <button type="submit">Create policy (40h / 5d defaults)</button>
             </form>
           </FeatureDialog>
@@ -1564,8 +1599,11 @@ export function Timesheets() {
           <FeatureDialog
             open={activeFeature === "assignment"}
             title="Connect assignment"
-            description="Match the employee portal user by work email after assigning them to a project. Reviewers must already be active staff members."
-            onClose={closeFeature}
+            description="Match the employee portal user by work email after assigning them to a project. Pick an employer-only policy to skip client reviewers; approvers are staff with timesheets.approve (company admin works)."
+            onClose={() => {
+              setConnectPolicyId("");
+              closeFeature();
+            }}
             wide
           >
             <form
@@ -1573,17 +1611,27 @@ export function Timesheets() {
               onSubmit={(event) => {
                 event.preventDefault();
                 const data = new FormData(event.currentTarget);
+                const route = connectPolicy?.approval_route ?? "EMPLOYER_ONLY";
+                const needsClient = approvalNeedsClient(route);
+                const needsEmployer = approvalNeedsEmployer(route);
                 createTimesheetSetup(
                   {
                     worker_project_assignment_id: data.get("assignment_id"),
                     policy_id: data.get("policy_id"),
                     effective_start: data.get("effective_start"),
                     effective_end: data.get("effective_end") || null,
-                    client_reviewer_email: data.get("client_reviewer_email"),
-                    employer_reviewer_email: data.get("employer_reviewer_email"),
+                    client_reviewer_email: needsClient
+                      ? data.get("client_reviewer_email") || null
+                      : null,
+                    employer_reviewer_email: needsEmployer
+                      ? data.get("employer_reviewer_email") || null
+                      : null,
                   },
                   userEmail,
-                ).then(() => queryClient.invalidateQueries({ queryKey: ["timesheet-setups"] }));
+                ).then(() => {
+                  setConnectPolicyId("");
+                  queryClient.invalidateQueries({ queryKey: ["timesheet-setups"] });
+                });
               }}
             >
               <label className="field">
@@ -1599,11 +1647,16 @@ export function Timesheets() {
               </label>
               <label className="field">
                 <span>Policy</span>
-                <select name="policy_id" required>
+                <select
+                  name="policy_id"
+                  required
+                  value={connectPolicyId}
+                  onChange={(event) => setConnectPolicyId(event.target.value)}
+                >
                   <option value="">Select policy</option>
                   {policies.data?.map((item) => (
                     <option key={item.id} value={item.id}>
-                      {item.name}
+                      {item.name} ({item.approval_route.replaceAll("_", " ").toLowerCase()})
                     </option>
                   ))}
                 </select>
@@ -1616,43 +1669,54 @@ export function Timesheets() {
                 <span>Effective end</span>
                 <input name="effective_end" type="date" />
               </label>
-              <label className="field">
-                <span>Client reviewer</span>
-                <select name="client_reviewer_email" required defaultValue="">
-                  <option value="" disabled>
-                    {clientReviewers.length
-                      ? "Select client reviewer"
-                      : "No active client reviewers — invite via Staff first"}
-                  </option>
-                  {clientReviewers.map((member) => (
-                    <option key={member.membership_id} value={member.email}>
-                      {member.display_name} ({member.email})
+              {connectNeedsClient && (
+                <label className="field">
+                  <span>Client reviewer</span>
+                  <select name="client_reviewer_email" required defaultValue="">
+                    <option value="" disabled>
+                      {approverStaff.length
+                        ? "Select client reviewer"
+                        : "No active approvers — invite staff with timesheets.approve"}
                     </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
-                <span>Employer reviewer</span>
-                <select name="employer_reviewer_email" required defaultValue={userEmail}>
-                  <option value="" disabled>
-                    {employerReviewers.length
-                      ? "Select employer reviewer"
-                      : "No active employer reviewers"}
-                  </option>
-                  {employerReviewers.map((member) => (
-                    <option key={member.membership_id} value={member.email}>
-                      {member.display_name} ({member.email})
+                    {approverStaff.map((member) => (
+                      <option key={member.membership_id} value={member.email}>
+                        {member.display_name} ({member.email})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {connectNeedsEmployer && (
+                <label className="field">
+                  <span>Employer reviewer</span>
+                  <select name="employer_reviewer_email" required defaultValue={userEmail}>
+                    <option value="" disabled>
+                      {approverStaff.length
+                        ? "Select employer reviewer"
+                        : "No active employer reviewers"}
                     </option>
-                  ))}
-                </select>
-              </label>
+                    {approverStaff.map((member) => (
+                      <option key={member.membership_id} value={member.email}>
+                        {member.display_name} ({member.email})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {staff.isError && (
                 <p className="error form-span" role="alert">
                   Could not load staff reviewers. Open Staff and ensure reviewers are invited and
                   active.
                 </p>
               )}
-              <button type="submit" disabled={!clientReviewers.length || !employerReviewers.length}>
+              <button
+                type="submit"
+                disabled={
+                  !connectPolicyId ||
+                  (connectNeedsClient && !approverStaff.length) ||
+                  (connectNeedsEmployer && !approverStaff.length)
+                }
+              >
                 Create setup
               </button>
             </form>

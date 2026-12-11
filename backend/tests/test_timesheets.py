@@ -821,3 +821,111 @@ def test_generate_reports_setup_date_no_overlap(
     assert body["skip_reasons"][0]["code"] == "SETUP_DATE_NO_OVERLAP"
     assert body["skip_reasons"][0]["setup_id"] == chain["setup_id"]
 
+
+def test_employer_only_setup_accepts_company_admin_without_client_reviewer(
+    client: TestClient,
+    engine: Engine,
+) -> None:
+    """F-P0-1: MVP Connect path uses EMPLOYER_ONLY + COMPANY_ADMIN; no CLIENT_REVIEWER."""
+    seed_tenant(engine, "employeronly", "admin@employeronly.example.com")
+    headers = {
+        "X-User-Email": "admin@employeronly.example.com",
+        "Idempotency-Key": "employer-only-chain",
+    }
+    client_id, implementation_id, vendor_id = setup_chain(client, headers, "employeronly")
+    worker_data = worker_payload()
+    worker_data["work_email"] = "worker@employeronly.example.com"
+    worker = client.post(
+        "/api/v1/t/employeronly/workers",
+        json=worker_data,
+        headers=headers,
+    )
+    assert worker.status_code == 201, worker.text
+    project = client.post(
+        "/api/v1/t/employeronly/projects",
+        json=project_payload(client_id, implementation_id, vendor_id),
+        headers=headers,
+    )
+    assert project.status_code == 201, project.text
+    assignment = client.post(
+        "/api/v1/t/employeronly/worker-project-assignments",
+        json={
+            "worker_id": worker.json()["id"],
+            "project_id": project.json()["id"],
+            "role_title": "Engineer",
+            "start_date": "2026-01-01",
+            "end_date": "2026-12-31",
+        },
+        headers=headers,
+    )
+    assert assignment.status_code == 201, assignment.text
+    policy = client.post(
+        "/api/v1/t/employeronly/timesheet-policies",
+        json={
+            "name": "Employer only weekly",
+            "cadence": "WEEKLY",
+            "timezone": "America/New_York",
+            "week_start": 0,
+            "increment_minutes": 15,
+            "standard_weekly_minutes": 2400,
+            "standard_work_days": 5,
+            "standard_daily_minutes": 480,
+            "maximum_daily_minutes": 960,
+            "maximum_weekly_minutes": 4800,
+            "notes_required": False,
+            "project_code_required": False,
+            "submission_deadline_days": 2,
+            "grace_period_days": 1,
+            "reminder_days": [2, 1, 0],
+            "late_behavior": "ALLOW_WITH_WARNING",
+            "approval_route": "EMPLOYER_ONLY",
+            "allow_withdrawal": True,
+        },
+        headers=headers,
+    )
+    assert policy.status_code == 201, policy.text
+    assert policy.json()["approval_route"] == "EMPLOYER_ONLY"
+
+    missing_employer = client.post(
+        "/api/v1/t/employeronly/timesheet-setups",
+        json={
+            "worker_project_assignment_id": assignment.json()["id"],
+            "policy_id": policy.json()["id"],
+            "effective_start": "2026-01-01",
+            "effective_end": "2026-12-31",
+        },
+        headers=headers,
+    )
+    assert missing_employer.status_code == 422
+    assert "Employer reviewer" in missing_employer.json()["detail"]
+
+    setup = client.post(
+        "/api/v1/t/employeronly/timesheet-setups",
+        json={
+            "worker_project_assignment_id": assignment.json()["id"],
+            "policy_id": policy.json()["id"],
+            "effective_start": "2026-01-01",
+            "effective_end": "2026-12-31",
+            "employer_reviewer_email": "admin@employeronly.example.com",
+        },
+        headers=headers,
+    )
+    assert setup.status_code == 201, setup.text
+    body = setup.json()
+    assert body["client_reviewer_user_id"] is None
+    assert body["employer_reviewer_user_id"] is not None
+
+    generated = client.post(
+        "/api/v1/t/employeronly/timesheets/generate",
+        json={
+            "mode": "CUSTOM",
+            "start_date": "2026-01-05",
+            "end_date": "2026-01-11",
+            "all_employees": False,
+            "worker_ids": [worker.json()["id"]],
+        },
+        headers=headers,
+    )
+    assert generated.status_code in {200, 201}, generated.text
+    assert generated.json()["created_count"] == 1
+
