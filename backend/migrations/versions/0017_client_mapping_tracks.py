@@ -34,6 +34,12 @@ def upgrade() -> None:
         "worker_display_label IN ('employee', 'consultant')",
     )
 
+    # projects.fk_projects_vendor_tenant_chain depends on uq_vendors_assignment_chain
+    op.drop_constraint(
+        "fk_projects_vendor_tenant_chain",
+        "projects",
+        type_="foreignkey",
+    )
     op.drop_constraint(
         "fk_vendors_implementation_tenant_client",
         "vendors",
@@ -57,6 +63,13 @@ def upgrade() -> None:
         "implementations",
         ["implementation_id", "tenant_id", "client_id"],
         ["id", "tenant_id", "client_id"],
+    )
+    op.create_foreign_key(
+        "fk_projects_vendor_tenant_chain",
+        "projects",
+        "vendors",
+        ["vendor_id", "tenant_id", "client_id", "implementation_id"],
+        ["id", "tenant_id", "client_id", "implementation_id"],
     )
 
     op.create_table(
@@ -171,6 +184,11 @@ def downgrade() -> None:
     op.drop_table("client_worker_associations")
 
     op.drop_constraint(
+        "fk_projects_vendor_tenant_chain",
+        "projects",
+        type_="foreignkey",
+    )
+    op.drop_constraint(
         "fk_vendors_implementation_tenant_client",
         "vendors",
         type_="foreignkey",
@@ -200,6 +218,13 @@ def downgrade() -> None:
         "implementations",
         ["implementation_id", "tenant_id", "client_id"],
         ["id", "tenant_id", "client_id"],
+    )
+    op.create_foreign_key(
+        "fk_projects_vendor_tenant_chain",
+        "projects",
+        "vendors",
+        ["vendor_id", "tenant_id", "client_id", "implementation_id"],
+        ["id", "tenant_id", "client_id", "implementation_id"],
     )
 
     op.drop_constraint("ck_tenants_worker_display_label", "tenants", type_="check")
