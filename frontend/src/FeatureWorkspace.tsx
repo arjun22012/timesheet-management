@@ -2,6 +2,7 @@ import {
   useEffect,
   useId,
   useRef,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
@@ -24,7 +25,8 @@ type FeatureHubProps = {
   onSelect: (id: string) => void;
 };
 
-const TILT_MAX_DEG = 4.5;
+const TILT_MAX_DEG = 6.5;
+const HUB_ENTER_STAGGER_MS = 45;
 
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined" || !window.matchMedia) return false;
@@ -45,23 +47,34 @@ function setTileTilt(el: HTMLElement, event: ReactPointerEvent<HTMLButtonElement
   if (rect.width < 1 || rect.height < 1) return;
   const px = (event.clientX - rect.left) / rect.width - 0.5;
   const py = (event.clientY - rect.top) / rect.height - 0.5;
-  el.style.setProperty("--tilt-x", `${(-py * TILT_MAX_DEG).toFixed(2)}deg`);
-  el.style.setProperty("--tilt-y", `${(px * TILT_MAX_DEG).toFixed(2)}deg`);
+  // Slightly nonlinear response near edges for a more tactile feel.
+  const soften = (v: number) => Math.sign(v) * Math.pow(Math.abs(v), 0.92);
+  const rx = -soften(py) * TILT_MAX_DEG;
+  const ry = soften(px) * TILT_MAX_DEG;
+  el.style.setProperty("--tilt-x", `${rx.toFixed(2)}deg`);
+  el.style.setProperty("--tilt-y", `${ry.toFixed(2)}deg`);
 }
 
 /** PERF: pure presentational hub — parent should pass a stable/memoized `tiles` array. */
 export function FeatureHub({ tiles, activeId, onSelect }: FeatureHubProps) {
+  const reduceMotion = prefersReducedMotion();
   return (
     <div className="feature-hub" role="list">
-      {tiles.map((tile) => {
+      {tiles.map((tile, index) => {
         const active = activeId === tile.id;
         const disabled = Boolean(tile.disabled);
+        const enterDelay = reduceMotion ? 0 : index * HUB_ENTER_STAGGER_MS;
         return (
           <button
             key={tile.id}
             type="button"
             role="listitem"
             className={`feature-hub-tile gft-surface gft-surface--tilt${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}`}
+            style={
+              enterDelay
+                ? ({ ["--hub-enter-delay" as string]: `${enterDelay}ms` } as CSSProperties)
+                : undefined
+            }
             aria-label={tile.title}
             aria-pressed={active}
             aria-disabled={disabled || undefined}

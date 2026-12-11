@@ -37,13 +37,14 @@
   --gft-surface-border: 1px solid var(--line);
   --gft-surface-radius: var(--radius);
   --gft-surface-shadow: var(--shadow);
-  --gft-surface-shadow-hover: 0 4px 10px rgb(21 32 43 / 7%), 0 14px 28px rgb(21 32 43 / 10%);
-  --gft-surface-shadow-press: 0 1px 2px rgb(21 32 43 / 7%);
-  --gft-surface-lift: -2px;
-  --gft-surface-press: 1px;
+  --gft-surface-shadow-hover: 0 6px 14px rgb(21 32 43 / 8%), 0 18px 36px rgb(21 32 43 / 12%);
+  --gft-surface-shadow-press: 0 1px 2px rgb(21 32 43 / 8%);
+  --gft-surface-lift: -4px;
+  --gft-surface-press: 2px;
+  --gft-surface-spring: cubic-bezier(0.22, 1.15, 0.36, 1);
   --gft-surface-transition:
-    box-shadow 160ms ease,
-    transform 160ms ease,
+    box-shadow 220ms var(--gft-surface-spring),
+    transform 220ms var(--gft-surface-spring),
     border-color 160ms ease,
     background 160ms ease;
   --font-sans: "IBM Plex Sans", "Segoe UI", sans-serif;
@@ -231,10 +232,30 @@ main {
     translateY(var(--gft-surface-press));
 }
 
+@keyframes gft-hub-enter {
+  from {
+    opacity: 0;
+    transform:
+      perspective(760px)
+      translateY(10px)
+      scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform:
+      perspective(760px)
+      rotateX(var(--tilt-x, 0deg))
+      rotateY(var(--tilt-y, 0deg))
+      translateY(0)
+      scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .gft-surface--interactive,
   .gft-surface--tilt,
   .feature-hub-tile {
+    animation: none !important;
     transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
   }
   .gft-surface--interactive:hover,
@@ -2352,6 +2373,8 @@ input.field-locked[type="date"] {
 }
 .feature-hub-tile {
   align-items: flex-start;
+  animation: gft-hub-enter 480ms var(--gft-surface-spring) both;
+  animation-delay: var(--hub-enter-delay, 0ms);
   background:
     linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
   border: var(--gft-surface-border);
