@@ -22,24 +22,28 @@ class WorkforceBase(BaseModel):
 
 
 class WorkerCreate(WorkforceBase):
+    """Minimal create: employee number, names, work email. USA draft defaults for the rest."""
+
     employee_number: str = Field(min_length=2, max_length=30)
     legal_first_name: str = Field(min_length=1, max_length=100)
     legal_last_name: str = Field(min_length=1, max_length=100)
     preferred_name: str | None = Field(default=None, max_length=100)
     work_email: EmailStr
     phone: str | None = Field(default=None, max_length=20)
-    technology_skills: list[str] = Field(min_length=1, max_length=50)
+    technology_skills: list[str] = Field(
+        default_factory=lambda: ["General"], min_length=1, max_length=50
+    )
     university: str | None = Field(default=None, max_length=200)
     status: str = Field(default="DRAFT", pattern=r"^(DRAFT|ACTIVE|INACTIVE)$")
-    address_line1: str = Field(min_length=3, max_length=200)
+    address_line1: str = Field(default="1 Main Street", min_length=3, max_length=200)
     address_line2: str | None = Field(default=None, max_length=200)
-    city: str = Field(min_length=2, max_length=120)
-    region: str | None = Field(default=None, max_length=120)
-    postal_code: str = Field(min_length=2, max_length=30)
-    country: str = Field(pattern=r"^[A-Za-z]{2}$")
-    passport_number: str = Field(min_length=4, max_length=100)
+    city: str = Field(default="New York", min_length=2, max_length=120)
+    region: str | None = Field(default="NY", max_length=120)
+    postal_code: str = Field(default="10001", min_length=2, max_length=30)
+    country: str = Field(default="US", pattern=r"^[A-Za-z]{2}$")
+    passport_number: str = Field(default="PENDING", min_length=4, max_length=100)
     passport_expiry_date: date | None = None
-    visa_status: str = Field(min_length=2, max_length=50)
+    visa_status: str = Field(default="PENDING", min_length=2, max_length=50)
     visa_expiry_date: date | None = None
 
     @field_validator("employee_number")

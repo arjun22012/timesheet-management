@@ -1,0 +1,100 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import * as api from "./api";
+import { AuthProvider } from "./auth";
+import { clearAuthSession, setAuthSession } from "./authSession";
+import { ClientsPage } from "./Operations";
+
+function testAccessToken(hoursValid = 12): string {
+  const payload = btoa(
+    JSON.stringify({
+      email: "ops@example.com",
+      exp: Math.floor(Date.now() / 1000) + hoursValid * 3600,
+    }),
+  )
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+  return `${payload}.testdsig`;
+}
+
+vi.mock("./api", async () => {
+  const actual = await vi.importActual<typeof import("./api")>("./api");
+  return {
+    ...actual,
+    listClients: vi.fn().mockResolvedValue([]),
+    createClient: vi.fn().mockResolvedValue({
+      id: "c1",
+      code: "ACME",
+      legal_name: "Acme Corp",
+      display_name: "Acme Corp",
+      status: "ACTIVE",
+    }),
+    updateClient: vi.fn(),
+    deleteClient: vi.fn(),
+  };
+});
+
+function renderClients() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <AuthProvider>
+          <ClientsPage />
+        </AuthProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("Operations Phase C staged create", () => {
+  beforeEach(() => {
+    clearAuthSession();
+    vi.mocked(api.createClient).mockClear();
+    setAuthSession({
+      email: "ops@example.com",
+      displayName: "Ops",
+      persona: "staff",
+      tenantSlug: "gft",
+      membershipRole: "COMPANY_ADMIN",
+      permissions: ["operations.clients", "operations.vendors", "operations.implementations"],
+      isPlatformAdmin: false,
+      accessToken: testAccessToken(),
+    });
+  });
+
+  it("quick-creates a client with code + legal name and USA defaults", async () => {
+    renderClients();
+    fireEvent.click(screen.getByRole("listitem", { name: /Create client/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("client-code")).toBeVisible();
+    });
+    expect(screen.getByText(/Code and legal name are enough/i)).toBeVisible();
+    expect(screen.getByText(/More details \(address, contacts, EIN\)/i)).toBeVisible();
+
+    fireEvent.change(screen.getByTestId("client-code"), { target: { value: "ACME" } });
+    fireEvent.change(screen.getByTestId("client-legal-name"), {
+      target: { value: "Acme Corp" },
+    });
+    fireEvent.click(screen.getByTestId("client-submit"));
+
+    await waitFor(() => {
+      expect(api.createClient).toHaveBeenCalled();
+    });
+    const payload = vi.mocked(api.createClient).mock.calls[0][0] as Record<string, string>;
+    expect(payload.code).toBe("ACME");
+    expect(payload.legal_name).toBe("Acme Corp");
+    expect(payload.display_name).toBe("Acme Corp");
+    expect(payload.country).toBe("US");
+    expect(payload.city).toBe("New York");
+    expect(payload.postal_code).toBe("10001");
+    expect(payload.industry).toBe("Professional Services");
+  });
+});

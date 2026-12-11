@@ -2442,6 +2442,25 @@ input.field-locked[type="date"] {
   box-shadow: var(--gft-surface-shadow);
   transform: none;
 }
+.enrich-details {
+  display: grid;
+  gap: 0.75rem;
+}
+.enrich-details > summary {
+  color: var(--brand-deep);
+  cursor: pointer;
+  font-weight: var(--weight-semibold);
+  list-style: disclosure-closed;
+}
+.enrich-details[open] > summary {
+  list-style: disclosure-open;
+}
+.enrich-details-body {
+  margin-top: 0.35rem;
+}
+.enrich-details-hint {
+  margin: 0.25rem 0 0.75rem;
+}
 .billing-wizard-step {
   display: grid;
   gap: 0.85rem;

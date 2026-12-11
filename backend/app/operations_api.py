@@ -167,7 +167,7 @@ def update_client(
     context = resolve_tenant(tenant_slug, actor, db)
     require_manager(db, context.membership, "operations.clients")
     client = get_tenant_client(db, context.tenant.id, client_id)
-    for name, value in payload.model_dump().items():
+    for name, value in payload.model_dump(exclude_unset=True).items():
         setattr(client, name, value)
     client.version += 1
     client.updated_at = datetime.now(UTC)
@@ -324,16 +324,18 @@ def update_implementation(
     context = resolve_tenant(tenant_slug, actor, db)
     require_manager(db, context.membership, "operations.implementations")
     implementation = get_tenant_implementation(db, context.tenant.id, implementation_id)
+    data = payload.model_dump(exclude_unset=True)
+    next_client_id = data.get("client_id", implementation.client_id)
     client = db.scalar(
         select(Client).where(
-            Client.id == payload.client_id,
+            Client.id == next_client_id,
             Client.tenant_id == context.tenant.id,
             Client.status == "ACTIVE",
         )
     )
     if client is None:
         raise HTTPException(status_code=404, detail="Active client not found")
-    for name, value in payload.model_dump().items():
+    for name, value in data.items():
         setattr(implementation, name, value)
     implementation.version += 1
     implementation.updated_at = datetime.now(UTC)
@@ -500,14 +502,19 @@ def update_vendor(
     context = resolve_tenant(tenant_slug, actor, db)
     require_manager(db, context.membership, "operations.vendors")
     vendor = get_tenant_vendor(db, context.tenant.id, vendor_id)
-    client = get_tenant_client(db, context.tenant.id, payload.client_id)
+    data = payload.model_dump(exclude_unset=True)
+    next_client_id = data.get("client_id", vendor.client_id)
+    client = get_tenant_client(db, context.tenant.id, next_client_id)
     if client.status != "ACTIVE":
         raise HTTPException(status_code=404, detail="Active client not found")
-    if payload.implementation_id is not None:
+    next_implementation_id = (
+        data["implementation_id"] if "implementation_id" in data else vendor.implementation_id
+    )
+    if next_implementation_id is not None:
         implementation = db.scalar(
             select(Implementation).where(
-                Implementation.id == payload.implementation_id,
-                Implementation.client_id == payload.client_id,
+                Implementation.id == next_implementation_id,
+                Implementation.client_id == next_client_id,
                 Implementation.tenant_id == context.tenant.id,
             )
         )
@@ -516,7 +523,7 @@ def update_vendor(
                 status_code=404,
                 detail="Implementation was not found for the selected client",
             )
-    for name, value in payload.model_dump().items():
+    for name, value in data.items():
         setattr(vendor, name, value)
     vendor.version += 1
     vendor.updated_at = datetime.now(UTC)

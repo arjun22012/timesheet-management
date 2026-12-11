@@ -359,3 +359,40 @@ def test_worker_patch_updates_public_and_private_fields(
 
 def DecimalLike(value: str | float) -> float:
     return float(value)
+
+
+def test_worker_minimal_draft_create_usa_defaults(
+    client: TestClient, engine: Engine
+) -> None:
+    """Phase C: worker create needs only identity fields; USA/PENDING defaults apply."""
+    seed_tenant(engine, "worker-min", "admin@worker-min.example")
+    created = client.post(
+        "/api/v1/t/worker-min/workers",
+        json={
+            "employee_number": "E100",
+            "legal_first_name": "Sam",
+            "legal_last_name": "Draft",
+            "work_email": "sam.draft@example.com",
+        },
+        headers={
+            "X-User-Email": "admin@worker-min.example",
+            "Idempotency-Key": "worker-min-create",
+        },
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["status"] == "DRAFT"
+    assert body["technology_skills"] == ["General"]
+    worker_id = body["id"]
+
+    private = client.get(
+        f"/api/v1/t/worker-min/workers/{worker_id}/private",
+        headers={"X-User-Email": "admin@worker-min.example"},
+    )
+    assert private.status_code == 200, private.text
+    priv = private.json()
+    assert priv["country"] == "US"
+    assert priv["city"] == "New York"
+    assert priv["postal_code"] == "10001"
+    assert priv["passport_number"] == "PENDING"
+    assert priv["visa_status"] == "PENDING"

@@ -198,3 +198,105 @@ def test_onboarding_validation_and_audit_migration(client: TestClient, engine: E
     assert "FORCE ROW LEVEL SECURITY" in migration
     assert "audit_events_no_update_delete" in migration
     assert "audit_events_no_truncate" in migration
+
+
+def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -> None:
+    """Phase C: staged creates with USA defaults + partial PATCH (F-P1-2 / F-P1-3)."""
+    seed_tenant(engine, "phase-c", "owner@phase-c.example")
+    headers = {
+        "X-User-Email": "owner@phase-c.example",
+        "Idempotency-Key": "phase-c-client-min",
+    }
+
+    created = client.post(
+        "/api/v1/t/phase-c/clients",
+        json={"code": "ACME", "legal_name": "Acme Corp"},
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["display_name"] == "Acme Corp"
+    assert body["country"] == "US"
+    assert body["city"] == "New York"
+    assert body["region"] == "NY"
+    assert body["postal_code"] == "10001"
+    assert body["industry"] == "Professional Services"
+    assert body["primary_contact_email"] == "pending@example.com"
+    client_id = body["id"]
+
+    patched = client.patch(
+        f"/api/v1/t/phase-c/clients/{client_id}",
+        json={"primary_contact_name": "Jamie Ops", "industry": "Healthcare"},
+        headers={"X-User-Email": "owner@phase-c.example"},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["primary_contact_name"] == "Jamie Ops"
+    assert patched.json()["industry"] == "Healthcare"
+    assert patched.json()["legal_name"] == "Acme Corp"
+    assert patched.json()["city"] == "New York"
+
+    impl = client.post(
+        "/api/v1/t/phase-c/implementations",
+        json={"client_id": client_id, "code": "IMPL1", "name": "Core rollout"},
+        headers={
+            "X-User-Email": "owner@phase-c.example",
+            "Idempotency-Key": "phase-c-impl-min",
+        },
+    )
+    assert impl.status_code == 201, impl.text
+    impl_body = impl.json()
+    assert impl_body["technology_stack"] == ["TBD"]
+    assert impl_body["support_timezone"] == "America/New_York"
+    assert impl_body["hosting_model"] == "CLOUD"
+    impl_id = impl_body["id"]
+
+    impl_patch = client.patch(
+        f"/api/v1/t/phase-c/implementations/{impl_id}",
+        json={"description": "Enriched description for go-live"},
+        headers={"X-User-Email": "owner@phase-c.example"},
+    )
+    assert impl_patch.status_code == 200, impl_patch.text
+    assert impl_patch.json()["description"] == "Enriched description for go-live"
+    assert impl_patch.json()["name"] == "Core rollout"
+
+    vendor = client.post(
+        "/api/v1/t/phase-c/vendors",
+        json={
+            "client_id": client_id,
+            "implementation_id": impl_id,
+            "code": "VND1",
+            "legal_name": "Vendor LLC",
+        },
+        headers={
+            "X-User-Email": "owner@phase-c.example",
+            "Idempotency-Key": "phase-c-vendor-min",
+        },
+    )
+    assert vendor.status_code == 201, vendor.text
+    vendor_body = vendor.json()
+    assert vendor_body["country"] == "US"
+    assert vendor_body["vendor_type"] == "Staffing"
+    assert vendor_body["technology_products"] == ["TBD"]
+    assert vendor_body["implementation_id"] == impl_id
+    vendor_id = vendor_body["id"]
+
+    vendor_patch = client.patch(
+        f"/api/v1/t/phase-c/vendors/{vendor_id}",
+        json={"support_tier": "GOLD"},
+        headers={"X-User-Email": "owner@phase-c.example"},
+    )
+    assert vendor_patch.status_code == 200, vendor_patch.text
+    assert vendor_patch.json()["support_tier"] == "GOLD"
+    assert vendor_patch.json()["legal_name"] == "Vendor LLC"
+    assert vendor_patch.json()["implementation_id"] == impl_id
+
+    independent = client.post(
+        "/api/v1/t/phase-c/vendors",
+        json={"client_id": client_id, "code": "VND2", "legal_name": "Direct Vendor"},
+        headers={
+            "X-User-Email": "owner@phase-c.example",
+            "Idempotency-Key": "phase-c-vendor-indep",
+        },
+    )
+    assert independent.status_code == 201, independent.text
+    assert independent.json()["implementation_id"] is None

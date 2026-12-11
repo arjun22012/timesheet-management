@@ -622,12 +622,16 @@ function EmployeeOnboarding() {
       preferred_name: "",
       phone: "",
       university: "",
+      technology_skills_text: "General",
+      address_line1: "1 Main Street",
       address_line2: "",
+      city: "New York",
       region: "NY",
+      postal_code: "10001",
       country: "US",
-      passport_number: "",
+      passport_number: "PENDING",
       passport_expiry_date: "",
-      visa_status: "",
+      visa_status: "PENDING",
       visa_expiry_date: "",
     },
   });
@@ -951,11 +955,11 @@ function EmployeeOnboarding() {
         onSubmit={form.handleSubmit((value) => createMutation.mutate(value))}
       >
         <FormSection
-          title="1. Employee profile"
-          description="Identity and employment."
+          title="Quick create"
+          description="Employee number, names, and work email are enough. Draft uses USA address and PENDING passport/visa — enrich later."
         >
           <Field label="Employee number">
-            <input {...form.register("employee_number")} />
+            <input {...form.register("employee_number")} data-testid="worker-employee-number" />
           </Field>
           <Field label="Status">
             <select {...form.register("status")}>
@@ -965,19 +969,19 @@ function EmployeeOnboarding() {
             </select>
           </Field>
           <Field label="Legal first name">
-            <input {...form.register("legal_first_name")} />
+            <input {...form.register("legal_first_name")} data-testid="worker-first-name" />
           </Field>
           <Field label="Legal last name">
-            <input {...form.register("legal_last_name")} />
+            <input {...form.register("legal_last_name")} data-testid="worker-last-name" />
           </Field>
           <Field label="Preferred name">
             <input {...form.register("preferred_name")} />
           </Field>
           <Field label="Work email">
-            <input {...form.register("work_email")} type="email" />
+            <input {...form.register("work_email")} type="email" data-testid="worker-email" />
           </Field>
           <Field label="Phone (E.164)" error={form.formState.errors.phone?.message}>
-            <input {...form.register("phone")} placeholder="+442071234567" />
+            <input {...form.register("phone")} placeholder="+12025550100" />
           </Field>
           <Field label="Technology skills (comma-separated)">
             <input {...form.register("technology_skills_text")} />
@@ -987,134 +991,136 @@ function EmployeeOnboarding() {
           </Field>
         </FormSection>
 
-        <FormSection
-          title="2. Address and travel documents"
-          description="Address is typed. Passport and visa fields stay locked until a photo fills them — manual entry unlocks only if extraction fails."
-          beforeGrid={
-            <div className="photo-scan-row" role="group" aria-label="Travel document photos">
-              <TravelDocPhotoScan
-                documentType="PASSPORT"
-                entryMode={passportEntry}
-                getCurrentFieldValue={(key) =>
-                  isFormFillableKey(key) ? form.getValues(key) : undefined
+        <details className="enrich-details gft-surface card form-section">
+          <summary>More details (address and travel documents)</summary>
+          <p className="muted enrich-details-hint">
+            Optional for draft. Passport and visa stay locked until a photo fills them — unlock
+            manual entry if extraction fails. Defaults are PENDING until enriched.
+          </p>
+          <div className="photo-scan-row" role="group" aria-label="Travel document photos">
+            <TravelDocPhotoScan
+              documentType="PASSPORT"
+              entryMode={passportEntry}
+              getCurrentFieldValue={(key) =>
+                isFormFillableKey(key) ? form.getValues(key) : undefined
+              }
+              onFilled={(fields, coreFilled) => {
+                for (const [key, value] of Object.entries(fields)) {
+                  if (!isFormFillableKey(key) || !value) continue;
+                  form.setValue(key, value, { shouldDirty: true, shouldValidate: true });
                 }
-                onFilled={(fields, coreFilled) => {
-                  for (const [key, value] of Object.entries(fields)) {
-                    if (!isFormFillableKey(key) || !value) continue;
-                    form.setValue(key, value, { shouldDirty: true, shouldValidate: true });
-                  }
-                  if (coreFilled) setPassportEntry("filled");
-                }}
-                onFetchFailed={() => {
-                  if (passportEntry !== "manual") setPassportEntry("locked");
-                }}
-                onUnlockManual={() => setPassportEntry("manual")}
-              />
-              <TravelDocPhotoScan
-                documentType="VISA"
-                entryMode={visaEntry}
-                getCurrentFieldValue={(key) =>
-                  isFormFillableKey(key) ? form.getValues(key) : undefined
+                if (coreFilled) setPassportEntry("filled");
+              }}
+              onFetchFailed={() => {
+                if (passportEntry !== "manual") setPassportEntry("locked");
+              }}
+              onUnlockManual={() => setPassportEntry("manual")}
+            />
+            <TravelDocPhotoScan
+              documentType="VISA"
+              entryMode={visaEntry}
+              getCurrentFieldValue={(key) =>
+                isFormFillableKey(key) ? form.getValues(key) : undefined
+              }
+              onFilled={(fields, coreFilled) => {
+                for (const [key, value] of Object.entries(fields)) {
+                  if (!isFormFillableKey(key) || !value) continue;
+                  form.setValue(key, value, { shouldDirty: true, shouldValidate: true });
                 }
-                onFilled={(fields, coreFilled) => {
-                  for (const [key, value] of Object.entries(fields)) {
-                    if (!isFormFillableKey(key) || !value) continue;
-                    form.setValue(key, value, { shouldDirty: true, shouldValidate: true });
-                  }
-                  if (coreFilled) setVisaEntry("filled");
-                }}
-                onFetchFailed={() => {
-                  if (visaEntry !== "manual") setVisaEntry("locked");
-                }}
-                onUnlockManual={() => setVisaEntry("manual")}
+                if (coreFilled) setVisaEntry("filled");
+              }}
+              onFetchFailed={() => {
+                if (visaEntry !== "manual") setVisaEntry("locked");
+              }}
+              onUnlockManual={() => setVisaEntry("manual")}
+            />
+          </div>
+          <div className="form-grid">
+            <Field label="Address line 1">
+              <input {...form.register("address_line1")} />
+            </Field>
+            <Field label="Address line 2">
+              <input {...form.register("address_line2")} />
+            </Field>
+            <Field label="City">
+              <input {...form.register("city")} />
+            </Field>
+            <Field label="State">
+              <input {...form.register("region")} placeholder="NY" maxLength={2} />
+            </Field>
+            <Field label="ZIP code">
+              <input {...form.register("postal_code")} />
+            </Field>
+            <Field label="Country (ISO-2)">
+              <input {...form.register("country")} maxLength={2} />
+            </Field>
+            <Field
+              label={
+                passportLocked
+                  ? passportEntry === "filled"
+                    ? "Passport number (from photo · locked)"
+                    : "Passport number (upload photo or PENDING)"
+                  : "Passport number (manual)"
+              }
+            >
+              <input
+                {...form.register("passport_number")}
+                autoComplete="off"
+                readOnly={passportLocked}
+                className={passportLocked ? "field-locked" : undefined}
+                placeholder={passportLocked ? "PENDING until photo or unlock" : undefined}
               />
-            </div>
-          }
-        >
-          <Field label="Address line 1">
-            <input {...form.register("address_line1")} />
-          </Field>
-          <Field label="Address line 2">
-            <input {...form.register("address_line2")} />
-          </Field>
-          <Field label="City">
-            <input {...form.register("city")} />
-          </Field>
-          <Field label="State">
-            <input {...form.register("region")} placeholder="NY" maxLength={2} />
-          </Field>
-          <Field label="ZIP code">
-            <input {...form.register("postal_code")} />
-          </Field>
-          <Field label="Country (ISO-2)">
-            <input {...form.register("country")} maxLength={2} />
-          </Field>
-          <Field
-            label={
-              passportLocked
-                ? passportEntry === "filled"
-                  ? "Passport number (from photo · locked)"
-                  : "Passport number (upload photo)"
-                : "Passport number (manual)"
-            }
-          >
-            <input
-              {...form.register("passport_number")}
-              autoComplete="off"
-              readOnly={passportLocked}
-              className={passportLocked ? "field-locked" : undefined}
-              placeholder={passportLocked ? "Filled from passport photo" : undefined}
-            />
-          </Field>
-          <Field
-            label={
-              passportLocked
-                ? passportEntry === "filled"
-                  ? "Passport expiry (from photo · locked)"
-                  : "Passport expiry (upload photo)"
-                : "Passport expiry (manual)"
-            }
-          >
-            <input
-              {...form.register("passport_expiry_date")}
-              type="date"
-              readOnly={passportLocked}
-              className={passportLocked ? "field-locked" : undefined}
-            />
-          </Field>
-          <Field
-            label={
-              visaLocked
-                ? visaEntry === "filled"
-                  ? "Visa status (from photo · locked)"
-                  : "Visa status (upload photo)"
-                : "Visa status (manual)"
-            }
-          >
-            <input
-              {...form.register("visa_status")}
-              readOnly={visaLocked}
-              className={visaLocked ? "field-locked" : undefined}
-              placeholder={visaLocked ? "Filled from visa photo" : undefined}
-            />
-          </Field>
-          <Field
-            label={
-              visaLocked
-                ? visaEntry === "filled"
-                  ? "Visa expiry (from photo · locked)"
-                  : "Visa expiry (upload photo)"
-                : "Visa expiry (manual)"
-            }
-          >
-            <input
-              {...form.register("visa_expiry_date")}
-              type="date"
-              readOnly={visaLocked}
-              className={visaLocked ? "field-locked" : undefined}
-            />
-          </Field>
-        </FormSection>
+            </Field>
+            <Field
+              label={
+                passportLocked
+                  ? passportEntry === "filled"
+                    ? "Passport expiry (from photo · locked)"
+                    : "Passport expiry (upload photo)"
+                  : "Passport expiry (manual)"
+              }
+            >
+              <input
+                {...form.register("passport_expiry_date")}
+                type="date"
+                readOnly={passportLocked}
+                className={passportLocked ? "field-locked" : undefined}
+              />
+            </Field>
+            <Field
+              label={
+                visaLocked
+                  ? visaEntry === "filled"
+                    ? "Visa status (from photo · locked)"
+                    : "Visa status (upload photo or PENDING)"
+                  : "Visa status (manual)"
+              }
+            >
+              <input
+                {...form.register("visa_status")}
+                readOnly={visaLocked}
+                className={visaLocked ? "field-locked" : undefined}
+                placeholder={visaLocked ? "PENDING until photo or unlock" : undefined}
+              />
+            </Field>
+            <Field
+              label={
+                visaLocked
+                  ? visaEntry === "filled"
+                    ? "Visa expiry (from photo · locked)"
+                    : "Visa expiry (upload photo)"
+                  : "Visa expiry (manual)"
+              }
+            >
+              <input
+                {...form.register("visa_expiry_date")}
+                type="date"
+                readOnly={visaLocked}
+                className={visaLocked ? "field-locked" : undefined}
+              />
+            </Field>
+          </div>
+        </details>
 
         <div className="gft-surface card form-actions">
           {createMutation.error && (
@@ -1127,7 +1133,7 @@ function EmployeeOnboarding() {
               Employee created. Continue with document upload and allocation below.
             </p>
           )}
-          <button type="submit" disabled={createMutation.isPending}>
+          <button type="submit" disabled={createMutation.isPending} data-testid="worker-submit">
             {createMutation.isPending ? "Saving employee…" : "Save employee profile"}
           </button>
         </div>

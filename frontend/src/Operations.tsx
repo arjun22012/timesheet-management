@@ -78,7 +78,7 @@ const contactShape = {
 const clientSchema = z.object({
   code,
   legal_name: z.string().min(2),
-  display_name: z.string().min(2),
+  display_name: z.string().min(2).or(z.literal("")),
   status: z.enum(["ACTIVE", "INACTIVE"]),
   industry: z.string().min(2),
   website: optionalUrl,
@@ -430,14 +430,39 @@ function FormSection({
   );
 }
 
+/** Collapsible enrich block — open on edit, closed on quick create. */
+function EnrichDetails({
+  open,
+  summary,
+  children,
+}: {
+  open: boolean;
+  summary: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className="enrich-details form-span" open={open}>
+      <summary>{summary}</summary>
+      <div className="form-grid enrich-details-body">{children}</div>
+    </details>
+  );
+}
+
 const clientFormDefaults: Partial<ClientForm> = {
   status: "ACTIVE",
+  display_name: "",
+  industry: "Professional Services",
   country: "US",
+  address_line1: "1 Main Street",
   address_line2: "",
+  city: "New York",
   region: "NY",
+  postal_code: "10001",
   website: "",
   tax_identifier: "",
+  primary_contact_name: "Primary contact",
   primary_contact_title: "",
+  primary_contact_email: "pending@example.com",
   primary_contact_phone: "",
   billing_contact_name: "",
   billing_contact_email: "",
@@ -535,14 +560,23 @@ export function ClientsPage() {
       >
       <form
         className="form-grid"
-        onSubmit={form.handleSubmit((value) => mutation.mutate(value))}
+        onSubmit={form.handleSubmit((value) =>
+          mutation.mutate({
+            ...value,
+            display_name: value.display_name?.trim() || value.legal_name,
+          }),
+        )}
       >
-        <div className="form-section-heading">
-          <h2>1. Company profile</h2>
-          <p className="muted">Legal identity and commercial contacts.</p>
+        <div className="form-section-heading form-span">
+          <h2>{editingId ? "Edit client" : "Quick create"}</h2>
+          <p className="muted">
+            {editingId
+              ? "Update this client. Full body is sent on save."
+              : "Code and legal name are enough — USA address and contact defaults apply. Enrich later."}
+          </p>
         </div>
         <Field label="Client code" error={form.formState.errors.code?.message}>
-          <input {...form.register("code")} />
+          <input {...form.register("code")} data-testid="client-code" />
         </Field>
         <Field label="Status">
           <select {...form.register("status")}>
@@ -551,73 +585,77 @@ export function ClientsPage() {
           </select>
         </Field>
         <Field label="Legal name" error={form.formState.errors.legal_name?.message}>
-          <input {...form.register("legal_name")} />
+          <input {...form.register("legal_name")} data-testid="client-legal-name" />
         </Field>
-        <Field label="Display name" error={form.formState.errors.display_name?.message}>
-          <input {...form.register("display_name")} />
+        <Field label="Display name (optional)" error={form.formState.errors.display_name?.message}>
+          <input
+            {...form.register("display_name")}
+            placeholder="Defaults to legal name"
+            data-testid="client-display-name"
+          />
         </Field>
-        <Field label="Industry" error={form.formState.errors.industry?.message}>
-          <input {...form.register("industry")} />
-        </Field>
-        <Field label="Website" error={form.formState.errors.website?.message}>
-          <input {...form.register("website")} type="url" />
-        </Field>
-        <Field label="EIN / tax ID">
-          <input {...form.register("tax_identifier")} placeholder="XX-XXXXXXX" />
-        </Field>
-        <h2>Registered address</h2>
-        <Field label="Address line 1" error={form.formState.errors.address_line1?.message}>
-          <input {...form.register("address_line1")} />
-        </Field>
-        <Field label="Address line 2">
-          <input {...form.register("address_line2")} />
-        </Field>
-        <Field label="City" error={form.formState.errors.city?.message}>
-          <input {...form.register("city")} />
-        </Field>
-        <Field label="State">
-          <input {...form.register("region")} placeholder="NY" maxLength={2} />
-        </Field>
-        <Field label="ZIP code" error={form.formState.errors.postal_code?.message}>
-          <input {...form.register("postal_code")} />
-        </Field>
-        <Field label="Country code" error={form.formState.errors.country?.message}>
-          <input {...form.register("country")} maxLength={2} />
-        </Field>
-        <h2>Contacts</h2>
-        <Field
-          label="Primary contact name"
-          error={form.formState.errors.primary_contact_name?.message}
-        >
-          <input {...form.register("primary_contact_name")} />
-        </Field>
-        <Field label="Primary contact title">
-          <input {...form.register("primary_contact_title")} />
-        </Field>
-        <Field
-          label="Primary contact email"
-          error={form.formState.errors.primary_contact_email?.message}
-        >
-          <input {...form.register("primary_contact_email")} type="email" />
-        </Field>
-        <Field
-          label="Primary contact phone"
-          error={form.formState.errors.primary_contact_phone?.message}
-        >
-          <input {...form.register("primary_contact_phone")} placeholder="+12025550100" />
-        </Field>
-        <Field label="Billing contact name">
-          <input {...form.register("billing_contact_name")} />
-        </Field>
-        <Field
-          label="Billing contact email"
-          error={form.formState.errors.billing_contact_email?.message}
-        >
-          <input {...form.register("billing_contact_email")} type="email" />
-        </Field>
-        <Field label="Notes">
-          <textarea {...form.register("notes")} />
-        </Field>
+        <EnrichDetails open={Boolean(editingId)} summary="More details (address, contacts, EIN)">
+          <Field label="Industry" error={form.formState.errors.industry?.message}>
+            <input {...form.register("industry")} />
+          </Field>
+          <Field label="Website" error={form.formState.errors.website?.message}>
+            <input {...form.register("website")} type="url" />
+          </Field>
+          <Field label="EIN / tax ID">
+            <input {...form.register("tax_identifier")} placeholder="XX-XXXXXXX" />
+          </Field>
+          <Field label="Address line 1" error={form.formState.errors.address_line1?.message}>
+            <input {...form.register("address_line1")} />
+          </Field>
+          <Field label="Address line 2">
+            <input {...form.register("address_line2")} />
+          </Field>
+          <Field label="City" error={form.formState.errors.city?.message}>
+            <input {...form.register("city")} />
+          </Field>
+          <Field label="State">
+            <input {...form.register("region")} placeholder="NY" maxLength={2} />
+          </Field>
+          <Field label="ZIP code" error={form.formState.errors.postal_code?.message}>
+            <input {...form.register("postal_code")} />
+          </Field>
+          <Field label="Country code" error={form.formState.errors.country?.message}>
+            <input {...form.register("country")} maxLength={2} />
+          </Field>
+          <Field
+            label="Primary contact name"
+            error={form.formState.errors.primary_contact_name?.message}
+          >
+            <input {...form.register("primary_contact_name")} />
+          </Field>
+          <Field label="Primary contact title">
+            <input {...form.register("primary_contact_title")} />
+          </Field>
+          <Field
+            label="Primary contact email"
+            error={form.formState.errors.primary_contact_email?.message}
+          >
+            <input {...form.register("primary_contact_email")} type="email" />
+          </Field>
+          <Field
+            label="Primary contact phone"
+            error={form.formState.errors.primary_contact_phone?.message}
+          >
+            <input {...form.register("primary_contact_phone")} placeholder="+12025550100" />
+          </Field>
+          <Field label="Billing contact name">
+            <input {...form.register("billing_contact_name")} />
+          </Field>
+          <Field
+            label="Billing contact email"
+            error={form.formState.errors.billing_contact_email?.message}
+          >
+            <input {...form.register("billing_contact_email")} type="email" />
+          </Field>
+          <Field label="Notes">
+            <textarea {...form.register("notes")} />
+          </Field>
+        </EnrichDetails>
         {form.formState.isSubmitted && Object.keys(form.formState.errors).length > 0 && (
           <p className="error form-span" role="alert">
             Fix the highlighted fields before saving the client.
@@ -631,7 +669,7 @@ export function ClientsPage() {
         {mutation.isSuccess && (
           <SuccessMessage text={editingId ? "Client updated." : "Client onboarded."} />
         )}
-        <button disabled={mutation.isPending}>
+        <button disabled={mutation.isPending} data-testid="client-submit">
           {editingId ? "Save client" : "Create client"}
         </button>
       </form>
@@ -691,12 +729,20 @@ export function ClientsPage() {
 
 const implementationFormDefaults: Partial<ImplementationForm> = {
   status: "PLANNED",
+  description: "Draft — enrich later",
+  technology_stack_text: "TBD",
   hosting_model: "CLOUD",
-  data_classification: "CONFIDENTIAL",
+  data_classification: "INTERNAL",
   support_model: "BUSINESS_HOURS",
   support_timezone: "America/New_York",
+  support_hours: "Monday-Friday 09:00-17:00 ET",
+  project_manager_name: "To be assigned",
+  project_manager_email: "pending@example.com",
   project_manager_phone: "",
+  support_email: "pending@example.com",
   support_phone: "",
+  escalation_contact_name: "To be assigned",
+  escalation_contact_email: "pending@example.com",
   escalation_contact_phone: "",
   source_control_url: "",
   planned_start_date: "",
@@ -817,12 +863,16 @@ export function ImplementationsPage() {
         className="form-grid"
         onSubmit={form.handleSubmit((value) => mutation.mutate(value))}
       >
-        <div className="form-section-heading">
-          <h2>1. Implementation</h2>
-          <p className="muted">Delivery ownership linked to a client.</p>
+        <div className="form-section-heading form-span">
+          <h2>{editingId ? "Edit implementation" : "Quick create"}</h2>
+          <p className="muted">
+            {editingId
+              ? "Update this implementation. Full body is sent on save."
+              : "Client, code, and name are enough — tech/support defaults apply. Enrich later."}
+          </p>
         </div>
         <Field label="Client" error={form.formState.errors.client_id?.message}>
-          <select {...form.register("client_id")}>
+          <select {...form.register("client_id")} data-testid="impl-client">
             <option value="">Select client</option>
             {clients.data?.map((item) => (
               <option key={item.id} value={item.id}>
@@ -832,10 +882,10 @@ export function ImplementationsPage() {
           </select>
         </Field>
         <Field label="Implementation code" error={form.formState.errors.code?.message}>
-          <input {...form.register("code")} />
+          <input {...form.register("code")} data-testid="impl-code" />
         </Field>
         <Field label="Name" error={form.formState.errors.name?.message}>
-          <input {...form.register("name")} />
+          <input {...form.register("name")} data-testid="impl-name" />
         </Field>
         <Field label="Status">
           <select {...form.register("status")}>
@@ -846,63 +896,65 @@ export function ImplementationsPage() {
             <option>CLOSED</option>
           </select>
         </Field>
-        <Field label="Description" error={form.formState.errors.description?.message}>
-          <textarea {...form.register("description")} />
-        </Field>
-        <Field label="Planned start">
-          <input {...form.register("planned_start_date")} type="date" />
-        </Field>
-        <Field label="Target go-live" error={form.formState.errors.target_go_live_date?.message}>
-          <input {...form.register("target_go_live_date")} type="date" />
-        </Field>
-        <h2>Technology</h2>
-        <Field label="Technology stack (comma-separated)">
-          <input {...form.register("technology_stack_text")} />
-        </Field>
-        <Field label="Hosting model">
-          <input {...form.register("hosting_model")} />
-        </Field>
-        <Field label="Source control URL">
-          <input {...form.register("source_control_url")} type="url" />
-        </Field>
-        <Field label="Data classification">
-          <input {...form.register("data_classification")} />
-        </Field>
-        <h2>Delivery contact</h2>
-        <Field label="Project manager name">
-          <input {...form.register("project_manager_name")} />
-        </Field>
-        <Field label="Project manager email">
-          <input {...form.register("project_manager_email")} type="email" />
-        </Field>
-        <Field label="Project manager phone">
-          <input {...form.register("project_manager_phone")} />
-        </Field>
-        <h2>Support and escalation</h2>
-        <Field label="Support model">
-          <input {...form.register("support_model")} />
-        </Field>
-        <Field label="Support timezone">
-          <input {...form.register("support_timezone")} />
-        </Field>
-        <Field label="Support hours">
-          <input {...form.register("support_hours")} />
-        </Field>
-        <Field label="Support email">
-          <input {...form.register("support_email")} type="email" />
-        </Field>
-        <Field label="Support phone">
-          <input {...form.register("support_phone")} />
-        </Field>
-        <Field label="Escalation contact name">
-          <input {...form.register("escalation_contact_name")} />
-        </Field>
-        <Field label="Escalation contact email">
-          <input {...form.register("escalation_contact_email")} type="email" />
-        </Field>
-        <Field label="Escalation contact phone">
-          <input {...form.register("escalation_contact_phone")} />
-        </Field>
+        <EnrichDetails
+          open={Boolean(editingId)}
+          summary="More details (technology, delivery, support)"
+        >
+          <Field label="Description" error={form.formState.errors.description?.message}>
+            <textarea {...form.register("description")} />
+          </Field>
+          <Field label="Planned start">
+            <input {...form.register("planned_start_date")} type="date" />
+          </Field>
+          <Field label="Target go-live" error={form.formState.errors.target_go_live_date?.message}>
+            <input {...form.register("target_go_live_date")} type="date" />
+          </Field>
+          <Field label="Technology stack (comma-separated)">
+            <input {...form.register("technology_stack_text")} />
+          </Field>
+          <Field label="Hosting model">
+            <input {...form.register("hosting_model")} />
+          </Field>
+          <Field label="Source control URL">
+            <input {...form.register("source_control_url")} type="url" />
+          </Field>
+          <Field label="Data classification">
+            <input {...form.register("data_classification")} />
+          </Field>
+          <Field label="Project manager name">
+            <input {...form.register("project_manager_name")} />
+          </Field>
+          <Field label="Project manager email">
+            <input {...form.register("project_manager_email")} type="email" />
+          </Field>
+          <Field label="Project manager phone">
+            <input {...form.register("project_manager_phone")} />
+          </Field>
+          <Field label="Support model">
+            <input {...form.register("support_model")} />
+          </Field>
+          <Field label="Support timezone">
+            <input {...form.register("support_timezone")} />
+          </Field>
+          <Field label="Support hours">
+            <input {...form.register("support_hours")} />
+          </Field>
+          <Field label="Support email">
+            <input {...form.register("support_email")} type="email" />
+          </Field>
+          <Field label="Support phone">
+            <input {...form.register("support_phone")} />
+          </Field>
+          <Field label="Escalation contact name">
+            <input {...form.register("escalation_contact_name")} />
+          </Field>
+          <Field label="Escalation contact email">
+            <input {...form.register("escalation_contact_email")} type="email" />
+          </Field>
+          <Field label="Escalation contact phone">
+            <input {...form.register("escalation_contact_phone")} />
+          </Field>
+        </EnrichDetails>
         {mutation.error && (
           <p className="error" role="alert">
             {mutation.error.message}
@@ -913,7 +965,7 @@ export function ImplementationsPage() {
             text={editingId ? "Implementation updated." : "Implementation onboarded."}
           />
         )}
-        <button disabled={mutation.isPending}>
+        <button disabled={mutation.isPending} data-testid="impl-submit">
           {editingId ? "Save implementation" : "Create implementation"}
         </button>
       </form>
@@ -973,18 +1025,36 @@ export function ImplementationsPage() {
 
 const vendorFormDefaults: Partial<VendorForm> = {
   status: "ACTIVE",
+  implementation_id: "",
+  vendor_type: "Staffing",
   country: "US",
+  address_line1: "1 Main Street",
   address_line2: "",
+  city: "New York",
   region: "NY",
+  postal_code: "10001",
   website: "",
   trading_name: "",
+  primary_contact_name: "Primary contact",
   primary_contact_title: "",
+  primary_contact_email: "pending@example.com",
   primary_contact_phone: "",
+  technical_contact_name: "Primary contact",
+  technical_contact_email: "pending@example.com",
   technical_contact_phone: "",
+  technology_products_text: "TBD",
+  service_description: "Draft — enrich later",
+  integration_method: "REST API",
+  data_access_level: "LIMITED",
+  support_tier: "STANDARD",
+  support_timezone: "America/New_York",
+  support_hours: "Monday-Friday 09:00-17:00 ET",
+  support_email: "pending@example.com",
   support_phone: "",
   support_portal_url: "",
+  escalation_contact_name: "To be assigned",
+  escalation_contact_email: "pending@example.com",
   escalation_contact_phone: "",
-  support_timezone: "America/New_York",
   contract_start_date: "",
   contract_end_date: "",
   notes: "",
@@ -1109,12 +1179,16 @@ export function VendorsPage() {
         className="form-grid"
         onSubmit={form.handleSubmit((value) => mutation.mutate(value))}
       >
-        <div className="form-section-heading">
-          <h2>1. Vendor assignment</h2>
-          <p className="muted">Client required; implementation optional.</p>
+        <div className="form-section-heading form-span">
+          <h2>{editingId ? "Edit vendor" : "Quick create"}</h2>
+          <p className="muted">
+            {editingId
+              ? "Update this vendor. Full body is sent on save."
+              : "Client, code, and legal name are enough — USA/service defaults apply. Enrich later."}
+          </p>
         </div>
         <Field label="Client" error={form.formState.errors.client_id?.message}>
-          <select {...form.register("client_id")}>
+          <select {...form.register("client_id")} data-testid="vendor-client">
             <option value="">Select client</option>
             {clients.data?.map((item) => (
               <option key={item.id} value={item.id}>
@@ -1137,7 +1211,7 @@ export function VendorsPage() {
           </select>
         </Field>
         <Field label="Vendor code" error={form.formState.errors.code?.message}>
-          <input {...form.register("code")} />
+          <input {...form.register("code")} data-testid="vendor-code" />
         </Field>
         <Field label="Status">
           <select {...form.register("status")}>
@@ -1146,108 +1220,109 @@ export function VendorsPage() {
           </select>
         </Field>
         <Field label="Legal name" error={form.formState.errors.legal_name?.message}>
-          <input {...form.register("legal_name")} />
+          <input {...form.register("legal_name")} data-testid="vendor-legal-name" />
         </Field>
-        <Field label="Trading name">
-          <input {...form.register("trading_name")} />
-        </Field>
-        <Field label="Vendor type" error={form.formState.errors.vendor_type?.message}>
-          <input {...form.register("vendor_type")} />
-        </Field>
-        <Field label="Website">
-          <input {...form.register("website")} type="url" />
-        </Field>
-        <h2>Registered address</h2>
-        <Field label="Address line 1">
-          <input {...form.register("address_line1")} />
-        </Field>
-        <Field label="Address line 2">
-          <input {...form.register("address_line2")} />
-        </Field>
-        <Field label="City">
-          <input {...form.register("city")} />
-        </Field>
-        <Field label="State">
-          <input {...form.register("region")} placeholder="NY" maxLength={2} />
-        </Field>
-        <Field label="ZIP code">
-          <input {...form.register("postal_code")} />
-        </Field>
-        <Field label="Country code">
-          <input {...form.register("country")} maxLength={2} />
-        </Field>
-        <h2>Contacts</h2>
-        <Field label="Primary contact name">
-          <input {...form.register("primary_contact_name")} />
-        </Field>
-        <Field label="Primary contact title">
-          <input {...form.register("primary_contact_title")} />
-        </Field>
-        <Field label="Primary contact email">
-          <input {...form.register("primary_contact_email")} type="email" />
-        </Field>
-        <Field label="Primary contact phone">
-          <input {...form.register("primary_contact_phone")} />
-        </Field>
-        <Field label="Technical contact name">
-          <input {...form.register("technical_contact_name")} />
-        </Field>
-        <Field label="Technical contact email">
-          <input {...form.register("technical_contact_email")} type="email" />
-        </Field>
-        <Field label="Technical contact phone">
-          <input {...form.register("technical_contact_phone")} />
-        </Field>
-        <h2>Technology and service</h2>
-        <Field label="Products / technologies (comma-separated)">
-          <input {...form.register("technology_products_text")} />
-        </Field>
-        <Field label="Service description">
-          <textarea {...form.register("service_description")} />
-        </Field>
-        <Field label="Integration method">
-          <input {...form.register("integration_method")} />
-        </Field>
-        <Field label="Data access level">
-          <input {...form.register("data_access_level")} />
-        </Field>
-        <h2>Support and contract</h2>
-        <Field label="Support tier">
-          <input {...form.register("support_tier")} />
-        </Field>
-        <Field label="Support timezone">
-          <input {...form.register("support_timezone")} />
-        </Field>
-        <Field label="Support hours">
-          <input {...form.register("support_hours")} />
-        </Field>
-        <Field label="Support email">
-          <input {...form.register("support_email")} type="email" />
-        </Field>
-        <Field label="Support phone">
-          <input {...form.register("support_phone")} />
-        </Field>
-        <Field label="Support portal URL">
-          <input {...form.register("support_portal_url")} type="url" />
-        </Field>
-        <Field label="Escalation contact name">
-          <input {...form.register("escalation_contact_name")} />
-        </Field>
-        <Field label="Escalation contact email">
-          <input {...form.register("escalation_contact_email")} type="email" />
-        </Field>
-        <Field label="Escalation contact phone">
-          <input {...form.register("escalation_contact_phone")} />
-        </Field>
-        <Field label="Contract start">
-          <input {...form.register("contract_start_date")} type="date" />
-        </Field>
-        <Field label="Contract end" error={form.formState.errors.contract_end_date?.message}>
-          <input {...form.register("contract_end_date")} type="date" />
-        </Field>
-        <Field label="Notes">
-          <textarea {...form.register("notes")} />
-        </Field>
+        <EnrichDetails
+          open={Boolean(editingId)}
+          summary="More details (address, contacts, service, support)"
+        >
+          <Field label="Trading name">
+            <input {...form.register("trading_name")} />
+          </Field>
+          <Field label="Vendor type" error={form.formState.errors.vendor_type?.message}>
+            <input {...form.register("vendor_type")} />
+          </Field>
+          <Field label="Website">
+            <input {...form.register("website")} type="url" />
+          </Field>
+          <Field label="Address line 1">
+            <input {...form.register("address_line1")} />
+          </Field>
+          <Field label="Address line 2">
+            <input {...form.register("address_line2")} />
+          </Field>
+          <Field label="City">
+            <input {...form.register("city")} />
+          </Field>
+          <Field label="State">
+            <input {...form.register("region")} placeholder="NY" maxLength={2} />
+          </Field>
+          <Field label="ZIP code">
+            <input {...form.register("postal_code")} />
+          </Field>
+          <Field label="Country code">
+            <input {...form.register("country")} maxLength={2} />
+          </Field>
+          <Field label="Primary contact name">
+            <input {...form.register("primary_contact_name")} />
+          </Field>
+          <Field label="Primary contact title">
+            <input {...form.register("primary_contact_title")} />
+          </Field>
+          <Field label="Primary contact email">
+            <input {...form.register("primary_contact_email")} type="email" />
+          </Field>
+          <Field label="Primary contact phone">
+            <input {...form.register("primary_contact_phone")} />
+          </Field>
+          <Field label="Technical contact name">
+            <input {...form.register("technical_contact_name")} />
+          </Field>
+          <Field label="Technical contact email">
+            <input {...form.register("technical_contact_email")} type="email" />
+          </Field>
+          <Field label="Technical contact phone">
+            <input {...form.register("technical_contact_phone")} />
+          </Field>
+          <Field label="Products / technologies (comma-separated)">
+            <input {...form.register("technology_products_text")} />
+          </Field>
+          <Field label="Service description">
+            <textarea {...form.register("service_description")} />
+          </Field>
+          <Field label="Integration method">
+            <input {...form.register("integration_method")} />
+          </Field>
+          <Field label="Data access level">
+            <input {...form.register("data_access_level")} />
+          </Field>
+          <Field label="Support tier">
+            <input {...form.register("support_tier")} />
+          </Field>
+          <Field label="Support timezone">
+            <input {...form.register("support_timezone")} />
+          </Field>
+          <Field label="Support hours">
+            <input {...form.register("support_hours")} />
+          </Field>
+          <Field label="Support email">
+            <input {...form.register("support_email")} type="email" />
+          </Field>
+          <Field label="Support phone">
+            <input {...form.register("support_phone")} />
+          </Field>
+          <Field label="Support portal URL">
+            <input {...form.register("support_portal_url")} type="url" />
+          </Field>
+          <Field label="Escalation contact name">
+            <input {...form.register("escalation_contact_name")} />
+          </Field>
+          <Field label="Escalation contact email">
+            <input {...form.register("escalation_contact_email")} type="email" />
+          </Field>
+          <Field label="Escalation contact phone">
+            <input {...form.register("escalation_contact_phone")} />
+          </Field>
+          <Field label="Contract start">
+            <input {...form.register("contract_start_date")} type="date" />
+          </Field>
+          <Field label="Contract end" error={form.formState.errors.contract_end_date?.message}>
+            <input {...form.register("contract_end_date")} type="date" />
+          </Field>
+          <Field label="Notes">
+            <textarea {...form.register("notes")} />
+          </Field>
+        </EnrichDetails>
         {mutation.error && (
           <p className="error" role="alert">
             {mutation.error.message}
@@ -1256,7 +1331,7 @@ export function VendorsPage() {
         {mutation.isSuccess && (
           <SuccessMessage text={editingId ? "Vendor updated." : "Vendor onboarded."} />
         )}
-        <button disabled={mutation.isPending}>
+        <button disabled={mutation.isPending} data-testid="vendor-submit">
           {editingId ? "Save vendor" : "Create vendor"}
         </button>
       </form>
