@@ -304,7 +304,8 @@ export interface Client {
 
 export interface Implementation {
   id: string;
-  client_id: string;
+  /** Null when created as an independent implementation partner. */
+  client_id: string | null;
   code: string;
   name: string;
   description?: string;
@@ -331,8 +332,9 @@ export interface Implementation {
 
 export interface Vendor {
   id: string;
-  client_id: string;
-  /** Null when mapped directly client→vendor without an implementation. */
+  /** Null when created as an independent vendor entity. */
+  client_id: string | null;
+  /** Null when no implementation is linked on the vendor row. */
   implementation_id: string | null;
   code: string;
   legal_name: string;

@@ -300,3 +300,27 @@ def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -
     )
     assert independent.status_code == 201, independent.text
     assert independent.json()["implementation_id"] is None
+
+    # Independent entity create: no client on impl or vendor.
+    free_impl = client.post(
+        "/api/v1/t/phase-c/implementations",
+        json={"code": "IMPL-FREE", "name": "Independent partner"},
+        headers={
+            "X-User-Email": "owner@phase-c.example",
+            "Idempotency-Key": "phase-c-impl-free",
+        },
+    )
+    assert free_impl.status_code == 201, free_impl.text
+    assert free_impl.json()["client_id"] is None
+
+    free_vendor = client.post(
+        "/api/v1/t/phase-c/vendors",
+        json={"code": "VND-FREE", "legal_name": "Independent Vendor LLC"},
+        headers={
+            "X-User-Email": "owner@phase-c.example",
+            "Idempotency-Key": "phase-c-vendor-free",
+        },
+    )
+    assert free_vendor.status_code == 201, free_vendor.text
+    assert free_vendor.json()["client_id"] is None
+    assert free_vendor.json()["implementation_id"] is None

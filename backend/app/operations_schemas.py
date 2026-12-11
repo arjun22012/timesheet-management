@@ -164,7 +164,8 @@ class ClientUpdate(OperationalBase):
 
 
 class ImplementationCreate(OperationalBase):
-    client_id: uuid.UUID
+    # Optional: omit for independent implementation-partner create.
+    client_id: uuid.UUID | None = None
     code: str = Field(min_length=2, max_length=30)
     name: str = Field(min_length=2, max_length=200)
     description: str = Field(default=DRAFT_DESCRIPTION, min_length=5, max_length=4000)
@@ -330,8 +331,9 @@ class ImplementationUpdate(OperationalBase):
 
 
 class VendorCreate(AddressFields, ContactFields):
-    client_id: uuid.UUID
-    # Optional: omit for independent client→vendor mapping (no implementation).
+    # Optional: omit for independent vendor create (no owning client).
+    client_id: uuid.UUID | None = None
+    # Optional: omit when not linking an implementation on the vendor row.
     implementation_id: uuid.UUID | None = None
     code: str = Field(min_length=2, max_length=30)
     legal_name: str = Field(min_length=2, max_length=200)

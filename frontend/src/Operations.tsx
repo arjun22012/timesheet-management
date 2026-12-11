@@ -92,7 +92,8 @@ const clientSchema = z.object({
 
 const implementationSchema = z
   .object({
-    client_id: z.uuid("Select a client"),
+    // Empty = independent implementation partner (no owning client).
+    client_id: z.uuid("Select a client").or(z.literal("")),
     code,
     name: z.string().min(2),
     description: z.string().min(5),
@@ -125,8 +126,9 @@ const implementationSchema = z
 
 const vendorSchema = z
   .object({
-    client_id: z.uuid("Select a client"),
-    // Empty = independent client→vendor track (no implementation).
+    // Empty = independent vendor (no owning client).
+    client_id: z.uuid("Select a client").or(z.literal("")),
+    // Empty = no implementation linked on the vendor row.
     implementation_id: z.uuid("Select an implementation").or(z.literal("")),
     code,
     legal_name: z.string().min(2),
@@ -246,7 +248,7 @@ function clientToForm(item: Client): ClientForm {
 
 function implementationToForm(item: Implementation): ImplementationForm {
   return {
-    client_id: item.client_id,
+    client_id: item.client_id ?? "",
     code: item.code,
     name: item.name,
     description: blank(item.description),
@@ -273,7 +275,7 @@ function implementationToForm(item: Implementation): ImplementationForm {
 
 function vendorToForm(item: Vendor): VendorForm {
   return {
-    client_id: item.client_id,
+    client_id: item.client_id ?? "",
     implementation_id: item.implementation_id ?? "",
     code: item.code,
     legal_name: item.legal_name,
@@ -728,6 +730,7 @@ export function ClientsPage() {
 }
 
 const implementationFormDefaults: Partial<ImplementationForm> = {
+  client_id: "",
   status: "PLANNED",
   description: "Draft — enrich later",
   technology_stack_text: "TBD",
@@ -752,6 +755,7 @@ const implementationFormDefaults: Partial<ImplementationForm> = {
 function buildImplementationPayload(value: ImplementationForm) {
   return {
     ...value,
+    client_id: value.client_id || null,
     technology_stack: value.technology_stack_text
       .split(",")
       .map((item) => item.trim())
@@ -868,12 +872,12 @@ export function ImplementationsPage() {
           <p className="muted">
             {editingId
               ? "Update this implementation. Full body is sent on save."
-              : "Client, code, and name are enough — tech/support defaults apply. Enrich later."}
+              : "Code and name are enough — client is optional. Tech/support defaults apply."}
           </p>
         </div>
-        <Field label="Client" error={form.formState.errors.client_id?.message}>
+        <Field label="Client (optional)" error={form.formState.errors.client_id?.message}>
           <select {...form.register("client_id")} data-testid="impl-client">
-            <option value="">Select client</option>
+            <option value="">None — independent</option>
             {clients.data?.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.display_name}
@@ -1024,6 +1028,7 @@ export function ImplementationsPage() {
 }
 
 const vendorFormDefaults: Partial<VendorForm> = {
+  client_id: "",
   status: "ACTIVE",
   implementation_id: "",
   vendor_type: "Staffing",
@@ -1063,7 +1068,9 @@ const vendorFormDefaults: Partial<VendorForm> = {
 function buildVendorPayload(value: VendorForm) {
   return {
     ...value,
-    implementation_id: value.implementation_id || null,
+    client_id: value.client_id || null,
+    // Chain FK still needs matching client when an implementation is linked.
+    implementation_id: value.client_id ? value.implementation_id || null : null,
     technology_products: value.technology_products_text
       .split(",")
       .map((item) => item.trim())
@@ -1090,8 +1097,8 @@ export function VendorsPage() {
   });
   const selectedClient = useWatch({ control: form.control, name: "client_id" });
   const implementations = useQuery({
-    queryKey: ["acme-demo", "implementations", selectedClient],
-    queryFn: () => listImplementations(selectedClient),
+    queryKey: ["acme-demo", "implementations", selectedClient || "all"],
+    queryFn: () => listImplementations(selectedClient || undefined),
     enabled: activeFeature === "create" && Boolean(selectedClient),
   });
   const vendors = useQuery({
@@ -1184,12 +1191,21 @@ export function VendorsPage() {
           <p className="muted">
             {editingId
               ? "Update this vendor. Full body is sent on save."
-              : "Client, code, and legal name are enough — USA/service defaults apply. Enrich later."}
+              : "Code and legal name are enough — client is optional. USA/service defaults apply."}
           </p>
         </div>
-        <Field label="Client" error={form.formState.errors.client_id?.message}>
-          <select {...form.register("client_id")} data-testid="vendor-client">
-            <option value="">Select client</option>
+        <Field label="Client (optional)" error={form.formState.errors.client_id?.message}>
+          <select
+            {...form.register("client_id", {
+              onChange: (event) => {
+                if (!event.target.value) {
+                  form.setValue("implementation_id", "");
+                }
+              },
+            })}
+            data-testid="vendor-client"
+          >
+            <option value="">None — independent</option>
             {clients.data?.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.display_name}
@@ -1202,7 +1218,9 @@ export function VendorsPage() {
           error={form.formState.errors.implementation_id?.message}
         >
           <select {...form.register("implementation_id")} disabled={!selectedClient}>
-            <option value="">None — direct client→vendor</option>
+            <option value="">
+              {selectedClient ? "None — no implementation" : "Select a client first (or leave none)"}
+            </option>
             {implementations.data?.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
@@ -1767,8 +1785,10 @@ export function MappingPage() {
     [projects.data, personNoun, personNouns, PersonNoun],
   );
 
-  const clientName = (id: string) =>
-    clients.data?.find((item) => item.id === id)?.display_name ?? id.slice(0, 8);
+  const clientName = (id: string | null | undefined) => {
+    if (!id) return "Independent";
+    return clients.data?.find((item) => item.id === id)?.display_name ?? id.slice(0, 8);
+  };
   const implementationName = (id: string) =>
     implementations.data?.find((item) => item.id === id)?.name ?? id.slice(0, 8);
   const vendorName = (id: string) =>

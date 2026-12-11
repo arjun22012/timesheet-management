@@ -274,7 +274,8 @@ class Implementation(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
-    client_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    # Null = independent implementation partner (no owning client).
+    client_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     code: Mapped[str] = mapped_column(String(30))
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text)
@@ -336,8 +337,9 @@ class Vendor(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
-    client_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    # Null = direct client→vendor track (no implementation required).
+    # Null = independent vendor entity (no owning client).
+    client_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    # Null = no implementation partner linked on the vendor row.
     implementation_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     code: Mapped[str] = mapped_column(String(30))
     legal_name: Mapped[str] = mapped_column(String(200))
