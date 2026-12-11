@@ -2428,6 +2428,45 @@ input.field-locked[type="date"] {
 .feature-hub-tile.is-active .feature-hub-tile-meta {
   color: var(--action);
 }
+.feature-hub-tile.is-disabled,
+.feature-hub-tile:disabled {
+  cursor: not-allowed;
+  filter: grayscale(0.35);
+  opacity: 0.62;
+  transform: none;
+}
+.feature-hub-tile.is-disabled:hover,
+.feature-hub-tile:disabled:hover {
+  border-color: #c9d6e5;
+  border-left-color: var(--action);
+  box-shadow: var(--gft-surface-shadow);
+  transform: none;
+}
+.billing-wizard-step {
+  display: grid;
+  gap: 0.85rem;
+}
+.billing-wizard-progress {
+  color: var(--ink-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.billing-wizard-progress li {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.35rem;
+}
+.billing-wizard-progress li.is-current {
+  color: var(--brand-deep);
+  font-weight: var(--weight-semibold);
+}
+.billing-wizard-progress li.is-done {
+  color: var(--action);
+}
 .feature-dialog-root {
   inset: 0;
   position: fixed;

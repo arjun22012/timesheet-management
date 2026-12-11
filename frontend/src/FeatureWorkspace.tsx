@@ -14,6 +14,8 @@ export type FeatureTile = {
   /** Short enterprise label only; omit marketing blurbs. */
   description?: string;
   meta?: string;
+  /** When true, tile cannot open the feature (e.g. Accounts bootstrap incomplete). */
+  disabled?: boolean;
 };
 
 type FeatureHubProps = {
@@ -53,15 +55,25 @@ export function FeatureHub({ tiles, activeId, onSelect }: FeatureHubProps) {
     <div className="feature-hub" role="list">
       {tiles.map((tile) => {
         const active = activeId === tile.id;
+        const disabled = Boolean(tile.disabled);
         return (
           <button
             key={tile.id}
             type="button"
             role="listitem"
-            className={`feature-hub-tile gft-surface gft-surface--tilt${active ? " is-active" : ""}`}
+            className={`feature-hub-tile gft-surface gft-surface--tilt${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}`}
+            aria-label={tile.title}
             aria-pressed={active}
-            onClick={() => onSelect(tile.id)}
-            onPointerMove={(event) => setTileTilt(event.currentTarget, event)}
+            aria-disabled={disabled || undefined}
+            disabled={disabled}
+            onClick={() => {
+              if (disabled) return;
+              onSelect(tile.id);
+            }}
+            onPointerMove={(event) => {
+              if (disabled) return;
+              setTileTilt(event.currentTarget, event);
+            }}
             onPointerLeave={(event) => clearTileTilt(event.currentTarget)}
             onPointerCancel={(event) => clearTileTilt(event.currentTarget)}
           >
