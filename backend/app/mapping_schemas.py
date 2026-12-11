@@ -102,11 +102,17 @@ class EntityMappingRead(BaseModel):
 
 
 class TenantSettingsRead(BaseModel):
-    worker_display_label: str
+    """worker_display_label is fixed to consultant; column kept for schema stability."""
+
+    worker_display_label: str = "consultant"
     timezone: str
     locale: str
     currency: str
 
 
 class TenantSettingsUpdate(BaseModel):
-    worker_display_label: str = Field(pattern=r"^(employee|consultant)$")
+    """No person-label writes — label is permanently consultant."""
+
+    timezone: str | None = None
+    locale: str | None = None
+    currency: str | None = None

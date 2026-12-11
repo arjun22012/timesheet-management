@@ -359,15 +359,6 @@ export const listImplementations = (clientId?: string): Promise<Implementation[]
   tenantRequest(`/implementations${clientId ? `?client_id=${encodeURIComponent(clientId)}` : ""}`);
 export const listVendors = (): Promise<Vendor[]> => tenantRequest("/vendors");
 
-export type WorkerDisplayLabelSetting = "employee" | "consultant";
-
-export interface TenantSettings {
-  worker_display_label: WorkerDisplayLabelSetting;
-  timezone: string;
-  locale: string;
-  currency: string;
-}
-
 export interface ClientWorkerAssociation {
   id: string;
   tenant_id: string;
@@ -407,17 +398,6 @@ export interface EntityMapping {
   project_id: string | null;
   notes: string | null;
   created_at: string;
-}
-
-export const getTenantSettings = (): Promise<TenantSettings> => tenantRequest("/settings");
-
-export function updateTenantSettings(payload: {
-  worker_display_label: WorkerDisplayLabelSetting;
-}): Promise<TenantSettings> {
-  return tenantRequest("/settings", {
-    method: "PATCH",
-    body: JSON.stringify(payload),
-  });
 }
 
 export const listClientWorkerAssociations = (filters?: {

@@ -20,7 +20,7 @@ def seed_tenant(engine: Engine, slug: str, email: str) -> None:
             timezone="America/New_York",
             locale="en-US",
             currency="USD",
-            worker_display_label="employee",
+            worker_display_label="consultant",
         )
         user = User(email=email, display_name=f"{slug} Owner")
         db.add_all([tenant, user])
@@ -308,11 +308,12 @@ def test_three_independent_tracks_and_cyclic_edges(
 
     settings = client.get("/api/v1/t/map-a/settings", headers=headers)
     assert settings.status_code == 200
-    assert settings.json()["worker_display_label"] == "employee"
+    assert settings.json()["worker_display_label"] == "consultant"
 
+    # Person label is permanent; PATCH may omit it and still returns consultant.
     updated = client.patch(
         "/api/v1/t/map-a/settings",
-        json={"worker_display_label": "consultant"},
+        json={},
         headers=headers,
     )
     assert updated.status_code == 200, updated.text

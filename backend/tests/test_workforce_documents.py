@@ -317,14 +317,13 @@ def test_worker_patch_updates_public_and_private_fields(
             "region": "NY",
             "postal_code": "10001",
             "country": "US",
-            "status": "INACTIVE",
         },
         headers={"X-User-Email": "admin@workforce-patch.co.uk"},
     )
     assert updated.status_code == 200
     body = updated.json()
     assert body["preferred_name"] == "Ave"
-    assert body["status"] == "INACTIVE"
+    assert body["status"] == "ACTIVE"
 
     private = client.get(
         f"/api/v1/t/workforce-patch/workers/{worker_id}/private",
@@ -335,6 +334,27 @@ def test_worker_patch_updates_public_and_private_fields(
     assert private.json()["region"] == "NY"
     assert private.json()["postal_code"] == "10001"
     assert private.json()["country"] == "US"
+
+    blocked = client.patch(
+        f"/api/v1/t/workforce-patch/workers/{worker_id}",
+        json={"status": "INACTIVE"},
+        headers={"X-User-Email": "admin@workforce-patch.co.uk"},
+    )
+    assert blocked.status_code == 422
+    assert "Active consultants cannot change status" in blocked.json()["detail"]
+
+    deleted = client.delete(
+        f"/api/v1/t/workforce-patch/workers/{worker_id}",
+        headers={"X-User-Email": "admin@workforce-patch.co.uk"},
+    )
+    assert deleted.status_code == 204
+    listed = client.get(
+        "/api/v1/t/workforce-patch/workers",
+        headers={"X-User-Email": "admin@workforce-patch.co.uk"},
+    )
+    assert listed.status_code == 200
+    match = next(item for item in listed.json() if item["id"] == worker_id)
+    assert match["status"] == "INACTIVE"
 
 
 def DecimalLike(value: str | float) -> float:

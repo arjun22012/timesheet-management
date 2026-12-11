@@ -91,7 +91,7 @@ def get_tenant_settings(
     context = resolve_tenant(tenant_slug, actor, db)
     tenant = context.tenant
     return TenantSettingsRead(
-        worker_display_label=getattr(tenant, "worker_display_label", None) or "employee",
+        worker_display_label="consultant",
         timezone=tenant.timezone,
         locale=tenant.locale,
         currency=tenant.currency,
@@ -110,7 +110,18 @@ def update_tenant_settings(
     tenant = db.scalar(select(Tenant).where(Tenant.id == context.tenant.id))
     if tenant is None:
         raise HTTPException(status_code=404, detail="Tenant not found")
-    tenant.worker_display_label = payload.worker_display_label
+    # Person label is permanently consultant; never write worker_display_label.
+    tenant.worker_display_label = "consultant"
+    changed: list[str] = ["worker_display_label=consultant"]
+    if payload.timezone is not None:
+        tenant.timezone = payload.timezone
+        changed.append(f"timezone={payload.timezone}")
+    if payload.locale is not None:
+        tenant.locale = payload.locale
+        changed.append(f"locale={payload.locale}")
+    if payload.currency is not None:
+        tenant.currency = payload.currency
+        changed.append(f"currency={payload.currency}")
     db.add(
         AuditEvent(
             tenant_id=tenant.id,
@@ -118,13 +129,13 @@ def update_tenant_settings(
             action="tenant.settings.update",
             resource_type="tenant",
             resource_id=str(tenant.id),
-            reason=f"worker_display_label={payload.worker_display_label}",
+            reason="; ".join(changed),
         )
     )
     db.commit()
     db.refresh(tenant)
     return TenantSettingsRead(
-        worker_display_label=tenant.worker_display_label,
+        worker_display_label="consultant",
         timezone=tenant.timezone,
         locale=tenant.locale,
         currency=tenant.currency,

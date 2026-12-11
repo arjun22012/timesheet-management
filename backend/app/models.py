@@ -98,8 +98,8 @@ class Tenant(Base):
     timezone: Mapped[str] = mapped_column(String(64))
     locale: Mapped[str] = mapped_column(String(16))
     currency: Mapped[str] = mapped_column(String(3))
-    # UI noun for the workforce person record (API identifiers stay worker_*).
-    worker_display_label: Mapped[str] = mapped_column(String(20), default="employee")
+    # Legacy column; UI noun is permanently "consultant" (API identifiers stay worker_*).
+    worker_display_label: Mapped[str] = mapped_column(String(20), default="consultant")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

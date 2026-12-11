@@ -187,6 +187,16 @@ def update_worker(
         raise HTTPException(status_code=404, detail="Worker not found")
 
     data = payload.model_dump(exclude_unset=True)
+    if "status" in data:
+        new_status = data["status"]
+        if worker.status == "ACTIVE" and new_status != "ACTIVE":
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Active consultants cannot change status via update; "
+                    "use delete to soft-deactivate (INACTIVE)"
+                ),
+            )
     private_data = {name: data.pop(name) for name in list(data) if name in PRIVATE_FIELD_NAMES}
     for name, value in data.items():
         setattr(worker, name, value)

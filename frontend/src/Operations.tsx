@@ -1110,9 +1110,7 @@ export function VendorsPage() {
       >
         <div className="form-section-heading">
           <h2>1. Vendor assignment</h2>
-          <p className="muted">
-            Map vendor services to a client. Implementation is optional (commercial chain only).
-          </p>
+          <p className="muted">Client required; implementation optional.</p>
         </div>
         <Field label="Client" error={form.formState.errors.client_id?.message}>
           <select {...form.register("client_id")}>
@@ -1760,9 +1758,7 @@ export function MappingPage() {
         onClose={() => setActiveFeature(null)}
       >
         <p className="muted">
-          Client→implementation, client→vendor, and client→{personNoun} are independent. Vendor and{" "}
-          {personNoun} tracks do not share a path. Commercial Client→Impl→Vendor→Project remains
-          available for timesheet setups. Project entity links can form cycles.
+          Independent client tracks; commercial chain for timesheets; project links may cycle.
         </p>
         <p className="feature-dialog-section-label">Related pages</p>
         <FeatureDialogLinks
@@ -1854,10 +1850,7 @@ export function MappingPage() {
         onClose={() => setActiveFeature(null)}
         wide
       >
-        <p className="muted">
-          Implementations already map to a client when created. Review the current links here, or
-          open Implementations to add another.
-        </p>
+        <p className="muted">Existing client–implementation links.</p>
         <FeatureManageableRecords
           label="Client–implementation maps"
           emptyMessage="No implementations yet."
