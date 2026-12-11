@@ -52,16 +52,33 @@ def upgrade() -> None:
     op.alter_column("projects", "implementation_id", existing_type=UUID, nullable=True)
     op.alter_column("projects", "vendor_id", existing_type=UUID, nullable=True)
 
-    # Simple identity uniques for optional FKs.
-    op.create_unique_constraint(
-        "uq_vendors_id_tenant",
-        "vendors",
-        ["id", "tenant_id"],
+    # Simple identity unique for vendor FKs (may already exist on some envs).
+    op.execute(
+        """
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM pg_constraint WHERE conname = 'uq_vendors_id_tenant'
+          ) THEN
+            ALTER TABLE vendors
+              ADD CONSTRAINT uq_vendors_id_tenant UNIQUE (id, tenant_id);
+          END IF;
+        END $$;
+        """
     )
-    op.create_unique_constraint(
-        "uq_projects_id_tenant_client",
-        "projects",
-        ["id", "tenant_id", "client_id"],
+    op.execute(
+        """
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM pg_constraint WHERE conname = 'uq_projects_id_tenant_client'
+          ) THEN
+            ALTER TABLE projects
+              ADD CONSTRAINT uq_projects_id_tenant_client
+              UNIQUE (id, tenant_id, client_id);
+          END IF;
+        END $$;
+        """
     )
 
     op.create_foreign_key(
@@ -285,7 +302,7 @@ def downgrade() -> None:
         type_="foreignkey",
     )
     op.drop_constraint("uq_projects_id_tenant_client", "projects", type_="unique")
-    op.drop_constraint("uq_vendors_id_tenant", "vendors", type_="unique")
+    # Do not drop uq_vendors_id_tenant — owned by 0002.
 
     op.execute(
         "UPDATE projects SET client_id = "
