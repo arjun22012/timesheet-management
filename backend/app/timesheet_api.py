@@ -897,7 +897,14 @@ def create_setup(
     )
     steps = approval_steps(policy)
     if "CLIENT" in steps and client_reviewer is None:
-        raise HTTPException(status_code=422, detail="Client reviewer is required by policy")
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Client reviewer is required by this policy. "
+                "Client-only / dual routes need a staff member who can approve timesheets; "
+                "the legacy Client reviewer role is deprecated. Prefer an EMPLOYER_ONLY policy."
+            ),
+        )
     if "EMPLOYER" in steps and employer_reviewer is None:
         raise HTTPException(status_code=422, detail="Employer reviewer is required by policy")
     worker = db.get(Worker, assignment.worker_id)

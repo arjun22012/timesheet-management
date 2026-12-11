@@ -104,14 +104,6 @@ const APPROVAL_ROUTE_OPTIONS = [
   },
 ] as const;
 
-function approvalNeedsClient(route: string | undefined): boolean {
-  return route === "CLIENT_ONLY" || route === "CLIENT_THEN_EMPLOYER" || route === "EMPLOYER_THEN_CLIENT";
-}
-
-function approvalNeedsEmployer(route: string | undefined): boolean {
-  return route === "EMPLOYER_ONLY" || route === "CLIENT_THEN_EMPLOYER" || route === "EMPLOYER_THEN_CLIENT";
-}
-
 function canApproveTimesheets(member: StaffMember): boolean {
   const granted = new Set((member.permissions ?? []).map((item) => item.toLowerCase()));
   if (granted.has("timesheets.approve") || granted.has("timesheets.manage")) {
@@ -605,14 +597,16 @@ export function Timesheets() {
   const approverStaff = useMemo(() => reviewerOptions(staff.data), [staff.data]);
   const [connectPolicyId, setConnectPolicyId] = useState("");
   const [policyFormError, setPolicyFormError] = useState<string | null>(null);
-  const connectPolicy = useMemo(
-    () => policies.data?.find((item) => item.id === connectPolicyId),
-    [policies.data, connectPolicyId],
+  const [connectFormError, setConnectFormError] = useState<string | null>(null);
+  const usablePolicies = useMemo(
+    () => (policies.data ?? []).filter((item) => item.approval_route === "EMPLOYER_ONLY"),
+    [policies.data],
   );
-  const connectNeedsClient = approvalNeedsClient(connectPolicy?.approval_route);
-  const connectNeedsEmployer = approvalNeedsEmployer(
-    connectPolicy?.approval_route ?? (connectPolicyId ? undefined : "EMPLOYER_ONLY"),
+  const unusablePolicies = useMemo(
+    () => (policies.data ?? []).filter((item) => item.approval_route !== "EMPLOYER_ONLY"),
+    [policies.data],
   );
+  const connectNeedsEmployer = Boolean(connectPolicyId);
   const versions = useQuery({
     queryKey: ["timesheet-versions", selectedId, userEmail],
     queryFn: () => listTimesheetVersions(selectedId!, userEmail),
@@ -680,6 +674,28 @@ export function Timesheets() {
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["timesheet-policies"] });
+    },
+  });
+  const setupMutation = useMutation({
+    mutationFn: (payload: {
+      worker_project_assignment_id: string;
+      policy_id: string;
+      effective_start: string;
+      effective_end: string | null;
+      employer_reviewer_email: string;
+    }) =>
+      createTimesheetSetup(
+        {
+          ...payload,
+          client_reviewer_email: null,
+        },
+        userEmail,
+      ),
+    onSuccess: () => {
+      setConnectPolicyId("");
+      setConnectFormError(null);
+      queryClient.invalidateQueries({ queryKey: ["timesheet-setups"] });
+      queryClient.invalidateQueries({ queryKey: ["timesheet-assignments"] });
     },
   });
   const review = useMutation({
@@ -1666,6 +1682,13 @@ export function Timesheets() {
                           label: "Approval",
                           value: item.approval_route.replaceAll("_", " ").toLowerCase(),
                         },
+                        {
+                          label: "Connect",
+                          value:
+                            item.approval_route === "EMPLOYER_ONLY"
+                              ? "Usable"
+                              : "Unusable — create Employer only",
+                        },
                       ]}
                     />
                   ))}
@@ -1680,7 +1703,10 @@ export function Timesheets() {
             open={activeFeature === "assignment"}
             title="Connect assignment"
             onClose={() => {
+              if (setupMutation.isPending) return;
               setConnectPolicyId("");
+              setConnectFormError(null);
+              setupMutation.reset();
               closeFeature();
             }}
             wide
@@ -1689,28 +1715,44 @@ export function Timesheets() {
               className="form-grid"
               onSubmit={(event) => {
                 event.preventDefault();
+                setConnectFormError(null);
+                setupMutation.reset();
                 const data = new FormData(event.currentTarget);
-                const route = connectPolicy?.approval_route ?? "EMPLOYER_ONLY";
-                const needsClient = approvalNeedsClient(route);
-                const needsEmployer = approvalNeedsEmployer(route);
-                createTimesheetSetup(
+                const policyId = String(data.get("policy_id") || "");
+                const selected = usablePolicies.find((item) => item.id === policyId);
+                if (!selected) {
+                  setConnectFormError(
+                    "Choose an Employer only policy. Client-only policies are unusable (deprecated Client reviewer role). Create one under Timing policy.",
+                  );
+                  return;
+                }
+                const employerEmail = String(data.get("employer_reviewer_email") || "").trim();
+                if (!employerEmail) {
+                  setConnectFormError("Select an employer reviewer.");
+                  return;
+                }
+                const assignmentId = String(data.get("assignment_id") || "");
+                const effectiveStart = String(data.get("effective_start") || "");
+                if (!assignmentId || !effectiveStart) {
+                  setConnectFormError("Assignment and effective start are required.");
+                  return;
+                }
+                const effectiveEndRaw = String(data.get("effective_end") || "").trim();
+                setupMutation.mutate(
                   {
-                    worker_project_assignment_id: data.get("assignment_id"),
-                    policy_id: data.get("policy_id"),
-                    effective_start: data.get("effective_start"),
-                    effective_end: data.get("effective_end") || null,
-                    client_reviewer_email: needsClient
-                      ? data.get("client_reviewer_email") || null
-                      : null,
-                    employer_reviewer_email: needsEmployer
-                      ? data.get("employer_reviewer_email") || null
-                      : null,
+                    worker_project_assignment_id: assignmentId,
+                    policy_id: policyId,
+                    effective_start: effectiveStart,
+                    effective_end: effectiveEndRaw || null,
+                    employer_reviewer_email: employerEmail,
                   },
-                  userEmail,
-                ).then(() => {
-                  setConnectPolicyId("");
-                  queryClient.invalidateQueries({ queryKey: ["timesheet-setups"] });
-                });
+                  {
+                    onSuccess: () => {
+                      event.currentTarget.reset();
+                      setConnectPolicyId("");
+                    },
+                  },
+                );
               }}
             >
               <label className="field">
@@ -1725,47 +1767,51 @@ export function Timesheets() {
                 </select>
               </label>
               <label className="field">
-                <span>Policy</span>
+                <span>Policy (Employer only)</span>
                 <select
                   name="policy_id"
                   required
                   value={connectPolicyId}
-                  onChange={(event) => setConnectPolicyId(event.target.value)}
+                  onChange={(event) => {
+                    setConnectPolicyId(event.target.value);
+                    setConnectFormError(null);
+                  }}
                 >
-                  <option value="">Select policy</option>
-                  {policies.data?.map((item) => (
+                  <option value="">Select employer-only policy</option>
+                  {usablePolicies.map((item) => (
                     <option key={item.id} value={item.id}>
-                      {item.name} ({item.approval_route.replaceAll("_", " ").toLowerCase()})
+                      {item.name} ({item.cadence.toLowerCase()})
                     </option>
                   ))}
                 </select>
               </label>
+              {unusablePolicies.length > 0 ? (
+                <p className="muted form-span">
+                  {unusablePolicies.length} older client-route polic
+                  {unusablePolicies.length === 1 ? "y is" : "ies are"} unusable and hidden here
+                  (e.g.{" "}
+                  {unusablePolicies
+                    .slice(0, 2)
+                    .map((item) => item.name)
+                    .join(", ")}
+                  ). Create an Employer only policy under Timing policy, then connect.
+                </p>
+              ) : null}
+              {!usablePolicies.length && !policies.isLoading ? (
+                <p className="error form-span" role="alert">
+                  No Employer only policies yet. Open Timing policy, create one with Approval
+                  route Employer only, then return here.
+                </p>
+              ) : null}
               <label className="field">
                 <span>Effective start</span>
                 <input name="effective_start" type="date" required />
               </label>
               <label className="field">
-                <span>Effective end</span>
+                <span>Effective end (optional)</span>
                 <input name="effective_end" type="date" />
               </label>
-              {connectNeedsClient && (
-                <label className="field">
-                  <span>Client reviewer</span>
-                  <select name="client_reviewer_email" required defaultValue="">
-                    <option value="" disabled>
-                      {approverStaff.length
-                        ? "Select client reviewer"
-                        : "No active approvers — invite staff with timesheets.approve"}
-                    </option>
-                    {approverStaff.map((member) => (
-                      <option key={member.membership_id} value={member.email}>
-                        {member.display_name} ({member.email})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {connectNeedsEmployer && (
+              {connectNeedsEmployer ? (
                 <label className="field">
                   <span>Employer reviewer</span>
                   <select name="employer_reviewer_email" required defaultValue={userEmail}>
@@ -1781,22 +1827,33 @@ export function Timesheets() {
                     ))}
                   </select>
                 </label>
-              )}
-              {staff.isError && (
+              ) : null}
+              {staff.isError ? (
                 <p className="error form-span" role="alert">
                   Could not load staff reviewers. Open Staff and ensure reviewers are invited and
                   active.
                 </p>
-              )}
+              ) : null}
+              {connectFormError || setupMutation.isError ? (
+                <p className="error form-span" role="alert">
+                  {connectFormError || (setupMutation.error as Error).message}
+                </p>
+              ) : null}
+              {setupMutation.isSuccess ? (
+                <p className="muted form-span" role="status">
+                  Setup created. Generate timesheets next, or invite the employee from Invitations
+                  & reminders.
+                </p>
+              ) : null}
               <button
                 type="submit"
                 disabled={
-                  !connectPolicyId ||
-                  (connectNeedsClient && !approverStaff.length) ||
-                  (connectNeedsEmployer && !approverStaff.length)
+                  setupMutation.isPending ||
+                  !usablePolicies.length ||
+                  !approverStaff.length
                 }
               >
-                Create setup
+                {setupMutation.isPending ? "Creating setup…" : "Create setup"}
               </button>
             </form>
           </FeatureDialog>
