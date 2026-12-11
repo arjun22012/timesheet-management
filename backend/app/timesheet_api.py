@@ -785,7 +785,7 @@ def create_policy(
     context = resolve_tenant(tenant_slug, actor, db)
     require_role(
         context.membership.role,
-        {"COMPANY_ADMIN"},
+        SETUP_ROLES,
         "Policy administration required",
         db=db,
         membership=context.membership,

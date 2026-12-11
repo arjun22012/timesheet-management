@@ -84,11 +84,24 @@ const REVIEWER_ROLE_FALLBACK = new Set([
   "CLIENT_REVIEWER",
 ]);
 
+/** New policies: employer-only only. Client routes need a deprecated CLIENT_REVIEWER path. */
 const APPROVAL_ROUTE_OPTIONS = [
-  { value: "EMPLOYER_ONLY", label: "Employer only (default)" },
-  { value: "CLIENT_THEN_EMPLOYER", label: "Client then employer" },
-  { value: "EMPLOYER_THEN_CLIENT", label: "Employer then client" },
-  { value: "CLIENT_ONLY", label: "Client only" },
+  { value: "EMPLOYER_ONLY", label: "Employer only (default)", disabled: false },
+  {
+    value: "CLIENT_ONLY",
+    label: "Client only (unavailable)",
+    disabled: true,
+  },
+  {
+    value: "CLIENT_THEN_EMPLOYER",
+    label: "Client then employer (unavailable)",
+    disabled: true,
+  },
+  {
+    value: "EMPLOYER_THEN_CLIENT",
+    label: "Employer then client (unavailable)",
+    disabled: true,
+  },
 ] as const;
 
 function approvalNeedsClient(route: string | undefined): boolean {
@@ -591,6 +604,7 @@ export function Timesheets() {
   });
   const approverStaff = useMemo(() => reviewerOptions(staff.data), [staff.data]);
   const [connectPolicyId, setConnectPolicyId] = useState("");
+  const [policyFormError, setPolicyFormError] = useState<string | null>(null);
   const connectPolicy = useMemo(
     () => policies.data?.find((item) => item.id === connectPolicyId),
     [policies.data, connectPolicyId],
@@ -634,6 +648,39 @@ export function Timesheets() {
     mutationFn: ({ setupId, anchor }: { setupId: string; anchor: string }) =>
       ensureTimesheetPeriod(setupId, anchor, userEmail),
     onSuccess: (detail) => refresh(detail),
+  });
+  const policyMutation = useMutation({
+    mutationFn: (payload: {
+      name: string;
+      cadence: string;
+      approval_route: string;
+    }) =>
+      createTimesheetPolicy(
+        {
+          name: payload.name,
+          cadence: payload.cadence,
+          timezone: "America/New_York",
+          week_start: 0,
+          increment_minutes: 15,
+          standard_weekly_minutes: 2400,
+          standard_work_days: 5,
+          standard_daily_minutes: 480,
+          maximum_daily_minutes: 960,
+          maximum_weekly_minutes: 4800,
+          notes_required: false,
+          project_code_required: false,
+          submission_deadline_days: 2,
+          grace_period_days: 1,
+          reminder_days: [2, 1, 0],
+          late_behavior: "ALLOW_WITH_WARNING",
+          approval_route: payload.approval_route,
+          allow_withdrawal: true,
+        },
+        userEmail,
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["timesheet-policies"] });
+    },
   });
   const review = useMutation({
     mutationFn: (decision: "APPROVE" | "REJECT" | "REQUEST_REVISION") =>
@@ -1518,62 +1565,115 @@ export function Timesheets() {
           <FeatureDialog
             open={activeFeature === "policy"}
             title="Timing policy"
-            onClose={closeFeature}
+            onClose={() => {
+              if (!policyMutation.isPending) {
+                policyMutation.reset();
+                setPolicyFormError(null);
+                closeFeature();
+              }
+            }}
           >
             <form
               className="form-grid"
               onSubmit={(event) => {
                 event.preventDefault();
+                setPolicyFormError(null);
+                policyMutation.reset();
                 const data = new FormData(event.currentTarget);
-                createTimesheetPolicy(
+                const route = String(data.get("approval_route") || "EMPLOYER_ONLY");
+                if (route !== "EMPLOYER_ONLY") {
+                  setPolicyFormError(
+                    "Client-only and dual approval routes are unavailable. The Client reviewer role is deprecated. Choose Employer only.",
+                  );
+                  return;
+                }
+                const name = String(data.get("name") || "").trim();
+                const cadence = String(data.get("cadence") || "WEEKLY");
+                if (name.length < 2) {
+                  setPolicyFormError("Enter a policy name (at least 2 characters).");
+                  return;
+                }
+                policyMutation.mutate(
+                  { name, cadence, approval_route: "EMPLOYER_ONLY" },
                   {
-                    name: data.get("name"),
-                    cadence: data.get("cadence"),
-                    timezone: "America/New_York",
-                    week_start: 0,
-                    increment_minutes: 15,
-                    standard_weekly_minutes: 2400,
-                    standard_work_days: 5,
-                    standard_daily_minutes: 480,
-                    maximum_daily_minutes: 960,
-                    maximum_weekly_minutes: 4800,
-                    notes_required: false,
-                    project_code_required: false,
-                    submission_deadline_days: 2,
-                    grace_period_days: 1,
-                    reminder_days: [2, 1, 0],
-                    late_behavior: "ALLOW_WITH_WARNING",
-                    approval_route: data.get("approval_route") || "EMPLOYER_ONLY",
-                    allow_withdrawal: true,
+                    onSuccess: () => {
+                      event.currentTarget.reset();
+                    },
                   },
-                  userEmail,
-                ).then(() => queryClient.invalidateQueries({ queryKey: ["timesheet-policies"] }));
+                );
               }}
             >
               <label className="field">
                 <span>Name</span>
-                <input name="name" required />
+                <input name="name" required minLength={2} />
               </label>
               <label className="field">
                 <span>Cadence</span>
-                <select name="cadence">
-                  <option>WEEKLY</option>
-                  <option>BIWEEKLY</option>
-                  <option>MONTHLY</option>
+                <select name="cadence" defaultValue="WEEKLY">
+                  <option value="WEEKLY">WEEKLY</option>
+                  <option value="BIWEEKLY">BIWEEKLY</option>
+                  <option value="MONTHLY">MONTHLY</option>
                 </select>
               </label>
               <label className="field">
                 <span>Approval route</span>
                 <select name="approval_route" defaultValue="EMPLOYER_ONLY">
                   {APPROVAL_ROUTE_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
+                    <option
+                      key={option.value}
+                      value={option.value}
+                      disabled={option.disabled}
+                    >
                       {option.label}
                     </option>
                   ))}
                 </select>
               </label>
-              <button type="submit">Create policy (40h / 5d defaults)</button>
+              <p className="muted form-span">
+                Use Employer only. Client-only and dual routes are disabled — they required the
+                deprecated Client reviewer role. Employer reviewers can be company admins or
+                staff with timesheets.approve.
+              </p>
+              {policyFormError || policyMutation.isError ? (
+                <p className="error form-span" role="alert">
+                  {policyFormError || (policyMutation.error as Error).message}
+                </p>
+              ) : null}
+              {policyMutation.isSuccess ? (
+                <p className="muted form-span" role="status">
+                  Policy created. It appears under existing policies below and in Connect
+                  assignment.
+                </p>
+              ) : null}
+              <button type="submit" disabled={policyMutation.isPending}>
+                {policyMutation.isPending
+                  ? "Creating policy…"
+                  : "Create policy (40h / 5d defaults)"}
+              </button>
             </form>
+            <div className="feature-record-block" style={{ marginTop: "1.25rem" }}>
+              <p className="feature-dialog-section-label">Existing policies</p>
+              {policies.isLoading ? <p className="muted">Loading policies…</p> : null}
+              {policies.data?.length ? (
+                <FeatureRecordList>
+                  {policies.data.map((item) => (
+                    <FeatureRecordRow
+                      key={item.id}
+                      title={item.name}
+                      meta={[
+                        { label: "Cadence", value: item.cadence },
+                        {
+                          label: "Approval",
+                          value: item.approval_route.replaceAll("_", " ").toLowerCase(),
+                        },
+                      ]}
+                    />
+                  ))}
+                </FeatureRecordList>
+              ) : (
+                !policies.isLoading && <p className="muted">No policies yet.</p>
+              )}
+            </div>
           </FeatureDialog>
 
           <FeatureDialog
