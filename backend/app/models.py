@@ -319,6 +319,7 @@ class Vendor(Base):
             name="fk_vendors_implementation_tenant_client",
         ),
         UniqueConstraint("tenant_id", "code", name="uq_vendors_tenant_code"),
+        UniqueConstraint("id", "tenant_id", name="uq_vendors_id_tenant"),
         UniqueConstraint(
             "id",
             "tenant_id",
@@ -326,7 +327,6 @@ class Vendor(Base):
             "implementation_id",
             name="uq_vendors_assignment_chain",
         ),
-        # implementation_id may be null for independent client→vendor mapping.
         CheckConstraint("status IN ('ACTIVE', 'INACTIVE')", name="ck_vendors_status"),
         CheckConstraint(
             "contract_end_date IS NULL OR contract_start_date IS NULL "

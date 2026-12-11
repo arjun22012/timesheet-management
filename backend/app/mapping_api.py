@@ -17,13 +17,26 @@ from app.mapping_schemas import (
     ClientWorkerAssociationUpdate,
     EntityMappingCreate,
     EntityMappingRead,
+    ProjectPartyLinkCreate,
+    ProjectPartyLinkRead,
     TenantSettingsRead,
     TenantSettingsUpdate,
 )
 from app.models import AuditEvent, Client, Implementation, Tenant, Vendor
+from app.party_link_service import (
+    canonicalize_endpoints,
+    pair_kind_for_types,
+    sync_project_primary_parties,
+)
 from app.permissions import require_permission
 from app.security import Actor, get_actor, resolve_tenant
-from app.workforce_models import ClientWorkerAssociation, EntityMapping, Project, Worker
+from app.workforce_models import (
+    ClientWorkerAssociation,
+    EntityMapping,
+    Project,
+    ProjectPartyLink,
+    Worker,
+)
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["client mapping tracks"])
 
@@ -409,4 +422,209 @@ def delete_entity_mapping(
         )
     )
     db.delete(row)
+    db.commit()
+
+
+def _get_project(db: Session, tenant_id: uuid.UUID, project_id: uuid.UUID) -> Project:
+    project = db.scalar(
+        select(Project).where(Project.id == project_id, Project.tenant_id == tenant_id)
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project
+
+
+def _assert_party_entity(
+    db: Session, tenant_id: uuid.UUID, entity_type: str, entity_id: uuid.UUID
+) -> None:
+    table = {
+        "CLIENT": Client,
+        "IMPLEMENTATION": Implementation,
+        "VENDOR": Vendor,
+    }[entity_type]
+    exists = db.scalar(
+        select(table.id).where(table.id == entity_id, table.tenant_id == tenant_id)
+    )
+    if exists is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"{entity_type.title()} not found",
+        )
+
+
+@router.get("/project-party-links", response_model=list[ProjectPartyLinkRead])
+def list_project_party_links(
+    tenant_slug: str,
+    project_id: uuid.UUID | None = None,
+    pair_kind: str | None = None,
+    entity_type: str | None = None,
+    entity_id: uuid.UUID | None = None,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[ProjectPartyLink]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_mapping(db, context.membership)
+    query = select(ProjectPartyLink).where(
+        ProjectPartyLink.tenant_id == context.tenant.id
+    )
+    if project_id:
+        query = query.where(ProjectPartyLink.project_id == project_id)
+    if pair_kind:
+        query = query.where(ProjectPartyLink.pair_kind == pair_kind)
+    if entity_type and entity_id:
+        query = query.where(
+            (
+                (ProjectPartyLink.left_type == entity_type)
+                & (ProjectPartyLink.left_id == entity_id)
+            )
+            | (
+                (ProjectPartyLink.right_type == entity_type)
+                & (ProjectPartyLink.right_id == entity_id)
+            )
+        )
+    return list(db.scalars(query.order_by(ProjectPartyLink.created_at.desc())).all())
+
+
+@router.get(
+    "/projects/{project_id}/party-links",
+    response_model=list[ProjectPartyLinkRead],
+)
+def list_party_links_for_project(
+    tenant_slug: str,
+    project_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[ProjectPartyLink]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_mapping(db, context.membership)
+    _get_project(db, context.tenant.id, project_id)
+    return list(
+        db.scalars(
+            select(ProjectPartyLink)
+            .where(
+                ProjectPartyLink.tenant_id == context.tenant.id,
+                ProjectPartyLink.project_id == project_id,
+            )
+            .order_by(ProjectPartyLink.pair_kind, ProjectPartyLink.created_at)
+        ).all()
+    )
+
+
+@router.post(
+    "/projects/{project_id}/party-links",
+    response_model=ProjectPartyLinkRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_project_party_link(
+    tenant_slug: str,
+    project_id: uuid.UUID,
+    payload: ProjectPartyLinkCreate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> ProjectPartyLink:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_mapping(db, context.membership)
+    project = _get_project(db, context.tenant.id, project_id)
+    _assert_party_entity(db, context.tenant.id, payload.a_type, payload.a_id)
+    _assert_party_entity(db, context.tenant.id, payload.b_type, payload.b_id)
+    try:
+        left_type, left_id, right_type, right_id = canonicalize_endpoints(
+            payload.a_type, payload.a_id, payload.b_type, payload.b_id
+        )
+        expected_kind = pair_kind_for_types(left_type, right_type)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    if expected_kind != payload.pair_kind:
+        raise HTTPException(
+            status_code=422,
+            detail=f"pair_kind must be {expected_kind} for these endpoints",
+        )
+    if payload.is_primary:
+        for row in db.scalars(
+            select(ProjectPartyLink).where(
+                ProjectPartyLink.tenant_id == context.tenant.id,
+                ProjectPartyLink.project_id == project_id,
+                ProjectPartyLink.pair_kind == payload.pair_kind,
+                ProjectPartyLink.is_primary.is_(True),
+            )
+        ).all():
+            row.is_primary = False
+    link = ProjectPartyLink(
+        id=uuid.uuid4(),
+        tenant_id=context.tenant.id,
+        project_id=project_id,
+        left_type=left_type,
+        left_id=left_id,
+        right_type=right_type,
+        right_id=right_id,
+        pair_kind=payload.pair_kind,
+        is_primary=payload.is_primary,
+        notes=payload.notes,
+        created_by=actor.user.id,
+    )
+    db.add(link)
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="project_party_link.create",
+            resource_type="project_party_link",
+            resource_id=str(link.id),
+            reason=f"{payload.pair_kind}:{left_type}<->{right_type}",
+        )
+    )
+    try:
+        db.flush()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Party link already exists on this project",
+        ) from error
+    sync_project_primary_parties(db, project)
+    try:
+        db.commit()
+        db.refresh(link)
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Party link already exists on this project",
+        ) from error
+    return link
+
+
+@router.delete(
+    "/project-party-links/{link_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_project_party_link(
+    tenant_slug: str,
+    link_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> None:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_mapping(db, context.membership)
+    row = db.scalar(
+        select(ProjectPartyLink).where(
+            ProjectPartyLink.id == link_id,
+            ProjectPartyLink.tenant_id == context.tenant.id,
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Party link not found")
+    project = _get_project(db, context.tenant.id, row.project_id)
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="project_party_link.delete",
+            resource_type="project_party_link",
+            resource_id=str(row.id),
+        )
+    )
+    db.delete(row)
+    db.flush()
+    sync_project_primary_parties(db, project)
     db.commit()

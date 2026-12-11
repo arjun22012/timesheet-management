@@ -74,15 +74,9 @@ class TimesheetSetup(Base):
             name="fk_timesheet_setup_worker_tenant",
         ),
         ForeignKeyConstraint(
-            ["project_id", "tenant_id", "client_id", "implementation_id", "vendor_id"],
-            [
-                "projects.id",
-                "projects.tenant_id",
-                "projects.client_id",
-                "projects.implementation_id",
-                "projects.vendor_id",
-            ],
-            name="fk_timesheet_setup_project_chain",
+            ["project_id", "tenant_id"],
+            ["projects.id", "projects.tenant_id"],
+            name="fk_timesheet_setup_project_tenant",
         ),
         ForeignKeyConstraint(
             ["policy_id", "tenant_id"],

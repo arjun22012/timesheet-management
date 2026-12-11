@@ -167,9 +167,10 @@ class WorkerPrivateRead(BaseModel):
 
 
 class ProjectCreate(WorkforceBase):
-    client_id: uuid.UUID
-    implementation_id: uuid.UUID
-    vendor_id: uuid.UUID
+    # Optional primary parties — prefer project_party_links; denormalized for A6.
+    client_id: uuid.UUID | None = None
+    implementation_id: uuid.UUID | None = None
+    vendor_id: uuid.UUID | None = None
     code: str = Field(min_length=2, max_length=30)
     name: str = Field(min_length=2, max_length=200)
     description: str = Field(min_length=5, max_length=4000)

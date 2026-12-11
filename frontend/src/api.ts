@@ -147,7 +147,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!text) {
     return undefined as T;
   }
-  return JSON.parse(text) as T;
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith("<!") || trimmed.startsWith("<html")) {
+    throw new Error(
+      `API returned HTML instead of JSON for ${path}. ` +
+        "Check VITE_API_ROOT points at the Railway API (/api/v1), not the Pages host.",
+    );
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`API returned non-JSON for ${path} (HTTP ${response.status})`);
+  }
 }
 
 export type LoginResult = {
@@ -488,6 +499,43 @@ export function deleteEntityMapping(mappingId: string): Promise<void> {
   return tenantRequest(`/entity-mappings/${mappingId}`, { method: "DELETE" });
 }
 
+export const listProjectPartyLinks = (filters?: {
+  project_id?: string;
+  pair_kind?: PartyPairKind;
+}): Promise<ProjectPartyLink[]> => {
+  const params = new URLSearchParams();
+  if (filters?.project_id) params.set("project_id", filters.project_id);
+  if (filters?.pair_kind) params.set("pair_kind", filters.pair_kind);
+  const query = params.toString();
+  return tenantRequest(`/project-party-links${query ? `?${query}` : ""}`);
+};
+
+export function listPartyLinksForProject(projectId: string): Promise<ProjectPartyLink[]> {
+  return tenantRequest(`/projects/${projectId}/party-links`);
+}
+
+export function createProjectPartyLink(
+  projectId: string,
+  payload: {
+    pair_kind: PartyPairKind;
+    a_type: PartyEntityType;
+    a_id: string;
+    b_type: PartyEntityType;
+    b_id: string;
+    is_primary?: boolean;
+    notes?: string | null;
+  },
+): Promise<ProjectPartyLink> {
+  return tenantRequest(`/projects/${projectId}/party-links`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteProjectPartyLink(linkId: string): Promise<void> {
+  return tenantRequest(`/project-party-links/${linkId}`, { method: "DELETE" });
+}
+
 export function createClient(payload: unknown): Promise<Client> {
   return tenantRequest("/clients", {
     method: "POST",
@@ -562,11 +610,33 @@ export interface Worker {
   version?: number;
 }
 
+export type PartyPairKind =
+  | "CLIENT_VENDOR"
+  | "CLIENT_IMPLEMENTATION"
+  | "VENDOR_IMPLEMENTATION";
+
+export type PartyEntityType = "CLIENT" | "IMPLEMENTATION" | "VENDOR";
+
+export interface ProjectPartyLink {
+  id: string;
+  tenant_id: string;
+  project_id: string;
+  left_type: PartyEntityType;
+  left_id: string;
+  right_type: PartyEntityType;
+  right_id: string;
+  pair_kind: PartyPairKind;
+  is_primary: boolean;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Project {
   id: string;
-  client_id: string;
-  implementation_id: string;
-  vendor_id: string;
+  client_id: string | null;
+  implementation_id: string | null;
+  vendor_id: string | null;
   code: string;
   name: string;
   description?: string;

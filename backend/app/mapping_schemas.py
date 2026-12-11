@@ -116,3 +116,45 @@ class TenantSettingsUpdate(BaseModel):
     timezone: str | None = None
     locale: str | None = None
     currency: str | None = None
+
+
+class ProjectPartyLinkCreate(BaseModel):
+    pair_kind: str = Field(
+        pattern=r"^(CLIENT_VENDOR|CLIENT_IMPLEMENTATION|VENDOR_IMPLEMENTATION)$",
+    )
+    a_type: str = Field(pattern=r"^(CLIENT|IMPLEMENTATION|VENDOR)$")
+    a_id: uuid.UUID
+    b_type: str = Field(pattern=r"^(CLIENT|IMPLEMENTATION|VENDOR)$")
+    b_id: uuid.UUID
+    is_primary: bool = False
+    notes: str | None = Field(default=None, max_length=4000)
+
+    @model_validator(mode="after")
+    def validate_pair(self) -> "ProjectPartyLinkCreate":
+        if self.a_type == self.b_type:
+            raise ValueError("pair endpoints must use different entity types")
+        expected = {
+            "CLIENT_VENDOR": {"CLIENT", "VENDOR"},
+            "CLIENT_IMPLEMENTATION": {"CLIENT", "IMPLEMENTATION"},
+            "VENDOR_IMPLEMENTATION": {"VENDOR", "IMPLEMENTATION"},
+        }[self.pair_kind]
+        if {self.a_type, self.b_type} != expected:
+            raise ValueError(f"{self.pair_kind} requires types {sorted(expected)}")
+        return self
+
+
+class ProjectPartyLinkRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    left_type: str
+    left_id: uuid.UUID
+    right_type: str
+    right_id: uuid.UUID
+    pair_kind: str
+    is_primary: bool
+    notes: str | None
+    created_at: datetime
+    updated_at: datetime

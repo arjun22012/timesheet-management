@@ -12,12 +12,14 @@ import {
   createEntityMapping,
   createImplementation,
   createProject,
+  createProjectPartyLink,
   createVendor,
   deleteClient,
   deleteClientWorkerAssociation,
   deleteEntityMapping,
   deleteImplementation,
   deleteProject,
+  deleteProjectPartyLink,
   deleteVendor,
   deleteWorkerAssignment,
   getAssignmentDeleteImpact,
@@ -26,6 +28,7 @@ import {
   listClients,
   listEntityMappings,
   listImplementations,
+  listPartyLinksForProject,
   listProjects,
   listTimesheetAssignments,
   listVendors,
@@ -40,6 +43,8 @@ import {
   type Client,
   type EntityMappingType,
   type Implementation,
+  type PartyEntityType,
+  type PartyPairKind,
   type Project,
   type Vendor,
 } from "./api";
@@ -168,9 +173,10 @@ const vendorSchema = z
 
 const projectSchema = z
   .object({
-    client_id: z.uuid(),
-    implementation_id: z.uuid(),
-    vendor_id: z.uuid(),
+    // Parties optional — map on Project party map; denormalized for timesheets when set.
+    client_id: z.uuid().or(z.literal("")),
+    implementation_id: z.uuid().or(z.literal("")),
+    vendor_id: z.uuid().or(z.literal("")),
     code: z.string().min(2),
     name: z.string().min(2),
     description: z.string().min(5),
@@ -317,9 +323,9 @@ function vendorToForm(item: Vendor): VendorForm {
 
 function projectToForm(item: Project): ProjectForm {
   return {
-    client_id: item.client_id,
-    implementation_id: item.implementation_id,
-    vendor_id: item.vendor_id,
+    client_id: item.client_id ?? "",
+    implementation_id: item.implementation_id ?? "",
+    vendor_id: item.vendor_id ?? "",
     code: item.code,
     name: item.name,
     description: blank(item.description),
@@ -1416,7 +1422,16 @@ export function MappingPage() {
   const [pendingAssignmentDeleteId, setPendingAssignmentDeleteId] = useState<string | null>(null);
   const [pendingAssocDeleteId, setPendingAssocDeleteId] = useState<string | null>(null);
   const [pendingEdgeDeleteId, setPendingEdgeDeleteId] = useState<string | null>(null);
+  const [pendingPartyLinkDeleteId, setPendingPartyLinkDeleteId] = useState<string | null>(null);
   const [editingAssocId, setEditingAssocId] = useState<string | null>(null);
+  const [partyProjectId, setPartyProjectId] = useState("");
+  const [partyForm, setPartyForm] = useState({
+    pair_kind: "CLIENT_VENDOR" as PartyPairKind,
+    a_id: "",
+    b_id: "",
+    is_primary: true,
+    notes: "",
+  });
   const email = session?.email ?? "";
   const queryClient = useQueryClient();
   // PERF-03: skip commercial-graph fetches until a data feature tile is open.
@@ -1429,6 +1444,7 @@ export function MappingPage() {
   const needTrackVendor = activeFeature === "track-vendor";
   const needTrackWorker = activeFeature === "track-worker";
   const needProjectEdges = activeFeature === "project-edges";
+  const needPartyMap = activeFeature === "party-map";
   const clients = useQuery({
     queryKey: ["acme-demo", "clients"],
     queryFn: listClients,
@@ -1440,17 +1456,18 @@ export function MappingPage() {
       needTrackImpl ||
       needTrackVendor ||
       needTrackWorker ||
-      needProjectEdges,
+      needProjectEdges ||
+      needPartyMap,
   });
   const implementations = useQuery({
     queryKey: ["acme-demo", "implementations"],
     queryFn: () => listImplementations(),
-    enabled: needChains || needProject || needTrackImpl || needProjectEdges,
+    enabled: needChains || needProject || needTrackImpl || needProjectEdges || needPartyMap,
   });
   const vendors = useQuery({
     queryKey: ["acme-demo", "vendors"],
     queryFn: listVendors,
-    enabled: needChains || needProject || needTrackVendor || needProjectEdges,
+    enabled: needChains || needProject || needTrackVendor || needProjectEdges || needPartyMap,
   });
   const projects = useQuery({
     queryKey: ["acme-demo", "projects"],
@@ -1461,6 +1478,7 @@ export function MappingPage() {
       needAssign ||
       needLinks ||
       needProjectEdges ||
+      needPartyMap ||
       activeFeature === "docs",
   });
   const workers = useQuery({
@@ -1584,20 +1602,6 @@ export function MappingPage() {
       manager_phone: "",
     },
   });
-  const selectedClient = useWatch({ control: projectForm.control, name: "client_id" });
-  const selectedImplementation = useWatch({
-    control: projectForm.control,
-    name: "implementation_id",
-  });
-  const clientImplementations = useQuery({
-    queryKey: ["acme-demo", "implementations", selectedClient],
-    queryFn: () => listImplementations(selectedClient),
-    enabled: needProject && Boolean(selectedClient),
-  });
-  const eligibleVendors = vendors.data?.filter(
-    (vendor) =>
-      vendor.client_id === selectedClient && vendor.implementation_id === selectedImplementation,
-  );
   const projectFormDefaults: Partial<ProjectForm> = {
     client_id: "",
     implementation_id: "",
@@ -1613,6 +1617,9 @@ export function MappingPage() {
     mutationFn: (value: ProjectForm) => {
       const payload = {
         ...value,
+        client_id: value.client_id || null,
+        implementation_id: value.implementation_id || null,
+        vendor_id: value.vendor_id || null,
         technology_stack: value.technology_stack_text
           .split(",")
           .map((item) => item.trim())
@@ -1628,7 +1635,45 @@ export function MappingPage() {
       projectForm.reset(projectFormDefaults);
       setEditingProjectId(null);
       queryClient.invalidateQueries({ queryKey: ["acme-demo", "projects"] });
-      setActiveFeature("chains");
+      queryClient.invalidateQueries({ queryKey: ["project-party-links"] });
+      setActiveFeature("party-map");
+    },
+  });
+  const partyLinks = useQuery({
+    queryKey: ["project-party-links", partyProjectId],
+    queryFn: () => listPartyLinksForProject(partyProjectId),
+    enabled: needPartyMap && Boolean(partyProjectId),
+  });
+  const partyPairTypes = (kind: PartyPairKind): [PartyEntityType, PartyEntityType] => {
+    if (kind === "CLIENT_VENDOR") return ["CLIENT", "VENDOR"];
+    if (kind === "CLIENT_IMPLEMENTATION") return ["CLIENT", "IMPLEMENTATION"];
+    return ["IMPLEMENTATION", "VENDOR"];
+  };
+  const partyMutation = useMutation({
+    mutationFn: () => {
+      const [aType, bType] = partyPairTypes(partyForm.pair_kind);
+      return createProjectPartyLink(partyProjectId, {
+        pair_kind: partyForm.pair_kind,
+        a_type: aType,
+        a_id: partyForm.a_id,
+        b_type: bType,
+        b_id: partyForm.b_id,
+        is_primary: partyForm.is_primary,
+        notes: partyForm.notes || null,
+      });
+    },
+    onSuccess: () => {
+      setPartyForm((current) => ({ ...current, a_id: "", b_id: "", notes: "" }));
+      queryClient.invalidateQueries({ queryKey: ["project-party-links"] });
+      queryClient.invalidateQueries({ queryKey: ["acme-demo", "projects"] });
+    },
+  });
+  const deletePartyMutation = useMutation({
+    mutationFn: (id: string) => deleteProjectPartyLink(id),
+    onSuccess: () => {
+      setPendingPartyLinkDeleteId(null);
+      queryClient.invalidateQueries({ queryKey: ["project-party-links"] });
+      queryClient.invalidateQueries({ queryKey: ["acme-demo", "projects"] });
     },
   });
   const deleteProjectMutation = useMutation({
@@ -1736,6 +1781,12 @@ export function MappingPage() {
         description: "Guide",
       },
       {
+        id: "party-map",
+        title: "Project party map",
+        description: "Map",
+        meta: projects.data ? `${projects.data.length} projects` : undefined,
+      },
+      {
         id: "track-impl",
         title: "Client → implementation",
         description: "Map",
@@ -1752,12 +1803,12 @@ export function MappingPage() {
       },
       {
         id: "project-edges",
-        title: "Project entity links",
+        title: "Advanced entity edges",
         description: "Link",
       },
       {
         id: "chains",
-        title: "Project chains",
+        title: "Project parties (legacy)",
         description: "Manage",
         meta: projects.data ? `${projects.data.length} projects` : undefined,
       },
@@ -1786,13 +1837,17 @@ export function MappingPage() {
   );
 
   const clientName = (id: string | null | undefined) => {
-    if (!id) return "Independent";
+    if (!id) return "—";
     return clients.data?.find((item) => item.id === id)?.display_name ?? id.slice(0, 8);
   };
-  const implementationName = (id: string) =>
-    implementations.data?.find((item) => item.id === id)?.name ?? id.slice(0, 8);
-  const vendorName = (id: string) =>
-    vendors.data?.find((item) => item.id === id)?.legal_name ?? id.slice(0, 8);
+  const implementationName = (id: string | null | undefined) => {
+    if (!id) return "—";
+    return implementations.data?.find((item) => item.id === id)?.name ?? id.slice(0, 8);
+  };
+  const vendorName = (id: string | null | undefined) => {
+    if (!id) return "—";
+    return vendors.data?.find((item) => item.id === id)?.legal_name ?? id.slice(0, 8);
+  };
   const projectName = (id: string) => {
     const project = projects.data?.find((item) => item.id === id);
     return project ? `${project.name} (${project.code})` : id.slice(0, 8);
@@ -1861,7 +1916,8 @@ export function MappingPage() {
         onClose={() => setActiveFeature(null)}
       >
         <p className="muted">
-          Independent client tracks; commercial chain for timesheets; project links may cycle.
+          Create clients, vendors, and implementation partners independently. Use Project party
+          map to link pairs per project. Primary links dual-write onto the project for timesheets.
         </p>
         <p className="feature-dialog-section-label">Related pages</p>
         <FeatureDialogLinks
@@ -1875,12 +1931,173 @@ export function MappingPage() {
       </FeatureDialog>
 
       <FeatureDialog
-        open={activeFeature === "chains"}
-        title="Current project chains"
+        open={activeFeature === "party-map"}
+        title="Project party map"
         onClose={() => setActiveFeature(null)}
         wide
       >
-        <p className="muted">Each project inherits its client, implementation, and vendor.</p>
+        <p className="muted">
+          Pick a project, then link any Client ↔ Vendor, Client ↔ Implementation, or Vendor ↔
+          Implementation pair. Lists are not filtered by a forced chain.
+        </p>
+        <Field label="Project">
+          <select
+            value={partyProjectId}
+            onChange={(event) => setPartyProjectId(event.target.value)}
+            data-testid="party-project"
+          >
+            <option value="">Select project</option>
+            {(projects.data ?? []).map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name} ({item.code})
+              </option>
+            ))}
+          </select>
+        </Field>
+        {partyProjectId && (
+          <>
+            <FeatureManageableRecords
+              label="Party links"
+              emptyMessage="No party links on this project yet."
+              addLabel="Clear form"
+              onAdd={() =>
+                setPartyForm({
+                  pair_kind: "CLIENT_VENDOR",
+                  a_id: "",
+                  b_id: "",
+                  is_primary: true,
+                  notes: "",
+                })
+              }
+              onDelete={setPendingPartyLinkDeleteId}
+              busyId={deletePartyMutation.isPending ? pendingPartyLinkDeleteId : null}
+              records={(partyLinks.data ?? []).map((row) => ({
+                id: row.id,
+                title: `${row.pair_kind.replaceAll("_", " ")}`,
+                meta: [
+                  {
+                    label: row.left_type,
+                    value:
+                      row.left_type === "CLIENT"
+                        ? clientName(row.left_id)
+                        : row.left_type === "IMPLEMENTATION"
+                          ? implementationName(row.left_id)
+                          : vendorName(row.left_id),
+                  },
+                  {
+                    label: row.right_type,
+                    value:
+                      row.right_type === "CLIENT"
+                        ? clientName(row.right_id)
+                        : row.right_type === "IMPLEMENTATION"
+                          ? implementationName(row.right_id)
+                          : vendorName(row.right_id),
+                  },
+                  { label: "Primary", value: row.is_primary ? "Yes" : "No" },
+                ],
+              }))}
+            />
+            <form
+              className="form-grid"
+              onSubmit={(event) => {
+                event.preventDefault();
+                partyMutation.mutate();
+              }}
+            >
+              <Field label="Pair kind">
+                <select
+                  value={partyForm.pair_kind}
+                  onChange={(event) =>
+                    setPartyForm((current) => ({
+                      ...current,
+                      pair_kind: event.target.value as PartyPairKind,
+                      a_id: "",
+                      b_id: "",
+                    }))
+                  }
+                >
+                  <option value="CLIENT_VENDOR">Client ↔ Vendor</option>
+                  <option value="CLIENT_IMPLEMENTATION">Client ↔ Implementation</option>
+                  <option value="VENDOR_IMPLEMENTATION">Vendor ↔ Implementation</option>
+                </select>
+              </Field>
+              <Field label={partyPairTypes(partyForm.pair_kind)[0]}>
+                <select
+                  value={partyForm.a_id}
+                  onChange={(event) =>
+                    setPartyForm((current) => ({ ...current, a_id: event.target.value }))
+                  }
+                  required
+                >
+                  <option value="">Select</option>
+                  {edgeEntityOptions(partyPairTypes(partyForm.pair_kind)[0]).map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label={partyPairTypes(partyForm.pair_kind)[1]}>
+                <select
+                  value={partyForm.b_id}
+                  onChange={(event) =>
+                    setPartyForm((current) => ({ ...current, b_id: event.target.value }))
+                  }
+                  required
+                >
+                  <option value="">Select</option>
+                  {edgeEntityOptions(partyPairTypes(partyForm.pair_kind)[1]).map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Primary for timesheet projection">
+                <select
+                  value={partyForm.is_primary ? "yes" : "no"}
+                  onChange={(event) =>
+                    setPartyForm((current) => ({
+                      ...current,
+                      is_primary: event.target.value === "yes",
+                    }))
+                  }
+                >
+                  <option value="yes">Yes</option>
+                  <option value="no">No</option>
+                </select>
+              </Field>
+              <Field label="Notes">
+                <input
+                  value={partyForm.notes}
+                  onChange={(event) =>
+                    setPartyForm((current) => ({ ...current, notes: event.target.value }))
+                  }
+                />
+              </Field>
+              {partyMutation.error && (
+                <p className="error" role="alert">
+                  {(partyMutation.error as Error).message}
+                </p>
+              )}
+              {partyMutation.isSuccess && <SuccessMessage text="Party link saved." />}
+              <button type="submit" disabled={partyMutation.isPending || !partyProjectId}>
+                {partyMutation.isPending ? "Saving…" : "Add party link"}
+              </button>
+            </form>
+          </>
+        )}
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={activeFeature === "chains"}
+        title="Project parties (legacy view)"
+        onClose={() => setActiveFeature(null)}
+        wide
+      >
+        <p className="muted">
+          Denormalized primary client / implementation / vendor on each project (A6 dual-write).
+        </p>
         {projects.isLoading && <p className="muted">Loading projects…</p>}
         {projects.error && (
           <p className="error" role="alert">
@@ -2370,11 +2587,15 @@ export function MappingPage() {
         onSubmit={projectForm.handleSubmit((value) => projectMutation.mutate(value))}
       >
         <FormSection
-          title="Commercial mapping"
+          title="Project details"
         >
-          <Field label="Client">
+          <p className="muted form-span">
+            Parties are optional here — prefer Project party map after create. Selecting a
+            primary trio still seeds party links for timesheets.
+          </p>
+          <Field label="Client (optional)">
             <select {...projectForm.register("client_id")}>
-              <option value="">Select client</option>
+              <option value="">None — map later</option>
               {clients.data?.map((client) => (
                 <option key={client.id} value={client.id}>
                   {client.display_name}
@@ -2382,23 +2603,20 @@ export function MappingPage() {
               ))}
             </select>
           </Field>
-          <Field label="Implementation">
-            <select {...projectForm.register("implementation_id")} disabled={!selectedClient}>
-              <option value="">Select implementation</option>
-              {clientImplementations.data?.map((item) => (
+          <Field label="Implementation (optional)">
+            <select {...projectForm.register("implementation_id")}>
+              <option value="">None — map later</option>
+              {implementations.data?.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
                 </option>
               ))}
             </select>
           </Field>
-          <Field label="Vendor">
-            <select
-              {...projectForm.register("vendor_id")}
-              disabled={!selectedImplementation}
-            >
-              <option value="">Select vendor</option>
-              {eligibleVendors?.map((vendor) => (
+          <Field label="Vendor (optional)">
+            <select {...projectForm.register("vendor_id")}>
+              <option value="">None — map later</option>
+              {vendors.data?.map((vendor) => (
                 <option key={vendor.id} value={vendor.id}>
                   {vendor.legal_name}
                 </option>
@@ -2663,6 +2881,22 @@ export function MappingPage() {
           if (!deleteEdgeMutation.isPending) {
             setPendingEdgeDeleteId(null);
             deleteEdgeMutation.reset();
+          }
+        }}
+      />
+      <FeatureConfirmDialog
+        open={Boolean(pendingPartyLinkDeleteId)}
+        title="Delete party link"
+        description="Remove this project party link? Primary projection on the project will resync."
+        busy={deletePartyMutation.isPending}
+        error={deletePartyMutation.error?.message}
+        onConfirm={() => {
+          if (pendingPartyLinkDeleteId) deletePartyMutation.mutate(pendingPartyLinkDeleteId);
+        }}
+        onClose={() => {
+          if (!deletePartyMutation.isPending) {
+            setPendingPartyLinkDeleteId(null);
+            deletePartyMutation.reset();
           }
         }}
       />

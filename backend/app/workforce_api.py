@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.document_storage import discard_stored, resolve_document_path, validate_and_store
-from app.models import AuditEvent, Vendor
+from app.models import AuditEvent, Client, Implementation, Vendor
+from app.party_link_service import sync_project_primary_parties
 from app.security import Actor, get_actor, resolve_tenant
 from app.services import claim_idempotency_key
 from app.workforce_models import (
@@ -21,6 +22,7 @@ from app.workforce_models import (
     DocumentVersion,
     Project,
     ProjectDocument,
+    ProjectPartyLink,
     Worker,
     WorkerDocument,
     WorkerPrivateDetails,
@@ -294,6 +296,104 @@ def list_projects(
     )
 
 
+def _assert_optional_party(
+    db: Session,
+    tenant_id: uuid.UUID,
+    *,
+    client_id: uuid.UUID | None,
+    implementation_id: uuid.UUID | None,
+    vendor_id: uuid.UUID | None,
+) -> None:
+    if client_id is not None:
+        client = db.scalar(
+            select(Client).where(Client.id == client_id, Client.tenant_id == tenant_id)
+        )
+        if client is None:
+            raise HTTPException(status_code=404, detail="Client not found")
+    if implementation_id is not None:
+        implementation = db.scalar(
+            select(Implementation).where(
+                Implementation.id == implementation_id,
+                Implementation.tenant_id == tenant_id,
+            )
+        )
+        if implementation is None:
+            raise HTTPException(status_code=404, detail="Implementation not found")
+    if vendor_id is not None:
+        vendor = db.scalar(
+            select(Vendor).where(Vendor.id == vendor_id, Vendor.tenant_id == tenant_id)
+        )
+        if vendor is None:
+            raise HTTPException(status_code=404, detail="Vendor not found")
+
+
+def _seed_party_links_from_project(
+    db: Session, project: Project, actor_id: uuid.UUID
+) -> None:
+    """Create primary party links from denormalized project FKs, then A6 sync."""
+    seeds: list[tuple[str, str, uuid.UUID, str, uuid.UUID]] = []
+    if project.client_id and project.implementation_id:
+        seeds.append(
+            (
+                "CLIENT_IMPLEMENTATION",
+                "CLIENT",
+                project.client_id,
+                "IMPLEMENTATION",
+                project.implementation_id,
+            )
+        )
+    if project.client_id and project.vendor_id:
+        seeds.append(
+            (
+                "CLIENT_VENDOR",
+                "CLIENT",
+                project.client_id,
+                "VENDOR",
+                project.vendor_id,
+            )
+        )
+    if project.implementation_id and project.vendor_id:
+        seeds.append(
+            (
+                "VENDOR_IMPLEMENTATION",
+                "IMPLEMENTATION",
+                project.implementation_id,
+                "VENDOR",
+                project.vendor_id,
+            )
+        )
+    for pair_kind, left_type, left_id, right_type, right_id in seeds:
+        existing = db.scalar(
+            select(ProjectPartyLink).where(
+                ProjectPartyLink.tenant_id == project.tenant_id,
+                ProjectPartyLink.project_id == project.id,
+                ProjectPartyLink.left_type == left_type,
+                ProjectPartyLink.left_id == left_id,
+                ProjectPartyLink.right_type == right_type,
+                ProjectPartyLink.right_id == right_id,
+            )
+        )
+        if existing:
+            continue
+        db.add(
+            ProjectPartyLink(
+                id=uuid.uuid4(),
+                tenant_id=project.tenant_id,
+                project_id=project.id,
+                left_type=left_type,
+                left_id=left_id,
+                right_type=right_type,
+                right_id=right_id,
+                pair_kind=pair_kind,
+                is_primary=True,
+                notes="Seeded from project create",
+                created_by=actor_id,
+            )
+        )
+    db.flush()
+    sync_project_primary_parties(db, project)
+
+
 @router.post("/projects", response_model=ProjectRead, status_code=status.HTTP_201_CREATED)
 def create_project(
     tenant_slug: str,
@@ -304,16 +404,13 @@ def create_project(
 ) -> Project:
     context = resolve_tenant(tenant_slug, actor, db)
     require_role(db, context.membership, "workforce.manage", "Project create required")
-    chain = db.scalar(
-        select(Vendor).where(
-            Vendor.id == payload.vendor_id,
-            Vendor.client_id == payload.client_id,
-            Vendor.implementation_id == payload.implementation_id,
-            Vendor.tenant_id == context.tenant.id,
-        )
+    _assert_optional_party(
+        db,
+        context.tenant.id,
+        client_id=payload.client_id,
+        implementation_id=payload.implementation_id,
+        vendor_id=payload.vendor_id,
     )
-    if chain is None:
-        raise HTTPException(status_code=404, detail="Client/implementation/vendor chain not found")
     replay = claim_idempotency_key(
         db,
         actor=actor.user,
@@ -347,6 +444,8 @@ def create_project(
             resource_id=str(project.id),
         )
     )
+    db.flush()
+    _seed_party_links_from_project(db, project, actor.user.id)
     commit_or_conflict(db, project)
     return project
 
@@ -369,16 +468,13 @@ def update_project(
     )
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
-    chain = db.scalar(
-        select(Vendor).where(
-            Vendor.id == payload.vendor_id,
-            Vendor.client_id == payload.client_id,
-            Vendor.implementation_id == payload.implementation_id,
-            Vendor.tenant_id == context.tenant.id,
-        )
+    _assert_optional_party(
+        db,
+        context.tenant.id,
+        client_id=payload.client_id,
+        implementation_id=payload.implementation_id,
+        vendor_id=payload.vendor_id,
     )
-    if chain is None:
-        raise HTTPException(status_code=404, detail="Client/implementation/vendor chain not found")
     for name, value in payload.model_dump().items():
         setattr(project, name, value)
     project.version += 1
@@ -392,6 +488,7 @@ def update_project(
             resource_id=str(project.id),
         )
     )
+    _seed_party_links_from_project(db, project, actor.user.id)
     commit_or_conflict(db, project)
     return project
 
@@ -474,6 +571,14 @@ def assign_worker(
     )
     if worker is None or project is None:
         raise HTTPException(status_code=404, detail="Worker or project not found")
+    if not (project.client_id and project.implementation_id and project.vendor_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Project needs primary client, implementation, and vendor "
+                "(map parties on the project first)"
+            ),
+        )
     assignment = WorkerProjectAssignment(
         tenant_id=context.tenant.id,
         worker_id=worker.id,
@@ -535,6 +640,14 @@ def update_worker_assignment(
     )
     if worker is None or project is None:
         raise HTTPException(status_code=404, detail="Worker or project not found")
+    if not (project.client_id and project.implementation_id and project.vendor_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Project needs primary client, implementation, and vendor "
+                "(map parties on the project first)"
+            ),
+        )
     assignment.worker_id = worker.id
     assignment.project_id = project.id
     assignment.client_id = project.client_id

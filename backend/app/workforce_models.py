@@ -85,29 +85,16 @@ class Project(Base):
             name="fk_projects_client_tenant",
         ),
         ForeignKeyConstraint(
-            ["implementation_id", "tenant_id", "client_id"],
-            ["implementations.id", "implementations.tenant_id", "implementations.client_id"],
-            name="fk_projects_implementation_tenant_client",
+            ["implementation_id", "tenant_id"],
+            ["implementations.id", "implementations.tenant_id"],
+            name="fk_projects_implementation_tenant",
         ),
         ForeignKeyConstraint(
-            ["vendor_id", "tenant_id", "client_id", "implementation_id"],
-            [
-                "vendors.id",
-                "vendors.tenant_id",
-                "vendors.client_id",
-                "vendors.implementation_id",
-            ],
-            name="fk_projects_vendor_tenant_chain",
+            ["vendor_id", "tenant_id"],
+            ["vendors.id", "vendors.tenant_id"],
+            name="fk_projects_vendor_tenant",
         ),
         UniqueConstraint("tenant_id", "code", name="uq_projects_tenant_code"),
-        UniqueConstraint(
-            "id",
-            "tenant_id",
-            "client_id",
-            "implementation_id",
-            "vendor_id",
-            name="uq_projects_assignment_chain",
-        ),
         UniqueConstraint("id", "tenant_id", name="uq_projects_id_tenant"),
         UniqueConstraint(
             "id",
@@ -127,9 +114,10 @@ class Project(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
-    client_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    implementation_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    vendor_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    # Denormalized primary trio (A6 dual-write from project_party_links); optional.
+    client_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    implementation_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    vendor_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     code: Mapped[str] = mapped_column(String(30))
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text)
@@ -160,21 +148,9 @@ class WorkerProjectAssignment(Base):
             name="fk_worker_project_worker_tenant",
         ),
         ForeignKeyConstraint(
-            [
-                "project_id",
-                "tenant_id",
-                "client_id",
-                "implementation_id",
-                "vendor_id",
-            ],
-            [
-                "projects.id",
-                "projects.tenant_id",
-                "projects.client_id",
-                "projects.implementation_id",
-                "projects.vendor_id",
-            ],
-            name="fk_worker_project_assignment_chain",
+            ["project_id", "tenant_id"],
+            ["projects.id", "projects.tenant_id"],
+            name="fk_worker_project_assignment_project_tenant",
         ),
         UniqueConstraint(
             "tenant_id",
@@ -638,3 +614,69 @@ class EntityMapping(Base):
     notes: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ProjectPartyLink(Base):
+    """Undirected per-project commercial pair among client / impl / vendor."""
+
+    __tablename__ = "project_party_links"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "tenant_id"],
+            ["projects.id", "projects.tenant_id"],
+            name="fk_project_party_links_project_tenant",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "project_id",
+            "left_type",
+            "left_id",
+            "right_type",
+            "right_id",
+            name="uq_project_party_link_endpoints",
+        ),
+        CheckConstraint(
+            "left_type IN ('CLIENT', 'IMPLEMENTATION', 'VENDOR')",
+            name="ck_project_party_links_left_type",
+        ),
+        CheckConstraint(
+            "right_type IN ('CLIENT', 'IMPLEMENTATION', 'VENDOR')",
+            name="ck_project_party_links_right_type",
+        ),
+        CheckConstraint(
+            "pair_kind IN ("
+            "'CLIENT_VENDOR', 'CLIENT_IMPLEMENTATION', 'VENDOR_IMPLEMENTATION')",
+            name="ck_project_party_links_pair_kind",
+        ),
+        CheckConstraint(
+            "left_type <> right_type",
+            name="ck_project_party_links_distinct_types",
+        ),
+        CheckConstraint(
+            "("
+            "(pair_kind = 'CLIENT_VENDOR' AND left_type = 'CLIENT' "
+            "AND right_type = 'VENDOR') OR "
+            "(pair_kind = 'CLIENT_IMPLEMENTATION' AND left_type = 'CLIENT' "
+            "AND right_type = 'IMPLEMENTATION') OR "
+            "(pair_kind = 'VENDOR_IMPLEMENTATION' AND left_type = 'IMPLEMENTATION' "
+            "AND right_type = 'VENDOR')"
+            ")",
+            name="ck_project_party_links_pair_matches_types",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    left_type: Mapped[str] = mapped_column(String(30))
+    left_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    right_type: Mapped[str] = mapped_column(String(30))
+    right_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    pair_kind: Mapped[str] = mapped_column(String(40))
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
