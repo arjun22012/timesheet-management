@@ -1829,14 +1829,14 @@ export type PlatformTenantCreateResult = {
 
 export function createPlatformTenant(payload: {
   legal_name: string;
-  display_name?: string;
+  display_name: string;
   ein: string;
   slug?: string;
   timezone?: string;
   locale?: string;
   currency?: string;
   admin_email?: string;
-  admin_display_name?: string;
+  admin_display_name: string;
   admin_password?: string;
   send_invite?: boolean;
 }): Promise<PlatformTenantCreateResult> {

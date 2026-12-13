@@ -84,14 +84,14 @@ class PlatformTenantCreate(BaseModel):
     """Manual company bootstrap for platform super admins (no public apply flow)."""
 
     legal_name: str = Field(min_length=2, max_length=200)
-    display_name: str | None = Field(default=None, min_length=2, max_length=200)
+    display_name: str = Field(min_length=2, max_length=200)
     ein: str = Field(min_length=9, max_length=20)
     slug: str | None = Field(default=None, min_length=3, max_length=63)
     timezone: str = Field(default="America/New_York", min_length=3, max_length=64)
     locale: str = Field(default="en-US", min_length=2, max_length=16)
     currency: str = Field(default="USD", min_length=3, max_length=3)
     admin_email: EmailStr | None = None
-    admin_display_name: str | None = Field(default=None, min_length=2, max_length=160)
+    admin_display_name: str = Field(min_length=2, max_length=160)
     admin_password: str | None = Field(default=None, min_length=8, max_length=200)
     send_invite: bool = True
 
@@ -337,7 +337,7 @@ def create_platform_tenant(
     settings: Settings = Depends(get_settings),
 ) -> PlatformTenantCreateResult:
     """Create a company from scratch (ACTIVE tenant + optional company admin)."""
-    display_name = payload.display_name or payload.legal_name
+    display_name = payload.display_name
     _ein_conflict(db, payload.ein)
     if payload.slug:
         existing = db.scalar(select(Tenant).where(Tenant.slug == payload.slug))

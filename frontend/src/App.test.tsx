@@ -243,6 +243,9 @@ describe("platform credentials screen", () => {
     expect(screen.queryByText("Slug (optional)")).not.toBeInTheDocument();
     expect(screen.queryByText(/first admin/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Company name")).toBeVisible();
+    expect(screen.getByLabelText("Display name")).toBeVisible();
+    expect(screen.getByLabelText("Admin name")).toBeVisible();
+    expect(screen.queryByText("Display name (optional)")).not.toBeInTheDocument();
     expect(screen.getByLabelText("EIN")).toBeVisible();
     expect(screen.getByLabelText("Email")).toBeVisible();
     expect(screen.getByLabelText("Password")).toBeVisible();
@@ -250,6 +253,12 @@ describe("platform credentials screen", () => {
 
     fireEvent.change(screen.getByLabelText("Company name"), { target: { value: "Acme LLC" } });
     fireEvent.change(screen.getByLabelText("EIN"), { target: { value: "123456789" } });
+    fireEvent.click(screen.getByRole("button", { name: "Register company" }));
+    expect(await screen.findByText("Enter the display name.")).toBeVisible();
+    expect(screen.getByText("Enter the admin name.")).toBeVisible();
+    expect(api.createPlatformTenant).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "Acme" } });
     fireEvent.change(screen.getByLabelText("Admin name"), { target: { value: "Pat Admin" } });
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "pat@acme.example" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "short" } });

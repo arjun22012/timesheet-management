@@ -198,10 +198,10 @@ export function PlatformCredentials() {
     mutationFn: () =>
       createPlatformTenant({
         legal_name: companyLegalName.trim(),
-        display_name: companyDisplayName.trim() || undefined,
+        display_name: companyDisplayName.trim(),
         ein: formatEin(companyEin),
         admin_email: companyAdminEmail.trim() || undefined,
-        admin_display_name: companyAdminName.trim() || undefined,
+        admin_display_name: companyAdminName.trim(),
         admin_password: companyAdminPassword.trim() || undefined,
         send_invite: companySendInvite && !companyAdminPassword.trim(),
       }),
@@ -260,7 +260,7 @@ export function PlatformCredentials() {
     mutationFn: () =>
       updatePlatformTenant(editCompanyId, {
         legal_name: editCompanyLegalName.trim(),
-        display_name: editCompanyDisplayName.trim() || editCompanyLegalName.trim(),
+        display_name: editCompanyDisplayName.trim(),
         ein: formatEin(editCompanyEin),
       }),
     onSuccess: (result) => {
@@ -311,11 +311,14 @@ export function PlatformCredentials() {
     if (companyLegalName.trim().length < 2) {
       errors.push("Enter the company name.");
     }
+    if (companyDisplayName.trim().length < 2) {
+      errors.push("Enter the display name.");
+    }
     if (!isValidEin(companyEin)) {
       errors.push("Enter EIN as XX-XXXXXXX.");
     }
-    if (companyAdminEmail.trim() && !companyAdminName.trim()) {
-      errors.push("Enter the admin name when provisioning an admin email.");
+    if (companyAdminName.trim().length < 2) {
+      errors.push("Enter the admin name.");
     }
     const password = companyAdminPassword.trim();
     if (password) {
@@ -351,6 +354,9 @@ export function PlatformCredentials() {
     }
     if (editCompanyLegalName.trim().length < 2) {
       errors.push("Enter the company name.");
+    }
+    if (editCompanyDisplayName.trim().length < 2) {
+      errors.push("Enter the display name.");
     }
     if (!isValidEin(editCompanyEin)) {
       errors.push("Enter EIN as XX-XXXXXXX.");
@@ -645,12 +651,13 @@ export function PlatformCredentials() {
             </small>
           </div>
           <label className="field form-span">
-            <span>Display name (optional)</span>
+            <span>Display name</span>
             <input
               value={companyDisplayName}
               onChange={(event) => setCompanyDisplayName(event.target.value)}
+              required
               minLength={2}
-              placeholder="Defaults to company name"
+              autoComplete="organization"
             />
           </label>
           <label className="field">
@@ -658,6 +665,7 @@ export function PlatformCredentials() {
             <input
               value={companyAdminName}
               onChange={(event) => setCompanyAdminName(event.target.value)}
+              required
               minLength={2}
               autoComplete="name"
             />
@@ -772,6 +780,7 @@ export function PlatformCredentials() {
             <input
               value={editCompanyDisplayName}
               onChange={(event) => setEditCompanyDisplayName(event.target.value)}
+              required
               minLength={2}
             />
           </label>
