@@ -27,6 +27,10 @@ const ROLE_OPTIONS = [
 
 const ELEVATED_ROLES: ReadonlySet<string> = new Set(ROLE_OPTIONS.map((option) => option.value));
 
+function countLabel(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
 function formatRole(role: string): string {
   return (
     ROLE_OPTIONS.find((option) => option.value === role)?.label
@@ -521,8 +525,9 @@ export function PlatformCredentials() {
         <div className="form-section-heading">
           <h2>Company filter</h2>
           <p className="muted">
-            {(credentials.data ?? []).length} users across {companies.length} companies. Select a
-            company to narrow both lists below.
+            {countLabel(companies.length, "company", "companies")} ·{" "}
+            {countLabel((credentials.data ?? []).length, "user", "users")}. Select a company to
+            narrow both lists below.
           </p>
         </div>
         {(tenants.isLoading || credentials.isLoading) && <p className="muted">Loading companies…</p>}
@@ -543,7 +548,9 @@ export function PlatformCredentials() {
               onClick={() => setSelectedCompany("")}
             >
               All companies
-              <span className="platform-filter-meta">{(credentials.data ?? []).length}</span>
+              <span className="platform-filter-meta">
+                {countLabel(companies.length, "company", "companies")}
+              </span>
             </button>
             {companies.map((company) => (
               <button
@@ -551,14 +558,16 @@ export function PlatformCredentials() {
                 type="button"
                 className={`platform-filter-chip${selectedCompany === company.slug ? " active" : ""}`}
                 aria-pressed={selectedCompany === company.slug}
-                title={`${company.total} users — ${company.admins} admins, ${company.active} active, ${company.blocked} blocked`}
+                title={`${countLabel(company.total, "user", "users")} — ${company.admins} admins, ${company.active} active, ${company.blocked} blocked`}
                 onClick={() => {
                   setSelectedCompany(company.slug);
                   setTenantSlug(company.slug);
                 }}
               >
                 {company.name}
-                <span className="platform-filter-meta">{company.total}</span>
+                <span className="platform-filter-meta">
+                  {countLabel(company.total, "user", "users")}
+                </span>
               </button>
             ))}
           </div>
@@ -572,28 +581,31 @@ export function PlatformCredentials() {
               id: "create-company",
               title: "Register company",
               description: "Create",
+              meta: " ",
             },
             {
               id: "edit-company",
               title: "Edit company",
               description: "Identity",
+              meta: " ",
             },
             {
               id: "add",
               title: "Add user",
               description: "Invite",
+              meta: " ",
             },
             {
               id: "admins",
               title: "Company credentials",
               description: "Admins",
-              meta: `${companyAdmins.length} users`,
+              meta: countLabel(companyAdmins.length, "user", "users"),
             },
             {
               id: "employees",
               title: "Employee list",
               description: "Members",
-              meta: `${employees.length} users`,
+              meta: countLabel(employees.length, "user", "users"),
             },
           ] satisfies FeatureTile[]
         }

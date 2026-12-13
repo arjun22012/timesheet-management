@@ -211,6 +211,11 @@ describe("platform credentials screen", () => {
       expect(screen.getByText("Company credentials")).toBeVisible();
     });
     expect(screen.getByRole("heading", { name: "Company filter" })).toBeVisible();
+    await waitFor(() => {
+      expect(screen.getByText(/1 company · 2 users/i)).toBeVisible();
+    });
+    expect(screen.getByRole("button", { name: /All companies/i })).toHaveTextContent("1 company");
+    expect(screen.getByRole("button", { name: /Example Ltd/i })).toHaveTextContent("2 users");
     expect(screen.getByText("Register company")).toBeVisible();
     expect(screen.getByRole("button", { name: "Company applications" })).toBeVisible();
     expect(screen.queryByRole("navigation", { name: "Primary navigation" })).not.toBeInTheDocument();
