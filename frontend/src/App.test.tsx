@@ -26,6 +26,7 @@ vi.mock("./api", async () => {
     listPlatformCredentials: vi.fn().mockResolvedValue([]),
     listPlatformTenants: vi.fn().mockResolvedValue([]),
     createPlatformTenant: vi.fn(),
+    updatePlatformTenant: vi.fn(),
     activateTenant: vi.fn(),
     decideApplication: vi.fn(),
     clearApplication: vi.fn(),
@@ -129,7 +130,7 @@ describe("password login", () => {
       expect(screen.getByRole("heading", { name: "User credentials" })).toBeVisible();
     });
     expect(screen.getByRole("heading", { name: "Company filter" })).toBeVisible();
-    expect(screen.getByText("Create company")).toBeVisible();
+    expect(screen.getByText("Register company")).toBeVisible();
     expect(screen.getByText("Company credentials")).toBeVisible();
     expect(screen.getByText("Employee list")).toBeVisible();
     expect(screen.getByText("Add user")).toBeVisible();
@@ -186,7 +187,9 @@ describe("platform credentials screen", () => {
       {
         id: "tenant-1",
         slug: "example",
+        legal_name: "Example Ltd",
         display_name: "Example Ltd",
+        ein: "12-3456789",
         status: "ACTIVE",
       },
     ]);
@@ -208,7 +211,7 @@ describe("platform credentials screen", () => {
       expect(screen.getByText("Company credentials")).toBeVisible();
     });
     expect(screen.getByRole("heading", { name: "Company filter" })).toBeVisible();
-    expect(screen.getByText("Create company")).toBeVisible();
+    expect(screen.getByText("Register company")).toBeVisible();
     expect(screen.getByRole("button", { name: "Company applications" })).toBeVisible();
     expect(screen.queryByRole("navigation", { name: "Primary navigation" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
@@ -228,6 +231,34 @@ describe("platform credentials screen", () => {
       expect(screen.getByText("Wes Worker")).toBeVisible();
     });
     expect(screen.getAllByRole("button", { name: "Activate" }).length).toBeGreaterThan(0);
+  });
+
+  it("register company dialog uses EIN, hides slug, and validates password", async () => {
+    renderApp("/platform");
+    fireEvent.click(await screen.findByRole("listitem", { name: "Register company" }));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Register company" })).toBeVisible();
+    });
+    expect(screen.queryByLabelText(/^slug$/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Slug (optional)")).not.toBeInTheDocument();
+    expect(screen.queryByText(/first admin/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Company name")).toBeVisible();
+    expect(screen.getByLabelText("EIN")).toBeVisible();
+    expect(screen.getByLabelText("Email")).toBeVisible();
+    expect(screen.getByLabelText("Password")).toBeVisible();
+    expect(screen.getByLabelText("Confirm password")).toBeVisible();
+
+    fireEvent.change(screen.getByLabelText("Company name"), { target: { value: "Acme LLC" } });
+    fireEvent.change(screen.getByLabelText("EIN"), { target: { value: "123456789" } });
+    fireEvent.change(screen.getByLabelText("Admin name"), { target: { value: "Pat Admin" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "pat@acme.example" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "short" } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "other" } });
+    fireEvent.click(screen.getByRole("button", { name: "Register company" }));
+
+    expect(await screen.findByText(/Password must be at least 8 characters/i)).toBeVisible();
+    expect(screen.getByText(/Password and confirm password must match/i)).toBeVisible();
+    expect(api.createPlatformTenant).not.toHaveBeenCalled();
   });
 
   it("lists pending company applications for approve/reject", async () => {

@@ -289,7 +289,8 @@ main {
 }
 .form-grid h2:first-child { margin-top: 0; }
 .field { display: flex; flex-direction: column; gap: 0.4rem; }
-.field-label, .field > span, .review-actions label { font-size: 0.88rem; font-weight: 650; }
+.field > label { display: flex; flex-direction: column; gap: 0.4rem; }
+.field-label, .field > span, .field label > span, .review-actions label { font-size: 0.88rem; font-weight: 650; }
 
 input, select, textarea {
   background: var(--surface-elevated);
@@ -2541,6 +2542,57 @@ input.field-locked[type="date"] {
 .feature-dialog-panel.is-wide {
   max-width: min(64rem, calc(100vw - 1.5rem));
 }
+.feature-dialog-panel.is-xl {
+  max-height: min(92vh, 58rem);
+  max-width: min(52rem, calc(100vw - 1.25rem));
+}
+.feature-dialog-panel.is-xl .feature-dialog-title {
+  font-size: 1.55rem;
+}
+.feature-dialog-panel.is-xl .feature-dialog-subtitle {
+  font-size: 1.05rem;
+  max-width: 44rem;
+}
+.feature-dialog-panel.is-xl .feature-dialog-head {
+  padding: 1.45rem 1.7rem 1.2rem;
+}
+.feature-dialog-panel.is-xl .feature-dialog-body {
+  max-height: calc(min(92vh, 58rem) - 5.5rem);
+  padding: 1.45rem 1.7rem 1.7rem;
+}
+.feature-dialog-panel.is-xl .register-company-form {
+  align-items: start;
+  column-gap: 1.35rem;
+  row-gap: 1.2rem;
+}
+.feature-dialog-panel.is-xl .register-company-form .field > span,
+.feature-dialog-panel.is-xl .register-company-form .field label > span {
+  font-size: 1rem;
+}
+.feature-dialog-panel.is-xl .register-company-form .field label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.feature-dialog-panel.is-xl .register-company-form input,
+.feature-dialog-panel.is-xl .register-company-form select {
+  font-size: 1.05rem;
+  min-height: 2.85rem;
+  padding: 0.75rem 0.9rem;
+}
+.field-hint {
+  color: var(--ink-muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.field-errors {
+  display: grid;
+  gap: 0.3rem;
+  list-style: disc;
+  margin: 0;
+  padding-left: 1.2rem;
+}
 .feature-dialog-head,
 .staff-chrome .feature-dialog-panel > .feature-dialog-head.form-section-heading {
   align-items: flex-start;
@@ -2784,6 +2836,7 @@ input.field-locked[type="date"] {
   margin-top: 0;
 }
 .feature-dialog-body .field > span,
+.feature-dialog-body .field label > span,
 .feature-dialog-body .field-label,
 .feature-dialog-body label.field > span {
   color: var(--ink-muted);
@@ -2870,7 +2923,8 @@ input.field-locked[type="date"] {
     grid-template-columns: 1fr;
   }
   .feature-dialog-panel,
-  .feature-dialog-panel.is-wide {
+  .feature-dialog-panel.is-wide,
+  .feature-dialog-panel.is-xl {
     max-height: min(92vh, 100%);
     max-width: calc(100vw - 1rem);
   }

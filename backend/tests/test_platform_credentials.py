@@ -205,8 +205,29 @@ def test_blocked_credential_cannot_login_and_invite_reopens_disabled(
 
 
 def test_platform_admin_can_create_company_with_optional_admin(client: TestClient) -> None:
-    """R3: super admin creates ACTIVE tenant + optional first company admin."""
+    """R1/R3: super admin creates ACTIVE tenant + EIN + optional company admin."""
     headers = admin_headers("platform-create-company")
+
+    missing_ein = client.post(
+        "/api/v1/platform/tenants",
+        headers=headers,
+        json={"legal_name": "No Ein Co LLC"},
+    )
+    assert missing_ein.status_code == 422
+
+    weak = client.post(
+        "/api/v1/platform/tenants",
+        headers=headers,
+        json={
+            "legal_name": "Weak Pass Co LLC",
+            "ein": "11-1111111",
+            "admin_email": "weak.admin@example.com",
+            "admin_display_name": "Weak Admin",
+            "admin_password": "Pass12!!",
+            "send_invite": False,
+        },
+    )
+    assert weak.status_code == 422
 
     bare = client.post(
         "/api/v1/platform/tenants",
@@ -214,14 +235,28 @@ def test_platform_admin_can_create_company_with_optional_admin(client: TestClien
         json={
             "legal_name": "Bare Manual Co LLC",
             "display_name": "Bare Manual Co",
+            "ein": "12-3456789",
             "slug": "bare-manual-co",
         },
     )
     assert bare.status_code == 201
     bare_body = bare.json()
     assert bare_body["tenant"]["slug"] == "bare-manual-co"
+    assert bare_body["tenant"]["ein"] == "12-3456789"
     assert bare_body["tenant"]["status"] == "ACTIVE"
     assert bare_body["credential"] is None
+
+    derived = client.post(
+        "/api/v1/platform/tenants",
+        headers=headers,
+        json={
+            "legal_name": "Derived Slug Co LLC",
+            "ein": "98-7654321",
+        },
+    )
+    assert derived.status_code == 201
+    assert derived.json()["tenant"]["slug"] == "ein-987654321"
+    assert derived.json()["tenant"]["ein"] == "98-7654321"
 
     with_admin = client.post(
         "/api/v1/platform/tenants",
@@ -229,6 +264,7 @@ def test_platform_admin_can_create_company_with_optional_admin(client: TestClien
         json={
             "legal_name": "Manual Admin Co LLC",
             "display_name": "Manual Admin Co",
+            "ein": "33-3333333",
             "slug": "manual-admin-co",
             "admin_email": "manual.admin@example.com",
             "admin_display_name": "Manual Admin",
@@ -267,9 +303,30 @@ def test_platform_admin_can_create_company_with_optional_admin(client: TestClien
     conflict = client.post(
         "/api/v1/platform/tenants",
         headers=headers,
-        json={"legal_name": "Dup", "slug": "bare-manual-co"},
+        json={"legal_name": "Dup", "ein": "44-4444444", "slug": "bare-manual-co"},
     )
     assert conflict.status_code == 409
+
+    ein_conflict = client.post(
+        "/api/v1/platform/tenants",
+        headers=headers,
+        json={"legal_name": "Dup Ein", "ein": "12-3456789"},
+    )
+    assert ein_conflict.status_code == 409
+
+    patched = client.patch(
+        f"/api/v1/platform/tenants/{bare_body['tenant']['id']}",
+        headers=headers,
+        json={
+            "legal_name": "Bare Manual Co Updated LLC",
+            "display_name": "Bare Updated",
+            "ein": "55-5555555",
+        },
+    )
+    assert patched.status_code == 200
+    assert patched.json()["legal_name"] == "Bare Manual Co Updated LLC"
+    assert patched.json()["display_name"] == "Bare Updated"
+    assert patched.json()["ein"] == "55-5555555"
 
 
 def test_cannot_delete_or_block_last_elevated_admin(client: TestClient) -> None:

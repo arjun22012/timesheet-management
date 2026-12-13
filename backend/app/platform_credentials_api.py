@@ -25,11 +25,12 @@ from app.models import (
     TenantStatus,
     User,
 )
-from app.passwords import hash_password
+from app.passwords import hash_password, require_password_policy
 from app.permissions import ELEVATED_ROLE_CODES, effective_membership_role
 from app.roles import ensure_system_roles, resolve_tenant_role
+from app.schemas import US_EIN_PATTERN, normalize_ein
 from app.security import Actor, require_platform_admin
-from app.services import reserve_slug
+from app.services import reserve_slug, slug_from_ein
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform credentials"])
 
@@ -73,7 +74,9 @@ def _guard_last_elevated_admin(db: Session, membership: Membership) -> None:
 class PlatformTenantRead(BaseModel):
     id: uuid.UUID
     slug: str
+    legal_name: str
     display_name: str
+    ein: str | None
     status: str
 
 
@@ -82,6 +85,7 @@ class PlatformTenantCreate(BaseModel):
 
     legal_name: str = Field(min_length=2, max_length=200)
     display_name: str | None = Field(default=None, min_length=2, max_length=200)
+    ein: str = Field(min_length=9, max_length=20)
     slug: str | None = Field(default=None, min_length=3, max_length=63)
     timezone: str = Field(default="America/New_York", min_length=3, max_length=64)
     locale: str = Field(default="en-US", min_length=2, max_length=16)
@@ -98,6 +102,14 @@ class PlatformTenantCreate(BaseModel):
             return value
         return " ".join(str(value).split())
 
+    @field_validator("ein", mode="before")
+    @classmethod
+    def normalize_ein_value(cls, value: object) -> str:
+        normalized = normalize_ein(str(value or ""))
+        if not US_EIN_PATTERN.fullmatch(normalized):
+            raise ValueError("Enter EIN as XX-XXXXXXX")
+        return normalized
+
     @field_validator("slug", mode="before")
     @classmethod
     def normalize_slug(cls, value: object) -> object:
@@ -112,6 +124,13 @@ class PlatformTenantCreate(BaseModel):
             return None
         return str(value).strip().lower()
 
+    @field_validator("admin_password")
+    @classmethod
+    def check_admin_password(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return require_password_policy(value)
+
     @field_validator("currency", mode="after")
     @classmethod
     def uppercase_currency(cls, value: str) -> str:
@@ -121,6 +140,31 @@ class PlatformTenantCreate(BaseModel):
     @classmethod
     def normalize_locale(cls, value: object) -> str:
         return str(value).strip() or "en-US"
+
+
+class PlatformTenantUpdate(BaseModel):
+    """R5: super admin can change company name, display name, and EIN after register."""
+
+    legal_name: str | None = Field(default=None, min_length=2, max_length=200)
+    display_name: str | None = Field(default=None, min_length=2, max_length=200)
+    ein: str | None = Field(default=None, min_length=9, max_length=20)
+
+    @field_validator("legal_name", "display_name", mode="before")
+    @classmethod
+    def normalize_text(cls, value: object) -> object:
+        if value is None:
+            return value
+        return " ".join(str(value).split())
+
+    @field_validator("ein", mode="before")
+    @classmethod
+    def normalize_ein_value(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        normalized = normalize_ein(str(value))
+        if not US_EIN_PATTERN.fullmatch(normalized):
+            raise ValueError("Enter EIN as XX-XXXXXXX")
+        return normalized
 
 
 class PlatformCredentialRead(BaseModel):
@@ -161,6 +205,13 @@ class PlatformCredentialCreate(BaseModel):
     def normalize_slug(cls, value: object) -> str:
         return str(value).strip().lower()
 
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return require_password_policy(value)
+
     @field_validator("role", mode="after")
     @classmethod
     def normalize_role(cls, value: str) -> str:
@@ -180,6 +231,13 @@ class PlatformCredentialUpdate(BaseModel):
         if value is None:
             return value
         return " ".join(str(value).split())
+
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return require_password_policy(value)
 
     @field_validator("email", mode="before")
     @classmethod
@@ -222,6 +280,25 @@ class PlatformTenantCreateResult(BaseModel):
     credential: PlatformCredentialWriteResult | None = None
 
 
+def _tenant_row(tenant: Tenant) -> PlatformTenantRead:
+    return PlatformTenantRead(
+        id=tenant.id,
+        slug=tenant.slug,
+        legal_name=tenant.legal_name,
+        display_name=tenant.display_name,
+        ein=tenant.ein,
+        status=tenant.status.value,
+    )
+
+
+def _ein_conflict(db: Session, ein: str, *, exclude_id: uuid.UUID | None = None) -> None:
+    query = select(Tenant).where(Tenant.ein == ein)
+    if exclude_id is not None:
+        query = query.where(Tenant.id != exclude_id)
+    if db.scalar(query) is not None:
+        raise HTTPException(status_code=409, detail="A company with this EIN already exists")
+
+
 def _credential_row(membership: Membership, user: User, tenant: Tenant) -> PlatformCredentialRead:
     return PlatformCredentialRead(
         membership_id=membership.id,
@@ -245,15 +322,7 @@ def list_platform_tenants(
     db: Session = Depends(get_db),
 ) -> list[PlatformTenantRead]:
     rows = db.scalars(select(Tenant).order_by(Tenant.display_name.asc())).all()
-    return [
-        PlatformTenantRead(
-            id=tenant.id,
-            slug=tenant.slug,
-            display_name=tenant.display_name,
-            status=tenant.status.value,
-        )
-        for tenant in rows
-    ]
+    return [_tenant_row(tenant) for tenant in rows]
 
 
 @router.post(
@@ -267,15 +336,16 @@ def create_platform_tenant(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> PlatformTenantCreateResult:
-    """Create a company from scratch (ACTIVE tenant + optional first company admin)."""
+    """Create a company from scratch (ACTIVE tenant + optional company admin)."""
     display_name = payload.display_name or payload.legal_name
+    _ein_conflict(db, payload.ein)
     if payload.slug:
         existing = db.scalar(select(Tenant).where(Tenant.slug == payload.slug))
         if existing is not None:
             raise HTTPException(status_code=409, detail="Company slug already exists")
         slug = payload.slug
     else:
-        slug = reserve_slug(db, display_name)
+        slug = reserve_slug(db, display_name, preferred=slug_from_ein(payload.ein))
 
     wants_admin = payload.admin_email is not None
     if wants_admin and not payload.admin_display_name:
@@ -293,6 +363,7 @@ def create_platform_tenant(
         slug=slug,
         legal_name=payload.legal_name,
         display_name=display_name,
+        ein=payload.ein,
         status=TenantStatus.ACTIVE,
         timezone=payload.timezone,
         locale=payload.locale,
@@ -400,14 +471,42 @@ def create_platform_tenant(
     db.commit()
     db.refresh(tenant)
     return PlatformTenantCreateResult(
-        tenant=PlatformTenantRead(
-            id=tenant.id,
-            slug=tenant.slug,
-            display_name=tenant.display_name,
-            status=tenant.status.value,
-        ),
+        tenant=_tenant_row(tenant),
         credential=credential,
     )
+
+
+@router.patch("/tenants/{tenant_id}", response_model=PlatformTenantRead)
+def update_platform_tenant(
+    tenant_id: uuid.UUID,
+    payload: PlatformTenantUpdate,
+    actor: Actor = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+) -> PlatformTenantRead:
+    tenant = db.get(Tenant, tenant_id)
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="Company not found")
+    set_tenant_context(db, str(tenant.id))
+    if payload.legal_name is not None:
+        tenant.legal_name = payload.legal_name
+    if payload.display_name is not None:
+        tenant.display_name = payload.display_name
+    if payload.ein is not None:
+        _ein_conflict(db, payload.ein, exclude_id=tenant.id)
+        tenant.ein = payload.ein
+    db.add(
+        AuditEvent(
+            tenant_id=tenant.id,
+            actor_id=actor.user.id,
+            action="platform.tenant.update",
+            resource_type="tenant",
+            resource_id=str(tenant.id),
+            reason="manual update",
+        )
+    )
+    db.commit()
+    db.refresh(tenant)
+    return _tenant_row(tenant)
 
 
 @router.get("/credentials", response_model=list[PlatformCredentialRead])

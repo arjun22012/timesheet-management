@@ -92,6 +92,8 @@ class Tenant(Base):
     slug: Mapped[str] = mapped_column(String(63), unique=True, index=True)
     legal_name: Mapped[str] = mapped_column(String(200))
     display_name: Mapped[str] = mapped_column(String(200))
+    # USA EIN (XX-XXXXXXX). Nullable for tenants created before this column.
+    ein: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
     status: Mapped[TenantStatus] = mapped_column(
         Enum(TenantStatus, native_enum=False), default=TenantStatus.APPROVED, index=True
     )

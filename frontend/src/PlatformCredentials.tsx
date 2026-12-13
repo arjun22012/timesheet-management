@@ -8,10 +8,17 @@ import {
   listPlatformCredentials,
   listPlatformTenants,
   updatePlatformCredential,
+  updatePlatformTenant,
   type PlatformCredential,
   type PlatformTenant,
 } from "./api";
 import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
+import {
+  formatEin,
+  isValidEin,
+  PASSWORD_HINT,
+  passwordPolicyErrors,
+} from "./passwordPolicy";
 
 const ROLE_OPTIONS = [
   { value: "COMPANY_ADMIN", label: "Company Administrator" },
@@ -34,8 +41,11 @@ function companySummary(
   tenants: PlatformTenant[],
   credentials: PlatformCredential[],
 ): Array<{
+  id: string;
   slug: string;
   name: string;
+  legalName: string;
+  ein: string | null;
   status: string;
   total: number;
   active: number;
@@ -46,8 +56,11 @@ function companySummary(
     tenants.map((tenant) => [
       tenant.slug,
       {
+        id: tenant.id,
         slug: tenant.slug,
         name: tenant.display_name,
+        legalName: tenant.legal_name,
+        ein: tenant.ein,
         status: tenant.status,
         total: 0,
         active: 0,
@@ -60,8 +73,11 @@ function companySummary(
     let entry = bySlug.get(row.tenant_slug);
     if (!entry) {
       entry = {
+        id: row.tenant_id,
         slug: row.tenant_slug,
         name: row.tenant_name,
+        legalName: row.tenant_name,
+        ein: null,
         status: "UNKNOWN",
         total: 0,
         active: 0,
@@ -105,11 +121,20 @@ export function PlatformCredentials() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [companyLegalName, setCompanyLegalName] = useState("");
   const [companyDisplayName, setCompanyDisplayName] = useState("");
-  const [companySlug, setCompanySlug] = useState("");
+  const [companyEin, setCompanyEin] = useState("");
   const [companyAdminName, setCompanyAdminName] = useState("");
   const [companyAdminEmail, setCompanyAdminEmail] = useState("");
   const [companyAdminPassword, setCompanyAdminPassword] = useState("");
+  const [companyAdminPasswordConfirm, setCompanyAdminPasswordConfirm] = useState("");
   const [companySendInvite, setCompanySendInvite] = useState(true);
+  const [companyFormErrors, setCompanyFormErrors] = useState<string[]>([]);
+  const [editCompanyId, setEditCompanyId] = useState("");
+  const [editCompanyLegalName, setEditCompanyLegalName] = useState("");
+  const [editCompanyDisplayName, setEditCompanyDisplayName] = useState("");
+  const [editCompanyEin, setEditCompanyEin] = useState("");
+  const [editCompanyErrors, setEditCompanyErrors] = useState<string[]>([]);
+  const [editPasswordConfirm, setEditPasswordConfirm] = useState("");
+  const [editPasswordErrors, setEditPasswordErrors] = useState<string[]>([]);
 
   const companies = useMemo(
     () => companySummary(tenants.data ?? [], credentials.data ?? []),
@@ -174,7 +199,7 @@ export function PlatformCredentials() {
       createPlatformTenant({
         legal_name: companyLegalName.trim(),
         display_name: companyDisplayName.trim() || undefined,
-        slug: companySlug.trim() || undefined,
+        ein: formatEin(companyEin),
         admin_email: companyAdminEmail.trim() || undefined,
         admin_display_name: companyAdminName.trim() || undefined,
         admin_password: companyAdminPassword.trim() || undefined,
@@ -184,10 +209,12 @@ export function PlatformCredentials() {
       const admin = result.credential;
       setCompanyLegalName("");
       setCompanyDisplayName("");
-      setCompanySlug("");
+      setCompanyEin("");
       setCompanyAdminName("");
       setCompanyAdminEmail("");
       setCompanyAdminPassword("");
+      setCompanyAdminPasswordConfirm("");
+      setCompanyFormErrors([]);
       setCompanySendInvite(true);
       setSelectedCompany(result.tenant.slug);
       setTenantSlug(result.tenant.slug);
@@ -199,7 +226,7 @@ export function PlatformCredentials() {
             : admin.invite_url
               ? `Created ${result.tenant.display_name}. Share enrollment link: ${admin.invite_url}`
               : `Created ${result.tenant.display_name} with admin ${admin.email} (${admin.status}).`
-          : `Created company ${result.tenant.display_name} (${result.tenant.slug}).`,
+          : `Registered company ${result.tenant.display_name}.`,
       );
       void queryClient.invalidateQueries({ queryKey: ["platform-tenants"] });
       void queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
@@ -221,8 +248,26 @@ export function PlatformCredentials() {
     onSuccess: (result) => {
       setEditing(null);
       setEditPassword("");
+      setEditPasswordConfirm("");
+      setEditPasswordErrors([]);
       showSuccess(`Updated ${result.email} (${result.status}).`);
       queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
+    },
+    onError: (error: Error) => showError(error.message),
+  });
+
+  const updateCompany = useMutation({
+    mutationFn: () =>
+      updatePlatformTenant(editCompanyId, {
+        legal_name: editCompanyLegalName.trim(),
+        display_name: editCompanyDisplayName.trim() || editCompanyLegalName.trim(),
+        ein: formatEin(editCompanyEin),
+      }),
+    onSuccess: (result) => {
+      setEditCompanyErrors([]);
+      showSuccess(`Updated ${result.display_name}.`);
+      void queryClient.invalidateQueries({ queryKey: ["platform-tenants"] });
+      void queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
     },
     onError: (error: Error) => showError(error.message),
   });
@@ -262,11 +307,59 @@ export function PlatformCredentials() {
   function onCreateCompany(event: FormEvent) {
     event.preventDefault();
     setNotice(null);
+    const errors: string[] = [];
+    if (companyLegalName.trim().length < 2) {
+      errors.push("Enter the company name.");
+    }
+    if (!isValidEin(companyEin)) {
+      errors.push("Enter EIN as XX-XXXXXXX.");
+    }
     if (companyAdminEmail.trim() && !companyAdminName.trim()) {
-      showError("Enter the first admin name when provisioning an admin email.");
+      errors.push("Enter the admin name when provisioning an admin email.");
+    }
+    const password = companyAdminPassword.trim();
+    if (password) {
+      errors.push(...passwordPolicyErrors(password));
+      if (password !== companyAdminPasswordConfirm.trim()) {
+        errors.push("Password and confirm password must match.");
+      }
+    } else if (companyAdminPasswordConfirm.trim()) {
+      errors.push("Enter the password before confirming it.");
+    }
+    setCompanyFormErrors(errors);
+    if (errors.length > 0) {
       return;
     }
     createCompany.mutate();
+  }
+
+  function loadCompanyForEdit(slug: string) {
+    const company = companies.find((row) => row.slug === slug);
+    setEditCompanyId(company?.id ?? "");
+    setEditCompanyLegalName(company?.legalName ?? company?.name ?? "");
+    setEditCompanyDisplayName(company?.name ?? "");
+    setEditCompanyEin(company?.ein ?? "");
+    setEditCompanyErrors([]);
+  }
+
+  function onUpdateCompany(event: FormEvent) {
+    event.preventDefault();
+    setNotice(null);
+    const errors: string[] = [];
+    if (!editCompanyId) {
+      errors.push("Select a company to edit.");
+    }
+    if (editCompanyLegalName.trim().length < 2) {
+      errors.push("Enter the company name.");
+    }
+    if (!isValidEin(editCompanyEin)) {
+      errors.push("Enter EIN as XX-XXXXXXX.");
+    }
+    setEditCompanyErrors(errors);
+    if (errors.length > 0) {
+      return;
+    }
+    updateCompany.mutate();
   }
 
   function startEdit(row: PlatformCredential) {
@@ -278,8 +371,29 @@ export function PlatformCredentials() {
       row.status === "DISABLED" ? "DISABLED" : row.status === "INVITED" ? "INVITED" : "ACTIVE",
     );
     setEditPassword("");
+    setEditPasswordConfirm("");
+    setEditPasswordErrors([]);
     setNotice(null);
     setActiveFeature("edit");
+  }
+
+  function onUpdateCredential(event: FormEvent) {
+    event.preventDefault();
+    const password = editPassword.trim();
+    const errors: string[] = [];
+    if (password) {
+      errors.push(...passwordPolicyErrors(password));
+      if (password !== editPasswordConfirm.trim()) {
+        errors.push("Password and confirm password must match.");
+      }
+    } else if (editPasswordConfirm.trim()) {
+      errors.push("Enter the password before confirming it.");
+    }
+    setEditPasswordErrors(errors);
+    if (errors.length > 0) {
+      return;
+    }
+    update.mutate();
   }
 
   function quickStatus(row: PlatformCredential, status: "ACTIVE" | "DISABLED") {
@@ -450,8 +564,13 @@ export function PlatformCredentials() {
           [
             {
               id: "create-company",
-              title: "Create company",
+              title: "Register company",
               description: "Create",
+            },
+            {
+              id: "edit-company",
+              title: "Edit company",
+              description: "Identity",
             },
             {
               id: "add",
@@ -473,7 +592,12 @@ export function PlatformCredentials() {
           ] satisfies FeatureTile[]
         }
         activeId={activeFeature}
-        onSelect={setActiveFeature}
+        onSelect={(id) => {
+          setActiveFeature(id);
+          if (id === "edit-company" && selectedCompany) {
+            loadCompanyForEdit(selectedCompany);
+          }
+        }}
       />
 
       {notice && (
@@ -487,63 +611,90 @@ export function PlatformCredentials() {
 
       <FeatureDialog
         open={activeFeature === "create-company"}
-        title="Create company"
+        title="Register company"
+        description="Company identity and administrator login."
         onClose={() => setActiveFeature(null)}
-        wide
+        extraWide
       >
-        <form className="form-grid" onSubmit={onCreateCompany}>
+        <form className="form-grid register-company-form" onSubmit={onCreateCompany} noValidate>
           <label className="field">
-            <span>Legal company name</span>
+            <span>Company name</span>
             <input
               value={companyLegalName}
               onChange={(event) => setCompanyLegalName(event.target.value)}
               required
               minLength={2}
+              autoComplete="organization"
             />
           </label>
-          <label className="field">
+          <div className="field">
+            <label>
+              <span>EIN</span>
+              <input
+                value={companyEin}
+                onChange={(event) => setCompanyEin(formatEin(event.target.value))}
+                required
+                inputMode="numeric"
+                placeholder="XX-XXXXXXX"
+                aria-label="EIN"
+                aria-describedby="register-ein-hint"
+              />
+            </label>
+            <small id="register-ein-hint" className="field-hint">
+              US Employer Identification Number
+            </small>
+          </div>
+          <label className="field form-span">
             <span>Display name (optional)</span>
             <input
               value={companyDisplayName}
               onChange={(event) => setCompanyDisplayName(event.target.value)}
               minLength={2}
-              placeholder="Defaults to legal name"
+              placeholder="Defaults to company name"
             />
           </label>
           <label className="field">
-            <span>Slug (optional)</span>
-            <input
-              value={companySlug}
-              onChange={(event) => setCompanySlug(event.target.value.toLowerCase())}
-              minLength={3}
-              pattern="[a-z0-9-]+"
-              placeholder="Auto-generated from name"
-            />
-          </label>
-          <label className="field">
-            <span>First admin name (optional)</span>
+            <span>Admin name</span>
             <input
               value={companyAdminName}
               onChange={(event) => setCompanyAdminName(event.target.value)}
               minLength={2}
+              autoComplete="name"
             />
           </label>
           <label className="field">
-            <span>First admin email (optional)</span>
+            <span>Email</span>
             <input
               type="email"
               value={companyAdminEmail}
               onChange={(event) => setCompanyAdminEmail(event.target.value)}
+              autoComplete="username"
             />
           </label>
+          <div className="field">
+            <label>
+              <span>Password</span>
+              <input
+                type="password"
+                value={companyAdminPassword}
+                onChange={(event) => setCompanyAdminPassword(event.target.value)}
+                placeholder={PASSWORD_HINT}
+                autoComplete="new-password"
+                aria-label="Password"
+                aria-describedby="register-password-hint"
+              />
+            </label>
+            <small id="register-password-hint" className="field-hint">
+              {PASSWORD_HINT}
+            </small>
+          </div>
           <label className="field">
-            <span>Admin password (optional)</span>
+            <span>Confirm password</span>
             <input
               type="password"
-              minLength={8}
-              value={companyAdminPassword}
-              onChange={(event) => setCompanyAdminPassword(event.target.value)}
-              placeholder="Leave blank to invite"
+              value={companyAdminPasswordConfirm}
+              onChange={(event) => setCompanyAdminPasswordConfirm(event.target.value)}
+              autoComplete="new-password"
             />
           </label>
           <label className="checkbox form-span">
@@ -555,12 +706,88 @@ export function PlatformCredentials() {
             />
             <span>Send enrollment email when admin email is set without a password</span>
           </label>
+          {companyFormErrors.length > 0 && (
+            <ul className="error form-span field-errors" role="alert">
+              {companyFormErrors.map((message) => (
+                <li key={message}>{message}</li>
+              ))}
+            </ul>
+          )}
           {createCompany.error && (
             <p className="error form-span">{(createCompany.error as Error).message}</p>
           )}
           <div className="form-actions form-span">
             <button type="submit" disabled={createCompany.isPending || !companyLegalName.trim()}>
-              {createCompany.isPending ? "Creating…" : "Create company"}
+              {createCompany.isPending ? "Registering…" : "Register company"}
+            </button>
+          </div>
+        </form>
+      </FeatureDialog>
+
+      <FeatureDialog
+        open={activeFeature === "edit-company"}
+        title="Edit company"
+        description="Update company name and EIN. Change administrator email and password from Company credentials."
+        onClose={() => setActiveFeature(null)}
+        extraWide
+      >
+        <form className="form-grid register-company-form" onSubmit={onUpdateCompany} noValidate>
+          <label className="field form-span">
+            <span>Company</span>
+            <select
+              value={editCompanyId ? companies.find((row) => row.id === editCompanyId)?.slug ?? "" : ""}
+              onChange={(event) => loadCompanyForEdit(event.target.value)}
+              required
+            >
+              <option value="">Select company</option>
+              {companies.map((company) => (
+                <option key={company.id} value={company.slug}>
+                  {company.name}
+                  {company.ein ? ` · EIN ${company.ein}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Company name</span>
+            <input
+              value={editCompanyLegalName}
+              onChange={(event) => setEditCompanyLegalName(event.target.value)}
+              required
+              minLength={2}
+            />
+          </label>
+          <label className="field">
+            <span>EIN</span>
+            <input
+              value={editCompanyEin}
+              onChange={(event) => setEditCompanyEin(formatEin(event.target.value))}
+              required
+              inputMode="numeric"
+              placeholder="XX-XXXXXXX"
+            />
+          </label>
+          <label className="field form-span">
+            <span>Display name</span>
+            <input
+              value={editCompanyDisplayName}
+              onChange={(event) => setEditCompanyDisplayName(event.target.value)}
+              minLength={2}
+            />
+          </label>
+          {editCompanyErrors.length > 0 && (
+            <ul className="error form-span field-errors" role="alert">
+              {editCompanyErrors.map((message) => (
+                <li key={message}>{message}</li>
+              ))}
+            </ul>
+          )}
+          {updateCompany.error && (
+            <p className="error form-span">{(updateCompany.error as Error).message}</p>
+          )}
+          <div className="form-actions form-span">
+            <button type="submit" disabled={updateCompany.isPending || !editCompanyId}>
+              {updateCompany.isPending ? "Saving…" : "Save company"}
             </button>
           </div>
         </form>
@@ -690,13 +917,7 @@ export function PlatformCredentials() {
       >
       {editing && (
         <section>
-          <form
-            className="form-grid"
-            onSubmit={(event) => {
-              event.preventDefault();
-              update.mutate();
-            }}
-          >
+          <form className="form-grid" onSubmit={onUpdateCredential} noValidate>
             <label className="field">
               <span>Full name</span>
               <input value={editName} onChange={(event) => setEditName(event.target.value)} required />
@@ -735,16 +956,39 @@ export function PlatformCredentials() {
                 <option value="INVITED">Invited</option>
               </select>
             </label>
+            <div className="field">
+              <label>
+                <span>Password</span>
+                <input
+                  type="password"
+                  value={editPassword}
+                  onChange={(event) => setEditPassword(event.target.value)}
+                  placeholder="Leave blank to keep current"
+                  autoComplete="new-password"
+                  aria-label="Password"
+                  aria-describedby="edit-password-hint"
+                />
+              </label>
+              <small id="edit-password-hint" className="field-hint">
+                {PASSWORD_HINT}
+              </small>
+            </div>
             <label className="field">
-              <span>Reset password (optional)</span>
+              <span>Confirm password</span>
               <input
                 type="password"
-                minLength={8}
-                value={editPassword}
-                onChange={(event) => setEditPassword(event.target.value)}
-                placeholder="Leave blank to keep current"
+                value={editPasswordConfirm}
+                onChange={(event) => setEditPasswordConfirm(event.target.value)}
+                autoComplete="new-password"
               />
             </label>
+            {editPasswordErrors.length > 0 && (
+              <ul className="error form-span field-errors" role="alert">
+                {editPasswordErrors.map((message) => (
+                  <li key={message}>{message}</li>
+                ))}
+              </ul>
+            )}
             {update.error && <p className="error form-span">{(update.error as Error).message}</p>}
             <div className="button-row form-span">
               <button type="submit" disabled={update.isPending || remove.isPending}>

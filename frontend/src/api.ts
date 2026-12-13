@@ -1787,7 +1787,9 @@ export function updateStaffMember(
 export type PlatformTenant = {
   id: string;
   slug: string;
+  legal_name: string;
   display_name: string;
+  ein: string | null;
   status: string;
 };
 
@@ -1828,6 +1830,7 @@ export type PlatformTenantCreateResult = {
 export function createPlatformTenant(payload: {
   legal_name: string;
   display_name?: string;
+  ein: string;
   slug?: string;
   timezone?: string;
   locale?: string;
@@ -1839,6 +1842,20 @@ export function createPlatformTenant(payload: {
 }): Promise<PlatformTenantCreateResult> {
   return request("/platform/tenants", {
     method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updatePlatformTenant(
+  tenantId: string,
+  payload: {
+    legal_name?: string;
+    display_name?: string;
+    ein?: string;
+  },
+): Promise<PlatformTenant> {
+  return request(`/platform/tenants/${tenantId}`, {
+    method: "PATCH",
     body: JSON.stringify(payload),
   });
 }

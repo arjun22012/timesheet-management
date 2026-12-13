@@ -76,9 +76,18 @@ def _slugify(name: str) -> str:
     return slug
 
 
-def reserve_slug(db: Session, name: str) -> str:
-    base = _slugify(name)
-    candidate = base
+def slug_from_ein(ein: str) -> str:
+    digits = re.sub(r"\D", "", ein)
+    if len(digits) == 9:
+        return f"ein-{digits}"
+    return _slugify(ein)
+
+
+def reserve_slug(db: Session, name: str, *, preferred: str | None = None) -> str:
+    base = preferred or _slugify(name)
+    if len(base) < 3 or base in RESERVED_SLUGS:
+        base = _slugify(name)
+    candidate = base[:63]
     index = 2
     while db.scalar(select(Tenant.id).where(Tenant.slug == candidate)) is not None:
         suffix = f"-{index}"
