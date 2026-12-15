@@ -3189,19 +3189,20 @@ a.staff-user:hover .staff-user-name {
   gap: 0.4rem;
 }
 .consultant-tabs button {
-  background: var(--surface-elevated);
-  border: 1px solid var(--line);
+  background: var(--surface-elevated) !important;
+  border: 1px solid var(--line) !important;
   border-radius: var(--radius-sm);
-  color: var(--ink-muted);
+  box-shadow: none !important;
+  color: var(--ink-muted) !important;
   cursor: pointer;
   font-size: 0.92rem;
   font-weight: 600;
   padding: 0.55rem 0.95rem;
 }
 .consultant-tabs button.active {
-  background: var(--action-soft);
-  border-color: #bcd0e6;
-  color: var(--action);
+  background: var(--action-soft) !important;
+  border-color: #bcd0e6 !important;
+  color: var(--action) !important;
 }
 .consultant-filters {
   align-items: end;
