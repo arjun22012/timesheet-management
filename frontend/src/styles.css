@@ -2561,14 +2561,14 @@ input.field-locked[type="date"] {
 }
 .feature-dialog-panel.is-xl {
   max-height: min(92vh, 58rem);
-  max-width: min(52rem, calc(100vw - 1.25rem));
+  max-width: min(68rem, calc(100vw - 1.25rem));
 }
 .feature-dialog-panel.is-xl .feature-dialog-title {
   font-size: 1.55rem;
 }
 .feature-dialog-panel.is-xl .feature-dialog-subtitle {
   font-size: 1.05rem;
-  max-width: 44rem;
+  max-width: 56rem;
 }
 .feature-dialog-panel.is-xl .feature-dialog-head {
   padding: 1.45rem 1.7rem 1.2rem;
