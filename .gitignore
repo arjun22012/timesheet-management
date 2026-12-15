@@ -1,6 +1,11 @@
 .env
 .env.local
 .neon
+# Local Postgres install helpers / secrets (never commit)
+var/_pg_*.txt
+var/pg-*.zip
+var/pg-*.7z
+var/pg-*.exe
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
