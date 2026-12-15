@@ -542,6 +542,10 @@ footer span:first-child {
   font-weight: var(--weight-semibold);
 }
 .page-stack { display: grid; gap: 1.25rem; }
+.employee360-directory-groups {
+  display: grid;
+  gap: 1.35rem;
+}
 .table-wrap { overflow-x: auto; }
 
 .record-summary { margin-top: 1.5rem; }

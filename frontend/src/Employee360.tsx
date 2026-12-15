@@ -60,6 +60,66 @@ type PersonRow = {
   worker: Worker | null;
 };
 
+/** Administration first, then employees/consultants — stable ranks within each group. */
+const ADMINISTRATION_ROLE_RANK: Record<string, number> = {
+  COMPANY_ADMIN: 0,
+  OPERATIONS_MANAGER: 1,
+  FINANCE_MANAGER: 2,
+  COMPLIANCE_MANAGER: 3,
+  TIMESHEET_APPROVER: 4,
+  CLIENT_REVIEWER: 5,
+};
+
+const EMPLOYEE_ROLE_CODES = new Set([
+  "WORKER",
+  "CONSULTANT",
+  "PERMANENT_CONSULTANT",
+  "CLIENT_WORKER",
+  "EMPLOYEE",
+]);
+
+const ADMIN_PERMISSION_HINTS = new Set([
+  "users.manage",
+  "company.configure",
+  "accounts.manage",
+  "audit.read",
+  "roles.manage",
+]);
+
+function personRoleCode(person: PersonRow): string {
+  return (person.membership?.role_code || person.membership?.role || "").trim().toUpperCase();
+}
+
+function isAdministrationPerson(person: PersonRow): boolean {
+  if (!person.membership) return false;
+  const code = personRoleCode(person);
+  if (code in ADMINISTRATION_ROLE_RANK) return true;
+  if (EMPLOYEE_ROLE_CODES.has(code)) return false;
+  const label = (person.membership.role_label || person.membership.role || "").toLowerCase();
+  if (
+    /\b(administrator|accountant|finance|compliance|operations manager|approver)\b/.test(label)
+  ) {
+    return true;
+  }
+  if (/\b(worker|consultant|employee)\b/.test(label)) return false;
+  const permissions = person.membership.permissions ?? [];
+  return permissions.some((item) => ADMIN_PERMISSION_HINTS.has(item.toLowerCase()));
+}
+
+function comparePeopleByRoleGroup(a: PersonRow, b: PersonRow): number {
+  const aAdmin = isAdministrationPerson(a);
+  const bAdmin = isAdministrationPerson(b);
+  if (aAdmin !== bAdmin) return aAdmin ? -1 : 1;
+  if (aAdmin) {
+    const aRank = ADMINISTRATION_ROLE_RANK[personRoleCode(a)] ?? 40;
+    const bRank = ADMINISTRATION_ROLE_RANK[personRoleCode(b)] ?? 40;
+    if (aRank !== bRank) return aRank - bRank;
+  }
+  const byName = a.displayName.localeCompare(b.displayName, "en-US", { sensitivity: "base" });
+  if (byName !== 0) return byName;
+  return a.email.localeCompare(b.email, "en-US", { sensitivity: "base" });
+}
+
 function formatStatus(status: string | null | undefined): string {
   if (!status) return "Not invited";
   const normalized = status.toUpperCase();
@@ -182,9 +242,7 @@ function mergePeople(staff: StaffMember[] | undefined, workers: Worker[] | undef
     }
   }
 
-  return [...byEmail.values()].sort((a, b) =>
-    a.displayName.localeCompare(b.displayName, "en-US", { sensitivity: "base" }),
-  );
+  return [...byEmail.values()].sort(comparePeopleByRoleGroup);
 }
 
 export function Employee360() {
@@ -274,6 +332,60 @@ export function Employee360() {
         (person.worker?.employee_number || "").toLowerCase().includes(q),
     );
   }, [filter, people]);
+
+  const administrationPeople = useMemo(
+    () => filteredPeople.filter((person) => isAdministrationPerson(person)),
+    [filteredPeople],
+  );
+  const employeePeople = useMemo(
+    () => filteredPeople.filter((person) => !isAdministrationPerson(person)),
+    [filteredPeople],
+  );
+
+  function renderPersonRow(person: PersonRow) {
+    return (
+      <FeatureRecordRow
+        key={person.key}
+        title={person.displayName}
+        meta={[
+          { label: "Email", value: person.email },
+          {
+            label: "Login",
+            value: formatStatus(person.membership?.status),
+          },
+          {
+            label: "Role",
+            value: person.membership?.role_label || person.membership?.role || "—",
+          },
+          { label: "HR", value: formatHrStatus(person.worker) },
+          ...(person.worker?.employee_number
+            ? [{ label: "Emp #", value: person.worker.employee_number }]
+            : []),
+        ]}
+        actions={
+          <>
+            <button type="button" className="ghost-ink" onClick={() => openPerson(person)}>
+              Open 360
+            </button>
+            {canInvite && !person.membership && (
+              <button type="button" onClick={() => startInviteFor(person)}>
+                Invite
+              </button>
+            )}
+            {canInvite && person.membership?.status === "INVITED" && (
+              <button
+                type="button"
+                disabled={resend.isPending}
+                onClick={() => resend.mutate(person.membership!.membership_id)}
+              >
+                Resend
+              </button>
+            )}
+          </>
+        }
+      />
+    );
+  }
 
   const tiles = useMemo((): FeatureTile[] => {
     const next: FeatureTile[] = [
@@ -476,7 +588,8 @@ export function Employee360() {
         <div className="form-section-heading">
           <h2>Directory</h2>
           <p className="muted">
-            Combined login invites and workforce employees. Click a person to open their 360 view.
+            Administration roles first, then employees and consultants. Click a person to open their
+            360 view.
           </p>
         </div>
         <div className="form-grid" style={{ marginBottom: "0.75rem" }}>
@@ -499,50 +612,18 @@ export function Employee360() {
           </p>
         )}
         {filteredPeople.length > 0 && (
-          <FeatureRecordList label="People">
-            {filteredPeople.map((person) => (
-              <FeatureRecordRow
-                key={person.key}
-                title={person.displayName}
-                meta={[
-                  { label: "Email", value: person.email },
-                  {
-                    label: "Login",
-                    value: formatStatus(person.membership?.status),
-                  },
-                  {
-                    label: "Role",
-                    value: person.membership?.role_label || person.membership?.role || "—",
-                  },
-                  { label: "HR", value: formatHrStatus(person.worker) },
-                  ...(person.worker?.employee_number
-                    ? [{ label: "Emp #", value: person.worker.employee_number }]
-                    : []),
-                ]}
-                actions={
-                  <>
-                    <button type="button" className="ghost-ink" onClick={() => openPerson(person)}>
-                      Open 360
-                    </button>
-                    {canInvite && !person.membership && (
-                      <button type="button" onClick={() => startInviteFor(person)}>
-                        Invite
-                      </button>
-                    )}
-                    {canInvite && person.membership?.status === "INVITED" && (
-                      <button
-                        type="button"
-                        disabled={resend.isPending}
-                        onClick={() => resend.mutate(person.membership!.membership_id)}
-                      >
-                        Resend
-                      </button>
-                    )}
-                  </>
-                }
-              />
-            ))}
-          </FeatureRecordList>
+          <div className="employee360-directory-groups">
+            {administrationPeople.length > 0 && (
+              <FeatureRecordList label="Administration">
+                {administrationPeople.map((person) => renderPersonRow(person))}
+              </FeatureRecordList>
+            )}
+            {employeePeople.length > 0 && (
+              <FeatureRecordList label="Employees & consultants">
+                {employeePeople.map((person) => renderPersonRow(person))}
+              </FeatureRecordList>
+            )}
+          </div>
         )}
         {notice && !inviteLink && (
           <p className="success-note" role="status">
