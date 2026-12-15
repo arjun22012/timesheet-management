@@ -585,7 +585,6 @@ export function Employee360() {
   return (
     <section className="page-stack">
       <div className="page-heading">
-        <p className="eyebrow">People</p>
         <h1>Employee 360</h1>
       </div>
 
@@ -601,10 +600,6 @@ export function Employee360() {
       <div className="gft-surface card form-section">
         <div className="form-section-heading">
           <h2>Directory</h2>
-          <p className="muted">
-            Administration roles first, then employees and consultants. Click a person to open their
-            360 view.
-          </p>
         </div>
         <div className="form-grid" style={{ marginBottom: "0.75rem" }}>
           <label className="field form-span">
@@ -748,7 +743,6 @@ export function Employee360() {
             <section className="gft-surface card form-section">
               <div className="form-section-heading">
                 <h2>1. Credential & invite</h2>
-                <p className="muted">Login membership for this work email.</p>
               </div>
               <dl className="feature-record-meta">
                 <div className="feature-record-meta-item">
@@ -937,8 +931,7 @@ export function Employee360() {
               </form>
             ) : (
               <p className="muted">
-                Workforce employee details are only collected for consultants and workforce
-                employees — not for administration or accounting roles.
+                HR details apply to consultants and workforce employees only.
               </p>
             )}
           </div>

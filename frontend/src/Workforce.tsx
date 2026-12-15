@@ -419,10 +419,7 @@ function DocumentUpload({
     <section className="gft-surface card form-section upload-card">
       <div className="form-section-heading">
         <h2>Identity document upload</h2>
-        <p className="muted">
-          Upload passport or visa photos (JPEG/PNG) or PDF up to 20 MB. Extraction proposes name,
-          DOB, numbers, nationality, and expiry — review and apply before anything is saved.
-        </p>
+        <p className="muted">JPEG/PNG/PDF up to 20 MB. Review extracted fields before apply.</p>
       </div>
       <div className="form-grid">
         <Field label={ownerLabel}>
@@ -759,13 +756,11 @@ function EmployeeOnboarding() {
     return (
       <section className="onboarding-flow page-stack">
         <div className="page-heading">
-          <p className="eyebrow">Workforce</p>
           <h1>Employee compliance</h1>
         </div>
         <div className="gft-surface card form-section">
           <div className="form-section-heading">
             <h2>1. Employee directory</h2>
-            <p className="muted">Active and draft workforce records available for compliance review.</p>
           </div>
           {workers.isLoading && <p className="muted">Loading employees…</p>}
           {workers.error && <p className="error">{(workers.error as Error).message}</p>}
@@ -803,7 +798,6 @@ function EmployeeOnboarding() {
   return (
     <section className="onboarding-flow page-stack">
       <div className="page-heading">
-        <p className="eyebrow">Workforce</p>
         <h1>Employee onboarding</h1>
       </div>
 
@@ -959,7 +953,6 @@ function EmployeeOnboarding() {
       >
         <FormSection
           title="Quick create"
-          description="Employee number, names, and work email are enough. Draft uses USA address and PENDING passport/visa — enrich later."
         >
           <Field label="Employee number">
             <input {...form.register("employee_number")} data-testid="worker-employee-number" />
@@ -1325,7 +1318,6 @@ function ProjectOnboarding() {
   return (
     <section className="onboarding-flow page-stack">
       <div className="page-heading">
-        <p className="eyebrow">Workforce</p>
         <h1>Projects</h1>
       </div>
       <FeatureHub

@@ -11,7 +11,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, NavLink, useLocation, useNavigate, useParams } from "react-router";
 
 import {
-  fetchAuthStatus,
   forgotPassword,
   listMemberships,
   login,
@@ -157,7 +156,6 @@ function LoginForm() {
   const navigate = useNavigate();
   const location = useLocation();
   const { session, loginWithPassword } = useAuth();
-  const status = useQuery({ queryKey: ["auth-status"], queryFn: fetchAuthStatus });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -188,12 +186,7 @@ function LoginForm() {
   return (
     <section className="login-layout">
       <div className="page-heading">
-        <p className="eyebrow">GFT Connect</p>
         <h1>Sign in</h1>
-        <p>
-          Sign in with your enrolled corporate email and password. New users receive a secure
-          enrollment link from their company administrator.
-        </p>
       </div>
       <form className="gft-surface card form-grid login-form" onSubmit={onSubmit} noValidate>
         <label className="field">
@@ -231,12 +224,6 @@ function LoginForm() {
           New company? <Link to="/">Submit an application</Link>
         </p>
       </form>
-      {status.data && (
-        <p className="muted">
-          {status.data.app_name} · enrollment via invitation · super admin{" "}
-          <code>{status.data.super_admin_email}</code>
-        </p>
-      )}
     </section>
   );
 }
@@ -278,9 +265,7 @@ export function ForgotPasswordPage() {
   return (
     <section className="login-layout">
       <div className="page-heading">
-        <p className="eyebrow">GFT Connect</p>
         <h1>Forgot password</h1>
-        <p>Enter your work email and we will send a one-time reset link if an account exists.</p>
       </div>
       <form className="gft-surface card form-grid login-form" onSubmit={onSubmit} noValidate>
         <label className="field">
@@ -361,9 +346,7 @@ export function ResetPasswordPage() {
   return (
     <section className="login-layout">
       <div className="page-heading">
-        <p className="eyebrow">GFT Connect</p>
         <h1>Choose a new password</h1>
-        <p>This link works once. After saving, you will be signed in automatically.</p>
       </div>
       <form className="gft-surface card form-grid login-form" onSubmit={onSubmit} noValidate>
         <label className="field">

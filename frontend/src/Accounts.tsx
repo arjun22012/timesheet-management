@@ -120,10 +120,6 @@ function BillingBootstrapWizard({
     <div className="gft-surface card form-section empty-state" data-testid="billing-bootstrap-wizard">
       <div className="form-section-heading">
         <h2>First-run billing setup</h2>
-        <p className="muted">
-          Create a legal entity, project billing terms, and assignment rates before calculating
-          invoices from approved timesheets.
-        </p>
       </div>
       <ol className="billing-wizard-progress" aria-label="Billing setup progress">
         <li className={step === 1 ? "is-current" : step > 1 ? "is-done" : undefined}>
@@ -676,9 +672,7 @@ export function Accounts() {
     return (
       <section className="page-stack">
         <div className="page-heading">
-          <p className="eyebrow">Accounts receivable</p>
           <h1>Invoices and payments</h1>
-          <p>Sign in to view billing for your company workspace.</p>
         </div>
       </section>
     );
@@ -688,7 +682,6 @@ export function Accounts() {
     return (
       <section className="page-stack">
         <div className="page-heading">
-          <p className="eyebrow">Accounts receivable</p>
           <h1>Invoices and payments</h1>
           <p>Your role does not include accounts access for this workspace.</p>
           <p className="session-inline">Signed in as {email}</p>
@@ -700,7 +693,6 @@ export function Accounts() {
   return (
     <section className="page-stack">
       <div className="page-heading">
-        <p className="eyebrow">Accounts receivable</p>
         <h1>Invoices and payments</h1>
         <p className="session-inline">Signed in as {email}</p>
       </div>
@@ -1123,10 +1115,6 @@ export function Accounts() {
           title="Billing setup"
           onClose={() => setActiveFeature(null)}
         >
-          <p className="muted">
-            {entities.data?.length ?? 0} legal entity record(s), {projects.data?.length ?? 0}{" "}
-            project(s), {assignments.data?.length ?? 0} assignment(s).
-          </p>
           <div className="button-row">
             <button
               type="button"

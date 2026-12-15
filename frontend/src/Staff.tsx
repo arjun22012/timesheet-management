@@ -453,7 +453,6 @@ export function Staff() {
   return (
     <section className="page-stack">
       <div className="page-heading">
-        <p className="eyebrow">Administration</p>
         <h1>User management</h1>
       </div>
 

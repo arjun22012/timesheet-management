@@ -171,7 +171,6 @@ export function PlatformAdmin() {
   return (
     <section className="page-stack platform-admin-page">
       <div className="page-heading">
-        <p className="eyebrow">Platform administration</p>
         <h1>User credentials</h1>
       </div>
 

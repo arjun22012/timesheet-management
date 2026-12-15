@@ -266,10 +266,6 @@ export function Home() {
 
       <header className="staff-welcome">
         <h1>Welcome {displayName},</h1>
-        <p>
-          GFT Connect is your workforce hub for timesheets, documents, and day-to-day operations.
-          Open items below need your attention — start with any overdue timesheet period.
-        </p>
       </header>
 
       <div className="staff-home-grid">
@@ -277,10 +273,6 @@ export function Home() {
           <header className="home-panel-head">
             <h2>Timesheet</h2>
           </header>
-          <p className="home-panel-lead">
-            This section lists open and rejected timesheets that still need to be submitted. Click a
-            time period to open the sheet and complete it.
-          </p>
           {dashboard.isLoading && (
             <p className="muted home-panel-pad">Loading timesheets…</p>
           )}
@@ -342,7 +334,7 @@ export function Home() {
               <h2>Tasks</h2>
             </header>
             {tasks.length === 0 ? (
-              <EmptyIllustration label="No Data to display." />
+              <EmptyIllustration label="No tasks." />
             ) : (
               <div className="home-table-wrap">
                 <table className="home-table">
@@ -391,7 +383,7 @@ export function Home() {
               </ul>
             ) : (
               !announcements.isLoading && (
-                <p className="announce-empty">No Announcements to Display.</p>
+                <p className="announce-empty">No announcements.</p>
               )
             )}
           </section>

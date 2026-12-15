@@ -57,7 +57,6 @@ export function Audit() {
   return (
     <section className="page-stack">
       <div className="page-heading">
-        <p className="eyebrow">Governance</p>
         <h1>Audit log</h1>
       </div>
 

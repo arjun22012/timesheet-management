@@ -289,12 +289,6 @@ function Editor({
               <dd>{hoursFromMinutes(liveTotal)}</dd>
             </div>
           </dl>
-          {editable ? (
-            <p className="muted">
-              Enter the number of hours for each weekday, optionally attach a PDF, then save and
-              submit.
-            </p>
-          ) : null}
           {defaultProjectCode ? (
             <p className="muted">Project: {defaultProjectCode}</p>
           ) : null}
@@ -985,9 +979,7 @@ export function Timesheets() {
     return (
       <section className="page-stack">
         <div className="page-heading">
-          <p className="eyebrow">Time operations</p>
           <h1>Timesheet workspace</h1>
-          <p>Sign in to view or submit timesheets for your company workspace.</p>
         </div>
       </section>
     );
@@ -996,7 +988,6 @@ export function Timesheets() {
   return (
     <section className="page-stack">
       <div className="page-heading">
-        <p className="eyebrow">Time operations</p>
         <h1>{isEmployee ? "My timesheets" : "Timesheet workspace"}</h1>
         <p className="session-inline">Signed in as {userEmail}</p>
       </div>
@@ -1253,10 +1244,7 @@ export function Timesheets() {
         description={`Generate ${generateModeLabel} timesheets for ${generateWho} covering ${generatePeriodText}.`}
         onClose={() => setGenerateConfirmOpen(false)}
       >
-        <p>
-          About {eligibleGenerateCount} employee(s) with active setups will be included.{" "}
-          {generateSheetHint}
-        </p>
+        <p>About {eligibleGenerateCount} employee(s) with active setups will be included.</p>
         <div className="button-row">
           <button type="button" disabled={generate.isPending} onClick={runGenerate}>
             {generate.isPending ? "Generating…" : "Confirm generate"}

@@ -607,19 +607,11 @@ export function PlatformCredentials() {
     );
   }
 
-  const selectedLabel =
-    companies.find((company) => company.slug === selectedCompany)?.name ?? "all companies";
-
   return (
     <div className="page-stack platform-credentials">
       <section className="gft-surface card form-section platform-filter-card" aria-label="Company filter">
         <div className="form-section-heading">
           <h2>Company filter</h2>
-          <p className="muted">
-            {countLabel(companies.length, "company", "companies")} ·{" "}
-            {countLabel((credentials.data ?? []).length, "user", "users")}. Select a company to
-            narrow both lists below.
-          </p>
         </div>
         {(tenants.isLoading || credentials.isLoading) && <p className="muted">Loading companies…</p>}
         {(tenants.error || credentials.error) && (
@@ -671,31 +663,23 @@ export function PlatformCredentials() {
             {
               id: "create-company",
               title: "Register company",
-              description: "Create",
-              meta: " ",
             },
             {
               id: "edit-company",
               title: "Edit company",
-              description: "Identity",
-              meta: " ",
             },
             {
               id: "add",
               title: "Add user",
-              description: "Invite",
-              meta: " ",
             },
             {
               id: "admins",
               title: "Company credentials",
-              description: "Admins",
               meta: countLabel(companyAdmins.length, "user", "users"),
             },
             {
               id: "employees",
               title: "Employee list",
-              description: "Members",
               meta: countLabel(employees.length, "user", "users"),
             },
           ] satisfies FeatureTile[]
@@ -721,7 +705,6 @@ export function PlatformCredentials() {
       <FeatureDialog
         open={activeFeature === "create-company"}
         title="Register company"
-        description="Company identity and administrator login."
         onClose={() => setActiveFeature(null)}
         extraWide
       >
@@ -838,7 +821,6 @@ export function PlatformCredentials() {
       <FeatureDialog
         open={activeFeature === "edit-company"}
         title="Edit company"
-        description="Update legal name, alias, and EIN. Administrator email and password are edited from Company credentials → Edit user."
         onClose={() => setActiveFeature(null)}
         extraWide
       >
@@ -987,18 +969,6 @@ export function PlatformCredentials() {
       <FeatureDialog
         open={activeFeature === "admins"}
         title="Company credentials"
-        description={
-          selectedCompany
-            ? (() => {
-                const company = companyForSlug(selectedCompany);
-                if (!company) return `Showing ${selectedLabel}.`;
-                const parts = [company.legalName];
-                if (company.name !== company.legalName) parts.push(`Alias: ${company.name}`);
-                if (company.ein) parts.push(`EIN ${company.ein}`);
-                return parts.join(" · ");
-              })()
-            : "Administrator logins across companies. Use Edit company for legal name, alias, and EIN."
-        }
         onClose={() => setActiveFeature(null)}
         extraWide
         panelClassName="is-credentials-sheet"
@@ -1036,18 +1006,6 @@ export function PlatformCredentials() {
       <FeatureDialog
         open={activeFeature === "employees"}
         title="Employee list"
-        description={
-          selectedCompany
-            ? (() => {
-                const company = companyForSlug(selectedCompany);
-                if (!company) return `Showing ${selectedLabel}.`;
-                const parts = [company.legalName];
-                if (company.name !== company.legalName) parts.push(`Alias: ${company.name}`);
-                if (company.ein) parts.push(`EIN ${company.ein}`);
-                return parts.join(" · ");
-              })()
-            : "Member logins across companies."
-        }
         onClose={() => setActiveFeature(null)}
         extraWide
         panelClassName="is-credentials-sheet"
@@ -1064,25 +1022,6 @@ export function PlatformCredentials() {
       <FeatureDialog
         open={activeFeature === "edit" && Boolean(editing)}
         title="Edit user"
-        description={
-          editing
-            ? (() => {
-                const company = companyForSlug(editing.tenant_slug);
-                const companyLabel = company
-                  ? [
-                      company.legalName,
-                      company.name !== company.legalName ? `Alias: ${company.name}` : null,
-                      company.ein ? `EIN ${company.ein}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")
-                  : editing.tenant_name;
-                return [editing.display_name, editing.email, companyLabel]
-                  .filter(Boolean)
-                  .join(" — ");
-              })()
-            : undefined
-        }
         onClose={() => {
           setEditing(null);
           setActiveFeature(null);

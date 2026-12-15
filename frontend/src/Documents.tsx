@@ -167,7 +167,6 @@ export function DocumentUpload() {
   return (
     <section className="page-stack">
       <div className="page-heading">
-        <p className="eyebrow">Document governance</p>
         <h1>Upload a document</h1>
       </div>
 
@@ -335,7 +334,6 @@ export function DocumentRepository() {
   return (
     <section className="page-stack">
       <div className="page-heading">
-        <p className="eyebrow">Document governance</p>
         <h1>Contracts repository</h1>
       </div>
 
@@ -396,22 +394,25 @@ export function DocumentRepository() {
 
         {selected && (
           <div className="stack-gap" style={{ marginTop: "1rem" }}>
-            <h3>Document governance</h3>
-            <p>
-              <code>{selected}</code>
-            </p>
-            <p>
-              Versions:{" "}
-              {versions.data
-                ?.map((item) => `v${item.version_number} (${item.original_filename})`)
-                .join(", ") || "loading"}
-            </p>
-            <p>
-              Extraction:{" "}
-              {extractions.data
-                ?.map((item) => `${item.status}, attempt ${item.attempts}`)
-                .join(", ") || "loading"}
-            </p>
+            <h3>Selected document</h3>
+            <dl className="feature-record-meta">
+              <div className="feature-record-meta-item">
+                <dt>Versions</dt>
+                <dd>
+                  {versions.data
+                    ?.map((item) => `v${item.version_number} (${item.original_filename})`)
+                    .join(", ") || "loading"}
+                </dd>
+              </div>
+              <div className="feature-record-meta-item">
+                <dt>Extraction</dt>
+                <dd>
+                  {extractions.data
+                    ?.map((item) => `${item.status}, attempt ${item.attempts}`)
+                    .join(", ") || "loading"}
+                </dd>
+              </div>
+            </dl>
             <form
               className="review-actions"
               onSubmit={(event) => {
@@ -596,7 +597,6 @@ export function DocumentSettings() {
   return (
     <section className="page-stack">
       <div className="page-heading">
-        <p className="eyebrow">Document governance</p>
         <h1>Document settings</h1>
       </div>
 

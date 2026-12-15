@@ -91,10 +91,9 @@ export function FeatureHub({ tiles, activeId, onSelect }: FeatureHubProps) {
             onPointerCancel={(event) => clearTileTilt(event.currentTarget)}
           >
             <span className="feature-hub-tile-title">{tile.title}</span>
-            {tile.description ? (
-              <span className="feature-hub-tile-desc">{tile.description}</span>
+            {tile.meta && tile.meta.trim() ? (
+              <span className="feature-hub-tile-meta">{tile.meta}</span>
             ) : null}
-            {tile.meta ? <span className="feature-hub-tile-meta">{tile.meta}</span> : null}
           </button>
         );
       })}

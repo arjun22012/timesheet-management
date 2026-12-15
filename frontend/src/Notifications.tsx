@@ -93,7 +93,6 @@ export function Notifications() {
   return (
     <section className="page-stack">
       <div className="page-heading">
-        <p className="eyebrow">Notifications</p>
         <h1>Inbox and preferences</h1>
       </div>
 

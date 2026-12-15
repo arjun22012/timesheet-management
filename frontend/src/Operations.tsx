@@ -409,7 +409,6 @@ function OnboardingPage({
   return (
     <div className="page-stack">
       <div className="page-heading">
-        <p className="eyebrow">Operations</p>
         <h1>{title}</h1>
         {subtitle ? <p>{subtitle}</p> : null}
       </div>
@@ -578,11 +577,6 @@ export function ClientsPage() {
       >
         <div className="form-section-heading form-span">
           <h2>{editingId ? "Edit client" : "Quick create"}</h2>
-          <p className="muted">
-            {editingId
-              ? "Update this client. Full body is sent on save."
-              : "Code and legal name are enough — USA address and contact defaults apply. Enrich later."}
-          </p>
         </div>
         <Field label="Client code" error={form.formState.errors.code?.message}>
           <input {...form.register("code")} data-testid="client-code" />
@@ -876,11 +870,6 @@ export function ImplementationsPage() {
       >
         <div className="form-section-heading form-span">
           <h2>{editingId ? "Edit implementation" : "Quick create"}</h2>
-          <p className="muted">
-            {editingId
-              ? "Update this implementation. Full body is sent on save."
-              : "Code and name are enough — client is optional. Tech/support defaults apply."}
-          </p>
         </div>
         <Field label="Client (optional)" error={form.formState.errors.client_id?.message}>
           <select {...form.register("client_id")} data-testid="impl-client">
@@ -1195,11 +1184,6 @@ export function VendorsPage() {
       >
         <div className="form-section-heading form-span">
           <h2>{editingId ? "Edit vendor" : "Quick create"}</h2>
-          <p className="muted">
-            {editingId
-              ? "Update this vendor. Full body is sent on save."
-              : "Code and legal name are enough — client is optional. USA/service defaults apply."}
-          </p>
         </div>
         <Field label="Client (optional)" error={form.formState.errors.client_id?.message}>
           <select
@@ -1925,10 +1909,6 @@ export function MappingPage() {
         title="How mapping works"
         onClose={() => setActiveFeature(null)}
       >
-        <p className="muted">
-          Create clients, vendors, and implementation partners independently. Use Project party
-          map to link pairs per project. Primary links dual-write onto the project for timesheets.
-        </p>
         <p className="feature-dialog-section-label">Related pages</p>
         <FeatureDialogLinks
           links={[
@@ -1946,10 +1926,6 @@ export function MappingPage() {
         onClose={() => setActiveFeature(null)}
         wide
       >
-        <p className="muted">
-          Pick a project, then link any Client ↔ Vendor, Client ↔ Implementation, or Vendor ↔
-          Implementation pair. Lists are not filtered by a forced chain.
-        </p>
         <Field label="Project">
           <select
             value={partyProjectId}
@@ -2183,7 +2159,6 @@ export function MappingPage() {
         onClose={() => setActiveFeature(null)}
         wide
       >
-        <p className="muted">Existing client–implementation links.</p>
         <FeatureManageableRecords
           label="Client–implementation maps"
           emptyMessage="No implementations yet."

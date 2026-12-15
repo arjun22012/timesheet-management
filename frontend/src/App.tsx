@@ -142,11 +142,9 @@ function CompanyOnboarding() {
   if (submitted) {
     return (
       <section className="gft-surface card success" aria-live="polite">
-        <p className="eyebrow">Application received</p>
         <h2>Thanks, {submitted.admin_name}</h2>
         <p>
-          <strong>{submitted.legal_name}</strong> is now waiting for platform review. Your reference is{" "}
-          <code>{submitted.id}</code>.
+          <strong>{submitted.legal_name}</strong> — reference <code>{submitted.id}</code>.
         </p>
       </section>
     );
@@ -155,12 +153,7 @@ function CompanyOnboarding() {
   return (
     <section>
       <div className="page-heading">
-        <p className="eyebrow">Company enrollment</p>
         <h1>Apply to GFT Connect</h1>
-        <p>
-          Submit verified company details. The GFT Connect super admin reviews applications and
-          activates your isolated workspace.
-        </p>
       </div>
       <form className="gft-surface card form-grid" onSubmit={handleSubmit((values) => mutation.mutate(values))}>
         <h2>Company identity</h2>
@@ -347,9 +340,7 @@ function InvitationAcceptance() {
   });
   return (
     <section className="gft-surface card login-form">
-      <p className="eyebrow">Secure invitation</p>
-      <h1>Enroll in GFT Connect</h1>
-      <p>Set your password to activate membership. You will sign in with this email afterward.</p>
+      <h1>Accept invitation</h1>
       <label className="field">
         <span className="field-label">Display name</span>
         <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
@@ -612,7 +603,6 @@ function App() {
           <NavLink to="/" className="brand">
             GFT <span>Connect</span>
           </NavLink>
-          <p className="brand-tagline">Workforce operations platform</p>
         </div>
         <nav aria-label="Primary" className="primary-nav">
           {navItems.map((item) => (
@@ -628,7 +618,6 @@ function App() {
       </main>
       <footer>
         <span>GFT Connect</span>
-        <span>Tenant isolation · Audit trail · Controlled enrollment</span>
       </footer>
     </div>
   );
