@@ -100,7 +100,10 @@ function isAdministrationPerson(person: PersonRow): boolean {
   if (EMPLOYEE_ROLE_CODES.has(code)) return false;
   const label = (person.membership.role_label || person.membership.role || "").toLowerCase();
   if (
-    /\b(administrator|accountant|finance|compliance|operations manager|approver)\b/.test(label)
+    /\b(administrator|accountant|finance|compliance|operations manager|approver|human resources)\b/.test(
+      label,
+    ) ||
+    /\bhr\b/.test(label)
   ) {
     return true;
   }
@@ -346,6 +349,7 @@ export function Employee360() {
   );
 
   function renderPersonRow(person: PersonRow) {
+    const showHrMeta = !isAdministrationPerson(person);
     return (
       <FeatureRecordRow
         key={person.key}
@@ -360,9 +364,13 @@ export function Employee360() {
             label: "Role",
             value: person.membership?.role_label || person.membership?.role || "—",
           },
-          { label: "HR", value: formatHrStatus(person.worker) },
-          ...(person.worker?.employee_number
-            ? [{ label: "Emp #", value: person.worker.employee_number }]
+          ...(showHrMeta
+            ? [
+                { label: "HR", value: formatHrStatus(person.worker) },
+                ...(person.worker?.employee_number
+                  ? [{ label: "Emp #", value: person.worker.employee_number }]
+                  : []),
+              ]
             : []),
         ]}
         actions={
@@ -412,7 +420,10 @@ export function Employee360() {
   const privateDetails = useQuery({
     queryKey: ["employee-360", "private", selected?.worker?.id],
     queryFn: () => getWorkerPrivate(selected!.worker!.id),
-    enabled: Boolean(selected?.worker?.id) && canReadHr,
+    enabled:
+      Boolean(selected?.worker?.id) &&
+      canReadHr &&
+      Boolean(selected && !isAdministrationPerson(selected)),
   });
 
   const form = useForm<WorkerForm>({
@@ -784,7 +795,7 @@ export function Employee360() {
                     {resend.isPending ? "Resending…" : "Resend invitation"}
                   </button>
                 )}
-                {canOpenTimesheets && selected.worker ? (
+                {canOpenTimesheets && selected.worker && !isAdministrationPerson(selected) ? (
                   <Link
                     className="ghost-ink"
                     to={`/timesheets?feature=manage&worker=${encodeURIComponent(selected.worker.id)}`}
@@ -795,134 +806,141 @@ export function Employee360() {
               </div>
             </section>
 
-            <form
-              className="onboarding-stack"
-              onSubmit={form.handleSubmit((value) => {
-                setHrNotice(null);
-                saveHr.mutate(value);
-              })}
-            >
-              <section className="gft-surface card form-section">
-                <div className="form-section-heading">
-                  <h2>2. Workforce employee details</h2>
-                  <p className="muted">
-                    {selected.worker
-                      ? "Update the HR profile linked to this email."
-                      : "No HR record yet — create one to complete onboarding."}
-                  </p>
-                </div>
-                {!canManageHr && (
-                  <p className="muted">
-                    You can review HR status here. Workforce manage permission is required to edit
-                    details.
-                  </p>
-                )}
-                {canManageHr && privateDetails.isLoading && selected.worker && (
-                  <p className="muted">Loading private HR fields…</p>
-                )}
-                {canManageHr && (
-                  <div className="form-grid">
-                    <Field label="Employee number" error={form.formState.errors.employee_number?.message}>
-                      <input {...form.register("employee_number")} />
-                    </Field>
-                    <Field label="Status">
-                      {selected?.worker?.status === "ACTIVE" ? (
-                        <>
-                          <input value="Active" disabled readOnly />
-                          <p className="muted">
-                            Active status is locked. Soft-delete from Employees to deactivate.
-                          </p>
-                        </>
-                      ) : (
-                        <select {...form.register("status")}>
-                          <option value="DRAFT">Draft</option>
-                          <option value="ACTIVE">Active</option>
-                          <option value="INACTIVE">Inactive</option>
-                        </select>
-                      )}
-                    </Field>
-                    <Field label="Legal first name">
-                      <input {...form.register("legal_first_name")} />
-                    </Field>
-                    <Field label="Legal last name">
-                      <input {...form.register("legal_last_name")} />
-                    </Field>
-                    <Field label="Preferred name">
-                      <input {...form.register("preferred_name")} />
-                    </Field>
-                    <Field label="Work email" error={form.formState.errors.work_email?.message}>
-                      <input {...form.register("work_email")} type="email" />
-                    </Field>
-                    <Field label="Phone (E.164)" error={form.formState.errors.phone?.message}>
-                      <input {...form.register("phone")} placeholder="+12125550100" />
-                    </Field>
-                    <Field label="Technology skills (comma-separated)">
-                      <input {...form.register("technology_skills_text")} />
-                    </Field>
-                    <Field label="University">
-                      <input {...form.register("university")} />
-                    </Field>
-                    <Field label="Address line 1">
-                      <input {...form.register("address_line1")} />
-                    </Field>
-                    <Field label="Address line 2">
-                      <input {...form.register("address_line2")} />
-                    </Field>
-                    <Field label="City">
-                      <input {...form.register("city")} />
-                    </Field>
-                    <Field label="State">
-                      <input {...form.register("region")} placeholder="NY" maxLength={2} />
-                    </Field>
-                    <Field label="ZIP code">
-                      <input {...form.register("postal_code")} />
-                    </Field>
-                    <Field label="Country (ISO-2)">
-                      <input {...form.register("country")} maxLength={2} />
-                    </Field>
-                    <Field label="Passport number">
-                      <input {...form.register("passport_number")} autoComplete="off" />
-                    </Field>
-                    <Field label="Passport expiry">
-                      <input {...form.register("passport_expiry_date")} type="date" />
-                    </Field>
-                    <Field label="Visa status">
-                      <input {...form.register("visa_status")} />
-                    </Field>
-                    <Field label="Visa expiry">
-                      <input {...form.register("visa_expiry_date")} type="date" />
-                    </Field>
-                    {saveHr.error && (
-                      <p className="error form-span" role="alert">
-                        {(saveHr.error as Error).message}
-                      </p>
-                    )}
-                    {hrNotice && (
-                      <p className="success-note form-span" role="status">
-                        {hrNotice}
-                      </p>
-                    )}
-                    <div className="form-actions form-span">
-                      <button type="submit" disabled={saveHr.isPending}>
-                        {saveHr.isPending
-                          ? "Saving…"
-                          : selected.worker
-                            ? "Save employee details"
-                            : "Create employee record"}
-                      </button>
-                    </div>
+            {!isAdministrationPerson(selected) ? (
+              <form
+                className="onboarding-stack"
+                onSubmit={form.handleSubmit((value) => {
+                  setHrNotice(null);
+                  saveHr.mutate(value);
+                })}
+              >
+                <section className="gft-surface card form-section">
+                  <div className="form-section-heading">
+                    <h2>2. Workforce employee details</h2>
+                    <p className="muted">
+                      {selected.worker
+                        ? "Update the HR profile linked to this email."
+                        : "No HR record yet — create one to complete onboarding."}
+                    </p>
                   </div>
-                )}
-                {!canManageHr && selected.worker && (
-                  <p className="muted">
-                    HR record: {formatHrStatus(selected.worker)}
-                    {selected.worker.employee_number
-                      ? ` · Emp # ${selected.worker.employee_number}`
-                      : ""}
-                  </p>
-                )}
-              </section>
-            </form>
+                  {!canManageHr && (
+                    <p className="muted">
+                      You can review HR status here. Workforce manage permission is required to edit
+                      details.
+                    </p>
+                  )}
+                  {canManageHr && privateDetails.isLoading && selected.worker && (
+                    <p className="muted">Loading private HR fields…</p>
+                  )}
+                  {canManageHr && (
+                    <div className="form-grid">
+                      <Field label="Employee number" error={form.formState.errors.employee_number?.message}>
+                        <input {...form.register("employee_number")} />
+                      </Field>
+                      <Field label="Status">
+                        {selected?.worker?.status === "ACTIVE" ? (
+                          <>
+                            <input value="Active" disabled readOnly />
+                            <p className="muted">
+                              Active status is locked. Soft-delete from Employees to deactivate.
+                            </p>
+                          </>
+                        ) : (
+                          <select {...form.register("status")}>
+                            <option value="DRAFT">Draft</option>
+                            <option value="ACTIVE">Active</option>
+                            <option value="INACTIVE">Inactive</option>
+                          </select>
+                        )}
+                      </Field>
+                      <Field label="Legal first name">
+                        <input {...form.register("legal_first_name")} />
+                      </Field>
+                      <Field label="Legal last name">
+                        <input {...form.register("legal_last_name")} />
+                      </Field>
+                      <Field label="Preferred name">
+                        <input {...form.register("preferred_name")} />
+                      </Field>
+                      <Field label="Work email" error={form.formState.errors.work_email?.message}>
+                        <input {...form.register("work_email")} type="email" />
+                      </Field>
+                      <Field label="Phone (E.164)" error={form.formState.errors.phone?.message}>
+                        <input {...form.register("phone")} placeholder="+12125550100" />
+                      </Field>
+                      <Field label="Technology skills (comma-separated)">
+                        <input {...form.register("technology_skills_text")} />
+                      </Field>
+                      <Field label="University">
+                        <input {...form.register("university")} />
+                      </Field>
+                      <Field label="Address line 1">
+                        <input {...form.register("address_line1")} />
+                      </Field>
+                      <Field label="Address line 2">
+                        <input {...form.register("address_line2")} />
+                      </Field>
+                      <Field label="City">
+                        <input {...form.register("city")} />
+                      </Field>
+                      <Field label="State">
+                        <input {...form.register("region")} placeholder="NY" maxLength={2} />
+                      </Field>
+                      <Field label="ZIP code">
+                        <input {...form.register("postal_code")} />
+                      </Field>
+                      <Field label="Country (ISO-2)">
+                        <input {...form.register("country")} maxLength={2} />
+                      </Field>
+                      <Field label="Passport number">
+                        <input {...form.register("passport_number")} autoComplete="off" />
+                      </Field>
+                      <Field label="Passport expiry">
+                        <input {...form.register("passport_expiry_date")} type="date" />
+                      </Field>
+                      <Field label="Visa status">
+                        <input {...form.register("visa_status")} />
+                      </Field>
+                      <Field label="Visa expiry">
+                        <input {...form.register("visa_expiry_date")} type="date" />
+                      </Field>
+                      {saveHr.error && (
+                        <p className="error form-span" role="alert">
+                          {(saveHr.error as Error).message}
+                        </p>
+                      )}
+                      {hrNotice && (
+                        <p className="success-note form-span" role="status">
+                          {hrNotice}
+                        </p>
+                      )}
+                      <div className="form-actions form-span">
+                        <button type="submit" disabled={saveHr.isPending}>
+                          {saveHr.isPending
+                            ? "Saving…"
+                            : selected.worker
+                              ? "Save employee details"
+                              : "Create employee record"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {!canManageHr && selected.worker && (
+                    <p className="muted">
+                      HR record: {formatHrStatus(selected.worker)}
+                      {selected.worker.employee_number
+                        ? ` · Emp # ${selected.worker.employee_number}`
+                        : ""}
+                    </p>
+                  )}
+                </section>
+              </form>
+            ) : (
+              <p className="muted">
+                Workforce employee details are only collected for consultants and workforce
+                employees — not for administration or accounting roles.
+              </p>
+            )}
           </div>
         )}
       </FeatureDialog>
