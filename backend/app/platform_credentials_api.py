@@ -71,6 +71,58 @@ def _guard_last_elevated_admin(db: Session, membership: Membership) -> None:
         )
 
 
+def _emails_equal(left: str, right: str) -> bool:
+    return left.strip().lower() == right.strip().lower()
+
+
+def _user_membership_count(db: Session, user_id: uuid.UUID) -> int:
+    return int(
+        db.scalar(
+            select(func.count()).select_from(Membership).where(Membership.user_id == user_id)
+        )
+        or 0
+    )
+
+
+def _find_email_owner(
+    db: Session,
+    email: str,
+    *,
+    exclude_user_id: uuid.UUID | None = None,
+) -> User | None:
+    query = select(User).where(func.lower(User.email) == email.strip().lower())
+    if exclude_user_id is not None:
+        query = query.where(User.id != exclude_user_id)
+    return db.scalar(query)
+
+
+def _release_login_email(user: User) -> None:
+    """Free a unique email slot for orphaned / deleted logins (keeps audit FKs)."""
+    user.email = f"released+{user.id.hex}@invalid.local"
+    user.password_hash = None
+    user.email_verified = False
+
+
+def _ensure_email_available(
+    db: Session,
+    email: str,
+    *,
+    for_user_id: uuid.UUID,
+) -> None:
+    """Block only real collisions; reclaim orphaned login rows that still hold the address."""
+    conflict = _find_email_owner(db, email, exclude_user_id=for_user_id)
+    if conflict is None:
+        return
+    if _user_membership_count(db, conflict.id) == 0:
+        _release_login_email(conflict)
+        db.flush()
+        return
+    raise HTTPException(
+        status_code=409,
+        detail="Another login already uses that email address",
+    )
+
+
 def _revoke_pending_invitations(
     db: Session,
     tenant_id: uuid.UUID,
@@ -84,7 +136,7 @@ def _revoke_pending_invitations(
         db.scalars(
             select(Invitation).where(
                 Invitation.tenant_id == tenant_id,
-                Invitation.email.in_(tuple(cleaned)),
+                func.lower(Invitation.email).in_(tuple(cleaned)),
                 Invitation.accepted_at.is_(None),
             )
         ).all()
@@ -762,20 +814,16 @@ def update_platform_credential(
     email_changed = False
     if payload.display_name is not None:
         user.display_name = payload.display_name
-    if payload.email is not None and payload.email != user.email:
-        conflict = db.scalar(
-            select(User).where(User.email == payload.email, User.id != user.id)
-        )
-        if conflict is not None:
-            raise HTTPException(
-                status_code=409,
-                detail="Another login already uses that email address",
-            )
+    if payload.email is not None and not _emails_equal(payload.email, user.email):
+        _ensure_email_available(db, payload.email, for_user_id=user.id)
         # Stale invite tokens still point at the prior address and break accept/login.
         _revoke_pending_invitations(db, tenant.id, previous_email, payload.email)
-        user.email = payload.email
+        user.email = payload.email.strip().lower()
         user.email_verified = True
         email_changed = True
+    elif payload.email is not None and user.email != payload.email.strip().lower():
+        # Same address, different casing — normalize without treating as a change.
+        user.email = payload.email.strip().lower()
     if payload.role is not None:
         ensure_system_roles(db, tenant.id)
         role_code = payload.role.strip().upper()
@@ -947,9 +995,8 @@ def delete_platform_credential(
     ).all()
     db.delete(membership)
     if not remaining:
-        # Remove orphaned login details so the email can be re-provisioned cleanly.
-        user.password_hash = None
-        user.email_verified = False
+        # Free the unique email so another credential can reuse the address.
+        _release_login_email(user)
 
     db.add(
         AuditEvent(

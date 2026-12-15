@@ -136,6 +136,69 @@ def test_platform_admin_email_change_rejects_duplicates(client: TestClient) -> N
     assert conflict.status_code == 409
 
 
+def test_email_update_allows_case_only_and_reclaims_orphan(
+    client: TestClient,
+) -> None:
+    """Same-address case fold is not a collision; orphaned logins free the email."""
+    slug, _ = _active_company(client, "Case Mail Co", "case.mail.owner@example.com")
+    headers = admin_headers("platform-cred-email-case")
+
+    created = client.post(
+        "/api/v1/platform/credentials",
+        headers=headers,
+        json={
+            "tenant_slug": slug,
+            "email": "holder.mail@example.com",
+            "display_name": "Holder",
+            "role": "OPERATIONS_MANAGER",
+            "password": "Holder-Mail-Pass-2026!!",
+            "send_invite": False,
+        },
+    )
+    assert created.status_code == 201
+    holder_id = created.json()["membership_id"]
+
+    # Create a second admin so the holder can be deleted without GAP-04.
+    spare = client.post(
+        "/api/v1/platform/credentials",
+        headers=headers,
+        json={
+            "tenant_slug": slug,
+            "email": "spare.mail@example.com",
+            "display_name": "Spare",
+            "role": "COMPANY_ADMIN",
+            "password": "Spare-Mail-Pass-2026!!",
+            "send_invite": False,
+        },
+    )
+    assert spare.status_code == 201
+    target_id = spare.json()["membership_id"]
+
+    deleted = client.delete(
+        f"/api/v1/platform/credentials/{holder_id}",
+        headers=headers,
+    )
+    assert deleted.status_code == 200
+
+    # Orphan previously blocked this; reclaim should succeed.
+    reclaimed = client.patch(
+        f"/api/v1/platform/credentials/{target_id}",
+        headers=headers,
+        json={"email": "holder.mail@example.com"},
+    )
+    assert reclaimed.status_code == 200
+    assert reclaimed.json()["email"] == "holder.mail@example.com"
+
+    # Case-only rewrite of the same address must not 409.
+    same_case = client.patch(
+        f"/api/v1/platform/credentials/{target_id}",
+        headers=headers,
+        json={"email": "Holder.Mail@Example.com"},
+    )
+    assert same_case.status_code == 200
+    assert same_case.json()["email"] == "holder.mail@example.com"
+
+
 def test_non_platform_admin_cannot_access_credentials(client: TestClient) -> None:
     _, token = _active_company(client, "Denied Co", "denied.owner@example.com")
     headers = {"Authorization": f"Bearer {token}"}
