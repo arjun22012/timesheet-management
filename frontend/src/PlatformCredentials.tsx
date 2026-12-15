@@ -976,7 +976,7 @@ export function PlatformCredentials() {
             {selectedCompany ? (
               <button
                 type="button"
-                className="secondary credentials-toolbar-action"
+                className="ghost credentials-toolbar-action"
                 onClick={() => openCompanyEditor(selectedCompany)}
               >
                 Edit company
