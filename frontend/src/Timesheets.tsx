@@ -158,7 +158,7 @@ function weekdayLabel(iso: string): string {
   return formatIsoDateLabel(iso);
 }
 
-function Editor({
+export function TimesheetHoursEditor({
   sheet,
   userEmail,
   onChanged,
@@ -408,6 +408,8 @@ function Editor({
     </div>
   );
 }
+
+const Editor = TimesheetHoursEditor;
 
 export function Timesheets() {
   const queryClient = useQueryClient();

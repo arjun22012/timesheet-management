@@ -41,10 +41,27 @@ import { Workforce } from "./Workforce";
 import { Staff } from "./Staff";
 import { Employee360 } from "./Employee360";
 import { Timesheets } from "./Timesheets";
+import { ConsultantTimesheets } from "./ConsultantTimesheets";
+import { Profile } from "./Profile";
 import { Notifications } from "./Notifications";
 import { Audit } from "./Audit";
 import { PlatformAdmin } from "./PlatformAdmin";
 import { StaffChrome } from "./StaffChrome";
+
+function TimesheetsRoute() {
+  const { session } = useAuth();
+  const role = (session?.membershipRole ?? "").toUpperCase();
+  const isAdmin = role === "COMPANY_ADMIN" || role === "OPERATIONS_MANAGER";
+  const permissionSet = new Set((session?.permissions ?? []).map((item) => item.toLowerCase()));
+  const isEmployee =
+    session?.persona === "employee" ||
+    role === "WORKER" ||
+    (permissionSet.has("timesheets.fill") &&
+      !permissionSet.has("timesheets.manage") &&
+      !isAdmin);
+  if (isEmployee) return <ConsultantTimesheets />;
+  return <Timesheets />;
+}
 
 const countryCode = z.string().regex(/^[A-Za-z]{2}$/, "Use a two-letter country code");
 
@@ -552,7 +569,15 @@ function AppRoutes() {
               "TIMESHEET_APPROVER",
             ]}
           >
-            <Timesheets />
+            <TimesheetsRoute />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/profile"
+        element={
+          <RequireAuth personas={["employee", "company_admin", "timesheet_reviewer", "accounts"]}>
+            <Profile />
           </RequireAuth>
         }
       />

@@ -152,18 +152,10 @@ export function Home() {
     [sheets],
   );
 
+  // Tasks mirror Vultus empty-state parity until a real tasks API exists.
+  // Reviewers still see review-queue items as actionable tasks.
   const tasks = useMemo(() => {
     const rows: HomeTask[] = [];
-    for (const sheet of openSheets.slice(0, 8)) {
-      rows.push({
-        id: `ts-${sheet.id}`,
-        projectName: sheet.project_name ?? sheet.department ?? "Timesheet",
-        document: `Timesheet ${formatPeriod(sheet.period_start, sheet.period_end)}`,
-        status: statusLabel(sheet.status),
-        actionTo: `/timesheets?sheet=${sheet.id}`,
-        actionLabel: "Open",
-      });
-    }
     if (isReviewer) {
       for (const sheet of sheets.filter((row) => REVIEW_STATUSES.has(row.status)).slice(0, 5)) {
         rows.push({
@@ -177,7 +169,7 @@ export function Home() {
       }
     }
     return rows;
-  }, [openSheets, sheets, isReviewer]);
+  }, [sheets, isReviewer]);
 
   const displayName = session?.displayName ?? "there";
 
@@ -272,6 +264,24 @@ export function Home() {
         </p>
       </header>
 
+      <section className="refer-strip" aria-label="Refer a friend">
+        <div className="refer-strip-tab">Refer a Friend and Earn</div>
+        <div className="refer-strip-body">
+          <p>
+            Know someone who would be a great fit? Share their details with your company team.
+            Referral tracking opens here when your company enables the program.
+          </p>
+          <div className="refer-strip-actions">
+            <a className="staff-cta" href={`mailto:hr@gftconnect.com?subject=${encodeURIComponent(`Referral from ${displayName}`)}`}>
+              Click here to Refer
+            </a>
+            <Link className="staff-cta ghost-cta" to="/notifications">
+              View referrals
+            </Link>
+          </div>
+        </div>
+      </section>
+
       <div className="staff-home-grid">
         <section className="gft-surface home-panel timesheet-panel">
           <header className="home-panel-head">
@@ -330,7 +340,7 @@ export function Home() {
             </div>
           ) : null}
           <div className="home-panel-foot">
-            <Link className="view-all" to="/timesheets">
+            <Link className="view-all" to="/timesheets?tab=pending">
               View All
             </Link>
           </div>

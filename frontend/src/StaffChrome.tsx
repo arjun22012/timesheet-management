@@ -65,6 +65,10 @@ const NAV_ICONS: Record<string, { tone: string; path: string }> = {
     tone: "rail-calendar",
     path: "M7 3v2M17 3v2M4 8h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2 7h2v2H8v-2zm5 0h2v2h-2v-2zm-5 4h2v2H8v-2zm5 0h2v2h-2v-2z",
   },
+  "/profile": {
+    tone: "rail-users",
+    path: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1",
+  },
   "/accounts": {
     tone: "rail-accounts",
     path: "M4 7h16v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7zm0 0V5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v2M8 13h4m-4 3h8",
@@ -206,12 +210,12 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
             </Link>
           ) : null}
           {session && (
-            <div className="staff-user">
+            <Link to="/profile" className="staff-user" title="User profile">
               <span className="staff-avatar" aria-hidden="true">
                 {initials(session.displayName || session.email)}
               </span>
               <span className="staff-user-name">{session.displayName}</span>
-            </div>
+            </Link>
           )}
           <button type="button" className="staff-logout" onClick={onLogout} aria-label="Sign out" title="Sign out">
             <svg viewBox="0 0 24 24" aria-hidden="true">

@@ -124,6 +124,7 @@ describe("navItemsForSession role gates", () => {
   it("keeps WORKER on timesheets without Employees", () => {
     const paths = navItemsForSession(session("WORKER", "employee")).map((item) => item.to);
     expect(paths).toContain("/timesheets");
+    expect(paths).toContain("/profile");
     expect(paths).not.toContain("/employees");
     expect(paths).not.toContain("/staff");
     expect(paths).not.toContain("/workforce");

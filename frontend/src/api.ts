@@ -695,8 +695,28 @@ export interface WorkerPrivateDetails {
   version: number;
 }
 
+export interface ConsultantProfile {
+  linked: boolean;
+  employee_number?: string | null;
+  legal_first_name?: string | null;
+  legal_last_name?: string | null;
+  preferred_name?: string | null;
+  work_email?: string | null;
+  phone?: string | null;
+  status?: string | null;
+  address_line1?: string | null;
+  address_line2?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postal_code?: string | null;
+  country?: string | null;
+}
+
 export const listWorkers = (): Promise<Worker[]> => tenantRequest("/workers");
 export const listProjects = (): Promise<Project[]> => tenantRequest("/projects");
+
+export const getConsultantProfile = (): Promise<ConsultantProfile> =>
+  tenantRequest("/me/consultant-profile");
 
 export const getWorkerPrivate = (workerId: string): Promise<WorkerPrivateDetails> =>
   tenantRequest(`/workers/${workerId}/private`);
