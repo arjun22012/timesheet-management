@@ -116,6 +116,7 @@ type FeatureDialogProps = {
   children: ReactNode;
   wide?: boolean;
   extraWide?: boolean;
+  panelClassName?: string;
 };
 
 export function FeatureDialog({
@@ -126,6 +127,7 @@ export function FeatureDialog({
   children,
   wide = false,
   extraWide = false,
+  panelClassName = "",
 }: FeatureDialogProps) {
   const titleId = useId();
   const descriptionId = useId();
@@ -227,7 +229,7 @@ export function FeatureDialog({
       />
       <div
         ref={panelRef}
-        className={`feature-dialog-panel gft-surface card form-section${wide || extraWide ? " is-wide" : ""}${extraWide ? " is-xl" : ""}`}
+        className={`feature-dialog-panel gft-surface card form-section${wide || extraWide ? " is-wide" : ""}${extraWide ? " is-xl" : ""}${panelClassName ? ` ${panelClassName}` : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

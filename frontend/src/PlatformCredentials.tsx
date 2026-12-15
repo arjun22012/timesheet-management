@@ -448,27 +448,39 @@ export function PlatformCredentials() {
     return (
       <div className="company-identity-cell">
         <strong>{legalName}</strong>
-        {alias && alias !== legalName ? (
-          <div className="muted">Alias: {alias}</div>
-        ) : null}
-        {ein ? <div className="muted">EIN {ein}</div> : null}
+        {alias && alias !== legalName ? <span className="muted">Alias: {alias}</span> : null}
+        {ein ? <span className="muted">EIN {ein}</span> : null}
       </div>
     );
   }
 
-  function renderUserRows(rows: PlatformCredential[], options?: { showEditCompany?: boolean }) {
+  function renderPersonCell(row: PlatformCredential) {
+    return (
+      <div className="credentials-person-cell">
+        <strong>{row.display_name}</strong>
+        <span className="muted">{row.email}</span>
+      </div>
+    );
+  }
+
+  function renderUserRows(
+    rows: PlatformCredential[],
+    options?: { showCompany?: boolean; showEditCompany?: boolean },
+  ) {
     if (rows.length === 0) {
       return <p className="muted">No users in this group.</p>;
     }
-    const showEditCompany = options?.showEditCompany ?? true;
+    const showCompany = options?.showCompany ?? !selectedCompany;
+    const showEditCompany = options?.showEditCompany ?? showCompany;
     return (
       <div className="table-wrap credentials-table-wrap">
-        <table className="data-table credentials-data-table">
+        <table
+          className={`data-table credentials-data-table${showCompany ? " has-company" : " company-scoped"}`}
+        >
           <thead>
             <tr>
-              <th scope="col">Company</th>
-              <th scope="col">Name</th>
-              <th scope="col">Email</th>
+              {showCompany ? <th scope="col">Company</th> : null}
+              <th scope="col">Person</th>
               <th scope="col">Role</th>
               <th scope="col">Status</th>
               <th scope="col">Password</th>
@@ -478,17 +490,18 @@ export function PlatformCredentials() {
           <tbody>
             {rows.map((row) => (
               <tr key={row.membership_id}>
-                <td>{renderCompanyCell(row)}</td>
-                <td>{row.display_name}</td>
-                <td>{row.email}</td>
-                <td>{formatRole(row.role)}</td>
-                <td>
+                {showCompany ? <td>{renderCompanyCell(row)}</td> : null}
+                <td>{renderPersonCell(row)}</td>
+                <td className="credentials-role-cell">{formatRole(row.role)}</td>
+                <td className="credentials-status-cell">
                   <span className={`badge ${row.status.toLowerCase()}`}>{row.status}</span>
                 </td>
-                <td>{row.has_password ? "Set" : "Not set"}</td>
-                <td>
+                <td className="credentials-access-cell">
+                  {row.has_password ? "Set" : "Not set"}
+                </td>
+                <td className="credentials-actions-cell">
                   {deletingId === row.membership_id ? (
-                    <div className="button-row">
+                    <div className="credentials-row-actions is-confirm">
                       <button
                         type="button"
                         disabled={remove.isPending}
@@ -506,7 +519,7 @@ export function PlatformCredentials() {
                       </button>
                     </div>
                   ) : (
-                    <div className="button-row">
+                    <div className="credentials-row-actions">
                       <button type="button" className="ghost-ink" onClick={() => startEdit(row)}>
                         Edit user
                       </button>
@@ -948,29 +961,36 @@ export function PlatformCredentials() {
         }
         onClose={() => setActiveFeature(null)}
         extraWide
+        panelClassName="is-credentials-sheet"
       >
-        <div className="credentials-dialog-toolbar">
-          <label className="field filter-field">
-            <span>Search users</span>
-            <input
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              placeholder="Search email, name, company, EIN, role, status"
-            />
-          </label>
-          {selectedCompany ? (
-            <button
-              type="button"
-              className="ghost-ink"
-              onClick={() => openCompanyEditor(selectedCompany)}
-            >
-              Edit company
-            </button>
-          ) : null}
+        <div className="credentials-dialog-stack">
+          <div className="credentials-dialog-toolbar">
+            <label className="field filter-field">
+              <span>Search users</span>
+              <input
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+                placeholder="Search email, name, company, EIN, role, status"
+              />
+            </label>
+            {selectedCompany ? (
+              <button
+                type="button"
+                className="secondary credentials-toolbar-action"
+                onClick={() => openCompanyEditor(selectedCompany)}
+              >
+                Edit company
+              </button>
+            ) : null}
+          </div>
+          {credentials.isLoading && <p className="muted">Loading credentials…</p>}
+          {credentials.error && <p className="error">{(credentials.error as Error).message}</p>}
+          {!credentials.isLoading &&
+            renderUserRows(companyAdmins, {
+              showCompany: !selectedCompany,
+              showEditCompany: !selectedCompany,
+            })}
         </div>
-        {credentials.isLoading && <p className="muted">Loading credentials…</p>}
-        {credentials.error && <p className="error">{(credentials.error as Error).message}</p>}
-        {!credentials.isLoading && renderUserRows(companyAdmins)}
       </FeatureDialog>
 
       <FeatureDialog
@@ -990,8 +1010,15 @@ export function PlatformCredentials() {
         }
         onClose={() => setActiveFeature(null)}
         extraWide
+        panelClassName="is-credentials-sheet"
       >
-        {!credentials.isLoading && renderUserRows(employees)}
+        <div className="credentials-dialog-stack">
+          {!credentials.isLoading &&
+            renderUserRows(employees, {
+              showCompany: !selectedCompany,
+              showEditCompany: false,
+            })}
+        </div>
       </FeatureDialog>
 
       <FeatureDialog
