@@ -7,6 +7,7 @@ import {
   deletePlatformCredential,
   listPlatformCredentials,
   listPlatformTenants,
+  resendPlatformCredentialInvite,
   updatePlatformCredential,
   updatePlatformTenant,
   type PlatformCredential,
@@ -259,8 +260,37 @@ export function PlatformCredentials() {
       setEditPassword("");
       setEditPasswordConfirm("");
       setEditPasswordErrors([]);
-      showSuccess(`Updated ${result.email} (${result.status}).`);
+      if (result.email_sent) {
+        showSuccess(`Updated ${result.email}. Invitation sent to the current email.`);
+      } else if (result.email_error) {
+        showError(
+          `Updated ${result.email}, but invitation email failed: ${result.email_error}`,
+        );
+      } else if (result.invite_url) {
+        showSuccess(
+          `Updated ${result.email}. Share enrollment link: ${result.invite_url}`,
+        );
+      } else {
+        showSuccess(`Updated ${result.email} (${result.status}).`);
+      }
       queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
+    },
+    onError: (error: Error) => showError(error.message),
+  });
+
+  const resendInvite = useMutation({
+    mutationFn: (membershipId: string) => resendPlatformCredentialInvite(membershipId),
+    onSuccess: (result) => {
+      if (result.email_sent) {
+        showSuccess(`Invitation resent to ${result.email}.`);
+      } else if (result.email_error) {
+        showError(`Could not resend invite to ${result.email}: ${result.email_error}`);
+      } else if (result.invite_url) {
+        showSuccess(`Invitation ready for ${result.email}. Share link: ${result.invite_url}`);
+      } else {
+        showSuccess(`Invitation refreshed for ${result.email}.`);
+      }
+      void queryClient.invalidateQueries({ queryKey: ["platform-credentials"] });
     },
     onError: (error: Error) => showError(error.message),
   });
@@ -523,6 +553,16 @@ export function PlatformCredentials() {
                       <button type="button" className="ghost-ink" onClick={() => startEdit(row)}>
                         Edit user
                       </button>
+                      {row.status === "INVITED" ? (
+                        <button
+                          type="button"
+                          className="ghost-ink"
+                          disabled={resendInvite.isPending}
+                          onClick={() => resendInvite.mutate(row.membership_id)}
+                        >
+                          {resendInvite.isPending ? "Resending…" : "Resend invite"}
+                        </button>
+                      ) : null}
                       {showEditCompany ? (
                         <button
                           type="button"
@@ -540,7 +580,7 @@ export function PlatformCredentials() {
                         >
                           Activate
                         </button>
-                      ) : (
+                      ) : row.status !== "INVITED" ? (
                         <button
                           type="button"
                           className="ghost-ink"
@@ -548,7 +588,7 @@ export function PlatformCredentials() {
                         >
                           Block
                         </button>
-                      )}
+                      ) : null}
                       <button
                         type="button"
                         className="ghost-ink"
@@ -1150,6 +1190,16 @@ export function PlatformCredentials() {
               <button type="submit" disabled={update.isPending || remove.isPending}>
                 {update.isPending ? "Saving…" : "Save changes"}
               </button>
+              {editing.status === "INVITED" || editStatus === "INVITED" ? (
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={resendInvite.isPending || update.isPending || remove.isPending}
+                  onClick={() => resendInvite.mutate(editing.membership_id)}
+                >
+                  {resendInvite.isPending ? "Resending…" : "Resend invite"}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="ghost-ink"

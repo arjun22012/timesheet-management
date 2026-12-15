@@ -71,6 +71,80 @@ def _guard_last_elevated_admin(db: Session, membership: Membership) -> None:
         )
 
 
+def _revoke_pending_invitations(
+    db: Session,
+    tenant_id: uuid.UUID,
+    *emails: str,
+) -> int:
+    """Drop unused invite tokens for the given addresses on this tenant."""
+    cleaned = {email.strip().lower() for email in emails if email and email.strip()}
+    if not cleaned:
+        return 0
+    pending = list(
+        db.scalars(
+            select(Invitation).where(
+                Invitation.tenant_id == tenant_id,
+                Invitation.email.in_(tuple(cleaned)),
+                Invitation.accepted_at.is_(None),
+            )
+        ).all()
+    )
+    for invitation in pending:
+        db.delete(invitation)
+    return len(pending)
+
+
+def _issue_platform_invite(
+    db: Session,
+    *,
+    tenant: Tenant,
+    user: User,
+    role: str,
+    settings: Settings,
+    event_type: str,
+    dedupe_prefix: str,
+    subject_prefix: str = "Join",
+) -> tuple[str, bool, str | None]:
+    """Create a fresh invite token and deliver mail to the user's current email."""
+    raw_token = secrets.token_urlsafe(32)
+    invitation = Invitation(
+        tenant_id=tenant.id,
+        email=user.email,
+        token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+        expires_at=datetime.now(UTC) + timedelta(hours=settings.invitation_ttl_hours),
+    )
+    db.add(invitation)
+    db.flush()
+    db.add(
+        OutboxEvent(
+            tenant_id=tenant.id,
+            event_type=event_type,
+            payload={
+                "email": user.email,
+                "tenant_slug": tenant.slug,
+                "role": role,
+                "token": raw_token,
+            },
+            deduplication_key=f"{dedupe_prefix}:{invitation.id}",
+        )
+    )
+    invite_url = f"{settings.frontend_url.rstrip('/')}/invitations/{raw_token}"
+    role_label = role.replace("_", " ").title()
+    delivery = Mailer(settings).deliver(
+        Mail(
+            recipient=user.email,
+            subject=f"{subject_prefix} {tenant.display_name} on {settings.app_name}",
+            text=(
+                f"You were invited as {role_label} for {tenant.display_name}.\n\n"
+                f"Set your password using this one-time link "
+                f"(expires in {settings.invitation_ttl_hours} hours):\n\n"
+                f"{invite_url}\n"
+            ),
+        )
+    )
+    return invite_url, delivery.sent, delivery.error
+
+
 class PlatformTenantRead(BaseModel):
     id: uuid.UUID
     slug: str
@@ -671,6 +745,7 @@ def update_platform_credential(
     payload: PlatformCredentialUpdate,
     actor: Actor = Depends(require_platform_admin),
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> PlatformCredentialWriteResult:
     row = db.execute(
         select(Membership, User, Tenant)
@@ -683,6 +758,8 @@ def update_platform_credential(
     membership, user, tenant = row
     set_tenant_context(db, str(tenant.id))
 
+    previous_email = user.email
+    email_changed = False
     if payload.display_name is not None:
         user.display_name = payload.display_name
     if payload.email is not None and payload.email != user.email:
@@ -694,8 +771,11 @@ def update_platform_credential(
                 status_code=409,
                 detail="Another login already uses that email address",
             )
+        # Stale invite tokens still point at the prior address and break accept/login.
+        _revoke_pending_invitations(db, tenant.id, previous_email, payload.email)
         user.email = payload.email
         user.email_verified = True
+        email_changed = True
     if payload.role is not None:
         ensure_system_roles(db, tenant.id)
         role_code = payload.role.strip().upper()
@@ -733,11 +813,93 @@ def update_platform_credential(
             membership.status = MembershipStatus.ACTIVE
             membership.accepted_at = datetime.now(UTC)
 
+    invite_url: str | None = None
+    email_sent: bool | None = None
+    email_error: str | None = None
+    # After an email change, INVITED users need a fresh token mailed to the new address.
+    if (
+        email_changed
+        and membership.status == MembershipStatus.INVITED
+        and payload.password is None
+    ):
+        invite_url, email_sent, email_error = _issue_platform_invite(
+            db,
+            tenant=tenant,
+            user=user,
+            role=membership.role,
+            settings=settings,
+            event_type="platform.credential.invite.email_change",
+            dedupe_prefix="platform-credential-invite-email-change",
+            subject_prefix="Updated invite for",
+        )
+
     db.add(
         AuditEvent(
             tenant_id=tenant.id,
             actor_id=actor.user.id,
             action="platform.credential.update",
+            resource_type="membership",
+            resource_id=str(membership.id),
+            reason=(
+                f"{membership.role};email_changed={email_changed}"
+                if email_changed
+                else membership.role
+            ),
+        )
+    )
+    db.commit()
+    db.refresh(membership)
+    return PlatformCredentialWriteResult(
+        membership_id=membership.id,
+        email=user.email,
+        role=membership.role,
+        status=membership.status.value,
+        invite_url=invite_url,
+        email_sent=email_sent,
+        email_error=email_error,
+    )
+
+
+@router.post("/credentials/{membership_id}/resend", response_model=PlatformCredentialWriteResult)
+def resend_platform_credential_invite(
+    membership_id: uuid.UUID,
+    actor: Actor = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> PlatformCredentialWriteResult:
+    row = db.execute(
+        select(Membership, User, Tenant)
+        .join(User, User.id == Membership.user_id)
+        .join(Tenant, Tenant.id == Membership.tenant_id)
+        .where(Membership.id == membership_id)
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Credential not found")
+    membership, user, tenant = row
+    set_tenant_context(db, str(tenant.id))
+
+    if membership.status != MembershipStatus.INVITED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only pending invitations can be resent",
+        )
+
+    _revoke_pending_invitations(db, tenant.id, user.email)
+    invite_url, email_sent, email_error = _issue_platform_invite(
+        db,
+        tenant=tenant,
+        user=user,
+        role=membership.role,
+        settings=settings,
+        event_type="platform.credential.invite.resend",
+        dedupe_prefix="platform-credential-invite-resend",
+        subject_prefix="Reminder: join",
+    )
+    db.add(
+        AuditEvent(
+            tenant_id=tenant.id,
+            actor_id=actor.user.id,
+            action="platform.credential.invite.resend",
             resource_type="membership",
             resource_id=str(membership.id),
             reason=membership.role,
@@ -750,6 +912,9 @@ def update_platform_credential(
         email=user.email,
         role=membership.role,
         status=membership.status.value,
+        invite_url=invite_url,
+        email_sent=email_sent,
+        email_error=email_error,
     )
 
 

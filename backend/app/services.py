@@ -410,13 +410,19 @@ def accept_invitation(
     ):
         raise HTTPException(status_code=404, detail="Invitation is invalid or expired")
     user = db.scalar(select(User).where(User.email == invitation.email))
-    assert user is not None
+    if user is None:
+        # Typically means the login email was changed after this token was issued.
+        raise HTTPException(
+            status_code=404,
+            detail="Invitation is invalid or expired. Request a new invite for the current email.",
+        )
     membership = db.scalar(
         select(Membership).where(
             Membership.tenant_id == invitation.tenant_id, Membership.user_id == user.id
         )
     )
-    assert membership is not None
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Invitation is invalid or expired")
     if not password or len(password) < 8:
         raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
     user.password_hash = hash_password(password)

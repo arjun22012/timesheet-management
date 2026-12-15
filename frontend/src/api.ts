@@ -1902,6 +1902,14 @@ export function deletePlatformCredential(
   });
 }
 
+export function resendPlatformCredentialInvite(
+  membershipId: string,
+): Promise<PlatformCredentialWriteResult> {
+  return request(`/platform/credentials/${membershipId}/resend`, {
+    method: "POST",
+  });
+}
+
 export function listMemberships(email: string): Promise<MembershipTenant[]> {
   return request("/auth/memberships", {
     headers: { "X-User-Email": email },

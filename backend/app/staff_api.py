@@ -430,6 +430,19 @@ def resend_staff_invite(
     role_code = custom.code if custom else membership.role
     role_label = custom.display_name if custom else membership.role.replace("_", " ").title()
 
+    # Drop unused tokens so accept cannot redeem a stale invite after email edits.
+    stale = list(
+        db.scalars(
+            select(Invitation).where(
+                Invitation.tenant_id == context.tenant.id,
+                Invitation.email == user.email,
+                Invitation.accepted_at.is_(None),
+            )
+        ).all()
+    )
+    for old in stale:
+        db.delete(old)
+
     raw_token = secrets.token_urlsafe(32)
     invitation = Invitation(
         tenant_id=context.tenant.id,

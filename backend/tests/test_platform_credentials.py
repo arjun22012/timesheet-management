@@ -394,3 +394,106 @@ def test_cannot_delete_or_block_last_elevated_admin(client: TestClient) -> None:
         headers=headers,
     )
     assert deleted.status_code == 409
+
+
+def test_email_change_reissues_invite_to_new_address(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """Changing an INVITED login email must mail a fresh token to the new address."""
+    slug, _ = _active_company(client, "Invite Mail Co", "invite.mail.owner@example.com")
+    headers = admin_headers("platform-cred-invite-email-change")
+    mail_dir = tmp_path / "mail"
+
+    created = client.post(
+        "/api/v1/platform/credentials",
+        headers=headers,
+        json={
+            "tenant_slug": slug,
+            "email": "old.invite@example.com",
+            "display_name": "Invitee",
+            "role": "OPERATIONS_MANAGER",
+            "send_invite": True,
+        },
+    )
+    assert created.status_code == 201
+    membership_id = created.json()["membership_id"]
+    assert created.json()["status"] == "INVITED"
+    first_mail = sorted(mail_dir.glob("*.eml"))[-1].read_text(encoding="utf-8")
+    assert "To: old.invite@example.com" in first_mail
+    old_token = first_mail.split("/invitations/")[1].split()[0].strip()
+
+    patched = client.patch(
+        f"/api/v1/platform/credentials/{membership_id}",
+        headers=headers,
+        json={"email": "new.invite@example.com"},
+    )
+    assert patched.status_code == 200
+    body = patched.json()
+    assert body["email"] == "new.invite@example.com"
+    assert body["status"] == "INVITED"
+    assert body["email_sent"] is True
+    assert body["invite_url"]
+
+    second_mail = sorted(mail_dir.glob("*.eml"))[-1].read_text(encoding="utf-8")
+    assert "To: new.invite@example.com" in second_mail
+    assert "To: old.invite@example.com" not in second_mail.split("\n\n", 1)[0]
+    new_token = second_mail.split("/invitations/")[1].split()[0].strip()
+    assert new_token != old_token
+
+    stale = client.post(
+        f"/api/v1/invitations/{old_token}/accept",
+        json={"password": "Invitee-Pass-2026!!"},
+    )
+    assert stale.status_code == 404
+
+    accepted = client.post(
+        f"/api/v1/invitations/{new_token}/accept",
+        json={"password": "Invitee-Pass-2026!!"},
+    )
+    assert accepted.status_code == 200
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "new.invite@example.com", "password": "Invitee-Pass-2026!!"},
+    )
+    assert login.status_code == 200
+
+    resent_active = client.post(
+        f"/api/v1/platform/credentials/{membership_id}/resend",
+        headers=headers,
+    )
+    assert resent_active.status_code == 409
+
+
+def test_platform_resend_invite_uses_current_email(
+    client: TestClient, tmp_path: Path
+) -> None:
+    slug, _ = _active_company(client, "Resend Platform Co", "resend.plat.owner@example.com")
+    headers = admin_headers("platform-cred-resend")
+    mail_dir = tmp_path / "mail"
+
+    created = client.post(
+        "/api/v1/platform/credentials",
+        headers=headers,
+        json={
+            "tenant_slug": slug,
+            "email": "pending.plat@example.com",
+            "display_name": "Pending Plat",
+            "role": "COMPANY_ADMIN",
+            "send_invite": True,
+        },
+    )
+    assert created.status_code == 201
+    membership_id = created.json()["membership_id"]
+    before = len(list(mail_dir.glob("*.eml")))
+
+    resent = client.post(
+        f"/api/v1/platform/credentials/{membership_id}/resend",
+        headers=headers,
+    )
+    assert resent.status_code == 200
+    assert resent.json()["email"] == "pending.plat@example.com"
+    assert resent.json()["email_sent"] is True
+    assert len(list(mail_dir.glob("*.eml"))) == before + 1
+    mail = sorted(mail_dir.glob("*.eml"))[-1].read_text(encoding="utf-8")
+    assert "To: pending.plat@example.com" in mail
