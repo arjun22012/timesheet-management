@@ -235,18 +235,6 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
       <div className="staff-body">
         {!isPlatformAdmin ? (
           <nav className="staff-sidebar" aria-label="Primary navigation">
-            <button
-              type="button"
-              className="sidebar-toggle"
-              onClick={() => setExpanded((value) => !value)}
-              aria-expanded={expanded}
-              aria-controls="staff-sidebar-links"
-              title={expanded ? "Collapse sidebar" : "Expand sidebar"}
-            >
-              <Icon d={expanded ? "M15 6 9 12l6 6" : "M9 6l6 6-6 6"} />
-              {expanded ? <span>Collapse</span> : null}
-            </button>
-
             <div id="staff-sidebar-links" className="sidebar-links">
               {navItems.map((item) => {
                 const to = item.to === "/home" ? homeTarget : item.to;
@@ -274,6 +262,18 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
                 );
               })}
             </div>
+
+            <button
+              type="button"
+              className="sidebar-toggle"
+              onClick={() => setExpanded((value) => !value)}
+              aria-expanded={expanded}
+              aria-controls="staff-sidebar-links"
+              title={expanded ? "Collapse sidebar" : "Expand sidebar"}
+            >
+              <Icon d={expanded ? "M15 6 9 12l6 6" : "M9 6l6 6-6 6"} />
+              {expanded ? <span>Collapse</span> : null}
+            </button>
           </nav>
         ) : null}
         <div className="staff-main">{children}</div>
