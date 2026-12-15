@@ -1331,7 +1331,7 @@ a.staff-user:hover .staff-user-name {
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: 0.08rem;
   margin: 0;
   padding: 0;
 }
@@ -1342,9 +1342,9 @@ a.staff-user:hover .staff-user-name {
   color: var(--ink);
   display: flex;
   flex: 0 0 auto;
-  gap: 0.65rem;
-  min-height: 2.4rem;
-  padding: 0.25rem 0.4rem;
+  gap: 0.55rem;
+  min-height: 2.05rem;
+  padding: 0.15rem 0.35rem;
   text-decoration: none;
   transition: background 140ms ease, color 140ms ease;
 }
@@ -1362,9 +1362,9 @@ a.staff-user:hover .staff-user-name {
   color: var(--sidebar-icon-ink);
   display: inline-flex;
   flex: 0 0 auto;
-  height: 2.2rem;
+  height: 1.95rem;
   justify-content: center;
-  width: 2.2rem;
+  width: 1.95rem;
 }
 .sidebar-link-label {
   font-size: 0.86rem;
