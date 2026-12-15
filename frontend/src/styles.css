@@ -2961,6 +2961,52 @@ input.field-locked[type="date"] {
   font-size: 0.88rem;
   min-height: 1.25rem;
 }
+.credentials-dialog-toolbar {
+  align-items: end;
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.credentials-dialog-toolbar .filter-field {
+  margin: 0;
+}
+.company-identity-cell {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 12rem;
+}
+.company-identity-cell strong {
+  color: var(--ink);
+  font-size: 1.02rem;
+  font-weight: var(--weight-semibold);
+  line-height: 1.3;
+}
+.company-identity-summary {
+  margin: 0;
+}
+.credentials-edit-stack {
+  display: grid;
+  gap: 1.15rem;
+}
+.feature-dialog-panel.is-xl .credentials-data-table {
+  font-size: 1.02rem;
+}
+.feature-dialog-panel.is-xl .credentials-data-table th {
+  font-size: 0.95rem;
+  padding: 0.75rem 0.85rem;
+}
+.feature-dialog-panel.is-xl .credentials-data-table td {
+  padding: 0.85rem 0.85rem;
+  vertical-align: top;
+}
+.feature-dialog-panel.is-xl .credentials-dialog-toolbar .field > span {
+  font-size: 1rem;
+}
+.feature-dialog-panel.is-xl .credentials-dialog-toolbar input {
+  font-size: 1.05rem;
+  min-height: 2.85rem;
+  padding: 0.75rem 0.9rem;
+}
 
 @media (max-width: 1100px) {
   .platform-credentials .feature-hub {

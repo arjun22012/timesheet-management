@@ -152,16 +152,21 @@ export function PlatformCredentials() {
       : rows;
     const q = filter.trim().toLowerCase();
     if (!q) return companyScoped;
-    return companyScoped.filter(
-      (row) =>
+    return companyScoped.filter((row) => {
+      const company = companyForSlug(row.tenant_slug);
+      return (
         row.email.toLowerCase().includes(q)
         || row.display_name.toLowerCase().includes(q)
         || row.tenant_slug.toLowerCase().includes(q)
         || row.tenant_name.toLowerCase().includes(q)
+        || (company?.legalName ?? "").toLowerCase().includes(q)
+        || (company?.name ?? "").toLowerCase().includes(q)
+        || (company?.ein ?? "").toLowerCase().includes(q)
         || row.role.toLowerCase().includes(q)
-        || row.status.toLowerCase().includes(q),
-    );
-  }, [credentials.data, filter, selectedCompany]);
+        || row.status.toLowerCase().includes(q)
+      );
+    });
+  }, [companies, credentials.data, filter, selectedCompany]);
 
   const companyAdmins = useMemo(
     () => filtered.filter((row) => ELEVATED_ROLES.has(row.role)),
@@ -425,13 +430,40 @@ export function PlatformCredentials() {
     setDeletingId(row.membership_id);
   }
 
-  function renderUserRows(rows: PlatformCredential[]) {
+  function companyForSlug(slug: string) {
+    return companies.find((company) => company.slug === slug);
+  }
+
+  function openCompanyEditor(slug: string) {
+    loadCompanyForEdit(slug);
+    setEditing(null);
+    setActiveFeature("edit-company");
+  }
+
+  function renderCompanyCell(row: PlatformCredential) {
+    const company = companyForSlug(row.tenant_slug);
+    const legalName = company?.legalName || row.tenant_name;
+    const alias = company?.name || row.tenant_name;
+    const ein = company?.ein;
+    return (
+      <div className="company-identity-cell">
+        <strong>{legalName}</strong>
+        {alias && alias !== legalName ? (
+          <div className="muted">Alias: {alias}</div>
+        ) : null}
+        {ein ? <div className="muted">EIN {ein}</div> : null}
+      </div>
+    );
+  }
+
+  function renderUserRows(rows: PlatformCredential[], options?: { showEditCompany?: boolean }) {
     if (rows.length === 0) {
       return <p className="muted">No users in this group.</p>;
     }
+    const showEditCompany = options?.showEditCompany ?? true;
     return (
-      <div className="table-wrap">
-        <table className="data-table">
+      <div className="table-wrap credentials-table-wrap">
+        <table className="data-table credentials-data-table">
           <thead>
             <tr>
               <th scope="col">Company</th>
@@ -446,10 +478,7 @@ export function PlatformCredentials() {
           <tbody>
             {rows.map((row) => (
               <tr key={row.membership_id}>
-                <td>
-                  {row.tenant_name}
-                  <div className="muted">{row.tenant_slug}</div>
-                </td>
+                <td>{renderCompanyCell(row)}</td>
                 <td>{row.display_name}</td>
                 <td>{row.email}</td>
                 <td>{formatRole(row.role)}</td>
@@ -479,8 +508,17 @@ export function PlatformCredentials() {
                   ) : (
                     <div className="button-row">
                       <button type="button" className="ghost-ink" onClick={() => startEdit(row)}>
-                        Edit
+                        Edit user
                       </button>
+                      {showEditCompany ? (
+                        <button
+                          type="button"
+                          className="ghost-ink"
+                          onClick={() => openCompanyEditor(row.tenant_slug)}
+                        >
+                          Edit company
+                        </button>
+                      ) : null}
                       {row.status === "DISABLED" ? (
                         <button
                           type="button"
@@ -663,7 +701,7 @@ export function PlatformCredentials() {
             </small>
           </div>
           <label className="field form-span">
-            <span>Display name</span>
+            <span>Alias / display name</span>
             <input
               value={companyDisplayName}
               onChange={(event) => setCompanyDisplayName(event.target.value)}
@@ -747,7 +785,7 @@ export function PlatformCredentials() {
       <FeatureDialog
         open={activeFeature === "edit-company"}
         title="Edit company"
-        description="Update company name and EIN. Change administrator email and password from Company credentials."
+        description="Update legal name, alias, and EIN. Administrator email and password are edited from Company credentials → Edit user."
         onClose={() => setActiveFeature(null)}
         extraWide
       >
@@ -762,7 +800,8 @@ export function PlatformCredentials() {
               <option value="">Select company</option>
               {companies.map((company) => (
                 <option key={company.id} value={company.slug}>
-                  {company.name}
+                  {company.legalName}
+                  {company.name !== company.legalName ? ` (${company.name})` : ""}
                   {company.ein ? ` · EIN ${company.ein}` : ""}
                 </option>
               ))}
@@ -788,7 +827,7 @@ export function PlatformCredentials() {
             />
           </label>
           <label className="field form-span">
-            <span>Display name</span>
+            <span>Alias / display name</span>
             <input
               value={editCompanyDisplayName}
               onChange={(event) => setEditCompanyDisplayName(event.target.value)}
@@ -895,17 +934,40 @@ export function PlatformCredentials() {
       <FeatureDialog
         open={activeFeature === "admins"}
         title="Company credentials"
+        description={
+          selectedCompany
+            ? (() => {
+                const company = companyForSlug(selectedCompany);
+                if (!company) return `Showing ${selectedLabel}.`;
+                const parts = [company.legalName];
+                if (company.name !== company.legalName) parts.push(`Alias: ${company.name}`);
+                if (company.ein) parts.push(`EIN ${company.ein}`);
+                return parts.join(" · ");
+              })()
+            : "Administrator logins across companies. Use Edit company for legal name, alias, and EIN."
+        }
         onClose={() => setActiveFeature(null)}
-        wide
+        extraWide
       >
-        <label className="field filter-field">
-          <span>Search users</span>
-          <input
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            placeholder="Search email, name, company, role, status"
-          />
-        </label>
+        <div className="credentials-dialog-toolbar">
+          <label className="field filter-field">
+            <span>Search users</span>
+            <input
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              placeholder="Search email, name, company, EIN, role, status"
+            />
+          </label>
+          {selectedCompany ? (
+            <button
+              type="button"
+              className="ghost-ink"
+              onClick={() => openCompanyEditor(selectedCompany)}
+            >
+              Edit company
+            </button>
+          ) : null}
+        </div>
         {credentials.isLoading && <p className="muted">Loading credentials…</p>}
         {credentials.error && <p className="error">{(credentials.error as Error).message}</p>}
         {!credentials.isLoading && renderUserRows(companyAdmins)}
@@ -914,31 +976,77 @@ export function PlatformCredentials() {
       <FeatureDialog
         open={activeFeature === "employees"}
         title="Employee list"
+        description={
+          selectedCompany
+            ? (() => {
+                const company = companyForSlug(selectedCompany);
+                if (!company) return `Showing ${selectedLabel}.`;
+                const parts = [company.legalName];
+                if (company.name !== company.legalName) parts.push(`Alias: ${company.name}`);
+                if (company.ein) parts.push(`EIN ${company.ein}`);
+                return parts.join(" · ");
+              })()
+            : "Member logins across companies."
+        }
         onClose={() => setActiveFeature(null)}
-        wide
+        extraWide
       >
         {!credentials.isLoading && renderUserRows(employees)}
       </FeatureDialog>
 
       <FeatureDialog
         open={activeFeature === "edit" && Boolean(editing)}
-        title="Edit credential"
+        title="Edit user"
         description={
           editing
-            ? [editing.display_name, editing.email, editing.tenant_name]
-                .filter(Boolean)
-                .join(" — ")
+            ? (() => {
+                const company = companyForSlug(editing.tenant_slug);
+                const companyLabel = company
+                  ? [
+                      company.legalName,
+                      company.name !== company.legalName ? `Alias: ${company.name}` : null,
+                      company.ein ? `EIN ${company.ein}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : editing.tenant_name;
+                return [editing.display_name, editing.email, companyLabel]
+                  .filter(Boolean)
+                  .join(" — ");
+              })()
             : undefined
         }
         onClose={() => {
           setEditing(null);
           setActiveFeature(null);
         }}
-        wide
+        extraWide
       >
       {editing && (
-        <section>
-          <form className="form-grid" onSubmit={onUpdateCredential} noValidate>
+        <section className="credentials-edit-stack">
+          <div className="credentials-dialog-toolbar">
+            <p className="muted company-identity-summary">
+              {(() => {
+                const company = companyForSlug(editing.tenant_slug);
+                if (!company) return editing.tenant_name;
+                return [
+                  company.legalName,
+                  company.name !== company.legalName ? `Alias: ${company.name}` : null,
+                  company.ein ? `EIN ${company.ein}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+              })()}
+            </p>
+            <button
+              type="button"
+              className="ghost-ink"
+              onClick={() => openCompanyEditor(editing.tenant_slug)}
+            >
+              Edit company
+            </button>
+          </div>
+          <form className="form-grid register-company-form" onSubmit={onUpdateCredential} noValidate>
             <label className="field">
               <span>Full name</span>
               <input value={editName} onChange={(event) => setEditName(event.target.value)} required />

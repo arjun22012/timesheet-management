@@ -226,7 +226,12 @@ describe("platform credentials screen", () => {
     await waitFor(() => {
       expect(screen.getByText("Ada Admin")).toBeVisible();
     });
-    expect(screen.getAllByRole("button", { name: "Edit" }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("heading", { name: "Company credentials" })).toBeVisible();
+    expect(screen.getByText("EIN 12-3456789")).toBeVisible();
+    expect(document.querySelector(".company-identity-cell strong")?.textContent).toBe("Example Ltd");
+    expect(screen.queryByText(/^example$/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Edit user" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Edit company" }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: "Block" }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: "Delete" }).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -248,7 +253,7 @@ describe("platform credentials screen", () => {
     expect(screen.queryByText("Slug (optional)")).not.toBeInTheDocument();
     expect(screen.queryByText(/first admin/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Company name")).toBeVisible();
-    expect(screen.getByLabelText("Display name")).toBeVisible();
+    expect(screen.getByLabelText("Alias / display name")).toBeVisible();
     expect(screen.getByLabelText("Admin name")).toBeVisible();
     expect(screen.queryByText("Display name (optional)")).not.toBeInTheDocument();
     expect(screen.getByLabelText("EIN")).toBeVisible();
@@ -263,7 +268,7 @@ describe("platform credentials screen", () => {
     expect(screen.getByText("Enter the admin name.")).toBeVisible();
     expect(api.createPlatformTenant).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "Acme" } });
+    fireEvent.change(screen.getByLabelText("Alias / display name"), { target: { value: "Acme" } });
     fireEvent.change(screen.getByLabelText("Admin name"), { target: { value: "Pat Admin" } });
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "pat@acme.example" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "short" } });
