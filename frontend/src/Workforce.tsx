@@ -801,11 +801,6 @@ function EmployeeOnboarding() {
         tiles={
           [
             {
-              id: "profile",
-              title: "Add employee",
-              description: "Add",
-            },
-            {
               id: "allocate",
               title: "Project allocation",
               description: "Assign",
@@ -814,11 +809,8 @@ function EmployeeOnboarding() {
         }
         activeId={activeFeature}
         onSelect={(id) => {
-          if (id === "profile") openCreateEmployee();
-          else {
-            setEditingWorkerId(null);
-            setActiveFeature(id);
-          }
+          setEditingWorkerId(null);
+          setActiveFeature(id);
         }}
       />
 
@@ -1356,11 +1348,6 @@ function ProjectOnboarding() {
         tiles={
           [
             {
-              id: "project",
-              title: "Add project",
-              description: "Add",
-            },
-            {
               id: "docs",
               title: "Contract documents",
               description: "Upload",
@@ -1368,10 +1355,7 @@ function ProjectOnboarding() {
           ] satisfies FeatureTile[]
         }
         activeId={activeFeature}
-        onSelect={(id) => {
-          if (id === "project") openCreateProject();
-          else setActiveFeature(id);
-        }}
+        onSelect={setActiveFeature}
       />
       <div className="feature-onpage-list">
         {projects.isLoading && <p className="muted">Loading projects…</p>}

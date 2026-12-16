@@ -533,33 +533,11 @@ export function ClientsPage() {
     mutation.reset();
     setActiveFeature("create");
   };
-  const clientTiles = useMemo(
-    (): FeatureTile[] => [
-      {
-        id: "create",
-        title: "Add client",
-        description: "Add",
-      },
-    ],
-    [],
-  );
-
   return (
     <OnboardingPage
       current="clients"
       title="Clients"
     >
-      <FeatureHub
-        tiles={clientTiles}
-        activeId={activeFeature}
-        onSelect={(id) => {
-          if (id === "create") openCreate();
-          else {
-            setEditingId(null);
-            setActiveFeature(id);
-          }
-        }}
-      />
       <FeatureDialog
         open={activeFeature === "create"}
         title={editingId ? "Edit client" : "Add client"}
@@ -833,33 +811,11 @@ export function ImplementationsPage() {
     openEdit(id);
     setSearchParams({}, { replace: true });
   }, [searchParams, implementations.data, setSearchParams]);
-  const implementationTiles = useMemo(
-    (): FeatureTile[] => [
-      {
-        id: "create",
-        title: "Add implementation",
-        description: "Add",
-      },
-    ],
-    [],
-  );
-
   return (
     <OnboardingPage
       current="implementations"
       title="Implementations"
     >
-      <FeatureHub
-        tiles={implementationTiles}
-        activeId={activeFeature}
-        onSelect={(id) => {
-          if (id === "create") openCreate();
-          else {
-            setEditingId(null);
-            setActiveFeature(id);
-          }
-        }}
-      />
       <FeatureDialog
         open={activeFeature === "create"}
         title={editingId ? "Edit implementation" : "Add implementation"}
@@ -1145,33 +1101,11 @@ export function VendorsPage() {
     openEdit(id);
     setSearchParams({}, { replace: true });
   }, [searchParams, vendors.data, setSearchParams]);
-  const vendorTiles = useMemo(
-    (): FeatureTile[] => [
-      {
-        id: "create",
-        title: "Add vendor",
-        description: "Add",
-      },
-    ],
-    [],
-  );
-
   return (
     <OnboardingPage
       current="vendors"
       title="Vendors"
     >
-      <FeatureHub
-        tiles={vendorTiles}
-        activeId={activeFeature}
-        onSelect={(id) => {
-          if (id === "create") openCreate();
-          else {
-            setEditingId(null);
-            setActiveFeature(id);
-          }
-        }}
-      />
       <FeatureDialog
         open={activeFeature === "create"}
         title={editingId ? "Edit vendor" : "Add vendor"}
@@ -1822,16 +1756,6 @@ export function MappingPage() {
         description: "Manage",
       },
       {
-        id: "project",
-        title: "Add project",
-        description: "Add",
-      },
-      {
-        id: "assign",
-        title: `Assign ${personNoun}`,
-        description: "Assign",
-      },
-      {
         id: "docs",
         title: "Contract documents",
         description: "Upload",
@@ -1903,14 +1827,10 @@ export function MappingPage() {
         tiles={mappingTiles}
         activeId={activeFeature}
         onSelect={(id) => {
-          if (id === "project") openCreateProject();
-          else if (id === "assign") openCreateAssignment();
-          else {
-            setEditingProjectId(null);
-            setEditingAssignmentId(null);
-            setEditingAssocId(null);
-            setActiveFeature(id);
-          }
+          setEditingProjectId(null);
+          setEditingAssignmentId(null);
+          setEditingAssocId(null);
+          setActiveFeature(id);
         }}
       />
 

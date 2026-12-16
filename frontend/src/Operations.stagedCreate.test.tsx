@@ -71,7 +71,8 @@ describe("Operations Phase C staged create", () => {
 
   it("quick-creates a client with code + legal name and USA defaults", async () => {
     renderClients();
-    fireEvent.click(screen.getByRole("listitem", { name: /Add client/i }));
+    const addClient = await screen.findByRole("button", { name: /Add client/i });
+    fireEvent.click(addClient);
 
     await waitFor(() => {
       expect(screen.getByTestId("client-code")).toBeVisible();
