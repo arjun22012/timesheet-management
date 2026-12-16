@@ -598,7 +598,7 @@ export function Staff() {
                               disabled={busyRoleKey === column.key}
                               onClick={() => void createDraftRole(column)}
                             >
-                              {busyRoleKey === column.key ? "Creating…" : "Create"}
+                              {busyRoleKey === column.key ? "Adding…" : "Add"}
                             </button>
                             <button
                               type="button"

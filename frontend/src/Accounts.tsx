@@ -1233,7 +1233,7 @@ export function Accounts() {
             />
           </label>
           <div className="button-row">
-            <button type="submit">Create credit note</button>
+            <button type="submit">Add credit note</button>
             <button type="button" className="secondary" onClick={() => setPromptKind(null)}>
               Cancel
             </button>

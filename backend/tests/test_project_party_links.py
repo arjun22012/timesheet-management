@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -127,6 +129,22 @@ def test_party_links_dual_write_and_multi_vendor(
         headers=headers,
     )
     assert link_cv.status_code == 201, link_cv.text
+    edited_cv = client.patch(
+        f"/api/v1/t/party-a/project-party-links/{link_cv.json()['id']}",
+        json={
+            "pair_kind": "CLIENT_VENDOR",
+            "a_type": "CLIENT",
+            "a_id": client_id,
+            "b_type": "VENDOR",
+            "b_id": vendor_a_id,
+            "is_primary": True,
+            "notes": "Primary client-vendor pair",
+        },
+        headers=headers,
+    )
+    assert edited_cv.status_code == 200, edited_cv.text
+    assert edited_cv.json()["notes"] == "Primary client-vendor pair"
+    assert edited_cv.json()["is_primary"] is True
 
     link_ci = client.post(
         f"/api/v1/t/party-a/projects/{project_id}/party-links",
@@ -157,7 +175,7 @@ def test_party_links_dual_write_and_multi_vendor(
     assert link_vi.status_code == 201, link_vi.text
 
     with Session(engine) as db:
-        row = db.scalar(select(Project).where(Project.id == project_id))
+        row = db.scalar(select(Project).where(Project.id == UUID(str(project_id))))
         assert row is not None
         assert str(row.client_id) == client_id
         assert str(row.implementation_id) == impl_id

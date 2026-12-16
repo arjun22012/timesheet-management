@@ -30,6 +30,7 @@ from app.repository_schemas import (
     LegalHoldCreate,
     LegalHoldRead,
     RepositoryDocumentRead,
+    RepositoryDocumentUpdate,
     RetentionPolicyCreate,
     RetentionPolicyRead,
 )
@@ -437,6 +438,64 @@ def search_documents(
     if expires_before:
         statement = statement.where(Document.expiration_date <= expires_before)
     return list(db.scalars(statement.order_by(Document.updated_at.desc())).all())
+
+
+@router.patch("/documents/{document_id}", response_model=RepositoryDocumentRead)
+def update_repository_document(
+    tenant_slug: str,
+    document_id: uuid.UUID,
+    payload: RepositoryDocumentUpdate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> Document:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(
+        db, context.membership, "documents.governance", "Document metadata edit required"
+    )
+    document = db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.tenant_id == context.tenant.id,
+        )
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    updates = payload.model_dump(exclude_unset=True)
+    category_id = updates.get("category_id", document.category_id)
+    document_type = updates.get("document_type", document.document_type)
+    expiration_date = (
+        updates["expiration_date"] if "expiration_date" in updates else document.expiration_date
+    )
+    if category_id:
+        category = db.scalar(
+            select(DocumentCategory).where(
+                DocumentCategory.id == category_id,
+                DocumentCategory.tenant_id == context.tenant.id,
+                DocumentCategory.active.is_(True),
+            )
+        )
+        if category is None:
+            raise HTTPException(status_code=404, detail="Category not found")
+        if document_type not in category.allowed_document_types:
+            raise HTTPException(
+                status_code=422, detail="Category does not allow this document type"
+            )
+        if category.expiry_required and expiration_date is None:
+            raise HTTPException(status_code=422, detail="Expiration date is required")
+    for name, value in updates.items():
+        setattr(document, name, value)
+    document.updated_at = datetime.now(UTC)
+    audit(
+        db,
+        context.tenant.id,
+        actor.user.id,
+        "document.update",
+        "document",
+        document.id,
+    )
+    db.commit()
+    db.refresh(document)
+    return document
 
 
 @router.get("/documents/{document_id}/versions", response_model=list[DocumentVersionRead])

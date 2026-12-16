@@ -86,6 +86,10 @@ class EntityMappingCreate(BaseModel):
         return self
 
 
+class EntityMappingUpdate(EntityMappingCreate):
+    """Full replace for entity-mapping edits."""
+
+
 class EntityMappingRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -141,6 +145,10 @@ class ProjectPartyLinkCreate(BaseModel):
         if {self.a_type, self.b_type} != expected:
             raise ValueError(f"{self.pair_kind} requires types {sorted(expected)}")
         return self
+
+
+class ProjectPartyLinkUpdate(ProjectPartyLinkCreate):
+    """Full replace for party-link edits. Project stays on the existing row."""
 
 
 class ProjectPartyLinkRead(BaseModel):

@@ -914,7 +914,7 @@ export function Employee360() {
                             ? "Saving…"
                             : selected.worker
                               ? "Save employee details"
-                              : "Create employee record"}
+                              : "Add employee record"}
                         </button>
                       </div>
                     </div>

@@ -17,8 +17,10 @@ from app.mapping_schemas import (
     ClientWorkerAssociationUpdate,
     EntityMappingCreate,
     EntityMappingRead,
+    EntityMappingUpdate,
     ProjectPartyLinkCreate,
     ProjectPartyLinkRead,
+    ProjectPartyLinkUpdate,
     TenantSettingsRead,
     TenantSettingsUpdate,
 )
@@ -392,6 +394,80 @@ def create_entity_mapping(
     return row
 
 
+@router.patch(
+    "/entity-mappings/{mapping_id}",
+    response_model=EntityMappingRead,
+)
+def update_entity_mapping(
+    tenant_slug: str,
+    mapping_id: uuid.UUID,
+    payload: EntityMappingUpdate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> EntityMapping:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_mapping(db, context.membership)
+    row = db.scalar(
+        select(EntityMapping).where(
+            EntityMapping.id == mapping_id,
+            EntityMapping.tenant_id == context.tenant.id,
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Mapping not found")
+    if not _entity_exists(db, context.tenant.id, payload.source_type, payload.source_id):
+        raise HTTPException(status_code=404, detail="Source entity not found")
+    if not _entity_exists(db, context.tenant.id, payload.target_type, payload.target_id):
+        raise HTTPException(status_code=404, detail="Target entity not found")
+    if payload.project_id is not None:
+        project = db.scalar(
+            select(Project).where(
+                Project.id == payload.project_id,
+                Project.tenant_id == context.tenant.id,
+            )
+        )
+        if project is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+    existing = db.scalar(
+        select(EntityMapping).where(
+            EntityMapping.tenant_id == context.tenant.id,
+            EntityMapping.source_type == payload.source_type,
+            EntityMapping.source_id == payload.source_id,
+            EntityMapping.target_type == payload.target_type,
+            EntityMapping.target_id == payload.target_id,
+            EntityMapping.project_id == payload.project_id,
+            EntityMapping.id != mapping_id,
+        )
+    )
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Mapping edge already exists",
+        )
+    for name, value in payload.model_dump().items():
+        setattr(row, name, value)
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="entity_mapping.update",
+            resource_type="entity_mapping",
+            resource_id=str(row.id),
+            reason=f"{payload.mapping_track}:{payload.source_type}->{payload.target_type}",
+        )
+    )
+    try:
+        db.commit()
+        db.refresh(row)
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Mapping edge already exists",
+        ) from error
+    return row
+
+
 @router.delete(
     "/entity-mappings/{mapping_id}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -592,6 +668,107 @@ def create_project_party_link(
             detail="Party link already exists on this project",
         ) from error
     return link
+
+
+@router.patch(
+    "/project-party-links/{link_id}",
+    response_model=ProjectPartyLinkRead,
+)
+def update_project_party_link(
+    tenant_slug: str,
+    link_id: uuid.UUID,
+    payload: ProjectPartyLinkUpdate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> ProjectPartyLink:
+    context = resolve_tenant(tenant_slug, actor, db)
+    _require_mapping(db, context.membership)
+    row = db.scalar(
+        select(ProjectPartyLink).where(
+            ProjectPartyLink.id == link_id,
+            ProjectPartyLink.tenant_id == context.tenant.id,
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Party link not found")
+    project = _get_project(db, context.tenant.id, row.project_id)
+    _assert_party_entity(db, context.tenant.id, payload.a_type, payload.a_id)
+    _assert_party_entity(db, context.tenant.id, payload.b_type, payload.b_id)
+    try:
+        left_type, left_id, right_type, right_id = canonicalize_endpoints(
+            payload.a_type, payload.a_id, payload.b_type, payload.b_id
+        )
+        expected_kind = pair_kind_for_types(left_type, right_type)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    if expected_kind != payload.pair_kind:
+        raise HTTPException(
+            status_code=422,
+            detail=f"pair_kind must be {expected_kind} for these endpoints",
+        )
+    duplicate = db.scalar(
+        select(ProjectPartyLink).where(
+            ProjectPartyLink.tenant_id == context.tenant.id,
+            ProjectPartyLink.project_id == row.project_id,
+            ProjectPartyLink.left_type == left_type,
+            ProjectPartyLink.left_id == left_id,
+            ProjectPartyLink.right_type == right_type,
+            ProjectPartyLink.right_id == right_id,
+            ProjectPartyLink.id != link_id,
+        )
+    )
+    if duplicate:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Party link already exists on this project",
+        )
+    if payload.is_primary:
+        for other in db.scalars(
+            select(ProjectPartyLink).where(
+                ProjectPartyLink.tenant_id == context.tenant.id,
+                ProjectPartyLink.project_id == row.project_id,
+                ProjectPartyLink.pair_kind == payload.pair_kind,
+                ProjectPartyLink.is_primary.is_(True),
+                ProjectPartyLink.id != link_id,
+            )
+        ).all():
+            other.is_primary = False
+    row.left_type = left_type
+    row.left_id = left_id
+    row.right_type = right_type
+    row.right_id = right_id
+    row.pair_kind = payload.pair_kind
+    row.is_primary = payload.is_primary
+    row.notes = payload.notes
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="project_party_link.update",
+            resource_type="project_party_link",
+            resource_id=str(row.id),
+            reason=f"{payload.pair_kind}:{left_type}<->{right_type}",
+        )
+    )
+    try:
+        db.flush()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Party link already exists on this project",
+        ) from error
+    sync_project_primary_parties(db, project)
+    try:
+        db.commit()
+        db.refresh(row)
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Party link already exists on this project",
+        ) from error
+    return row
 
 
 @router.delete(

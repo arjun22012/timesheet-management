@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { z } from "zod";
 
 import {
@@ -36,8 +36,10 @@ import {
   listWorkers,
   updateClient,
   updateClientWorkerAssociation,
+  updateEntityMapping,
   updateImplementation,
   updateProject,
+  updateProjectPartyLink,
   updateVendor,
   updateWorkerAssignment,
   uploadProjectDocument,
@@ -538,14 +540,8 @@ export function ClientsPage() {
         title: "Add client",
         description: "Add",
       },
-      {
-        id: "list",
-        title: "Current clients",
-        description: "Manage",
-        meta: clients.data ? `${clients.data.length} clients` : undefined,
-      },
     ],
-    [clients.data],
+    [],
   );
 
   return (
@@ -778,6 +774,7 @@ function buildImplementationPayload(value: ImplementationForm) {
 
 export function ImplementationsPage() {
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [activeFeature, setActiveFeature] = useState<string | null>("list");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
@@ -830,6 +827,12 @@ export function ImplementationsPage() {
     mutation.reset();
     setActiveFeature("create");
   };
+  useEffect(() => {
+    const id = searchParams.get("edit");
+    if (!id || !implementations.data?.some((item) => item.id === id)) return;
+    openEdit(id);
+    setSearchParams({}, { replace: true });
+  }, [searchParams, implementations.data, setSearchParams]);
   const implementationTiles = useMemo(
     (): FeatureTile[] => [
       {
@@ -837,14 +840,8 @@ export function ImplementationsPage() {
         title: "Add implementation",
         description: "Add",
       },
-      {
-        id: "list",
-        title: "Current implementations",
-        description: "Manage",
-        meta: implementations.data ? `${implementations.data.length} records` : undefined,
-      },
     ],
-    [implementations.data],
+    [],
   );
 
   return (
@@ -1085,6 +1082,7 @@ function buildVendorPayload(value: VendorForm) {
 
 export function VendorsPage() {
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [activeFeature, setActiveFeature] = useState<string | null>("list");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
@@ -1141,6 +1139,12 @@ export function VendorsPage() {
     mutation.reset();
     setActiveFeature("create");
   };
+  useEffect(() => {
+    const id = searchParams.get("edit");
+    if (!id || !vendors.data?.some((item) => item.id === id)) return;
+    openEdit(id);
+    setSearchParams({}, { replace: true });
+  }, [searchParams, vendors.data, setSearchParams]);
   const vendorTiles = useMemo(
     (): FeatureTile[] => [
       {
@@ -1148,14 +1152,8 @@ export function VendorsPage() {
         title: "Add vendor",
         description: "Add",
       },
-      {
-        id: "list",
-        title: "Current vendors",
-        description: "Manage",
-        meta: vendors.data ? `${vendors.data.length} vendors` : undefined,
-      },
     ],
-    [vendors.data],
+    [],
   );
 
   return (
@@ -1412,6 +1410,8 @@ export function MappingPage() {
   const [pendingEdgeDeleteId, setPendingEdgeDeleteId] = useState<string | null>(null);
   const [pendingPartyLinkDeleteId, setPendingPartyLinkDeleteId] = useState<string | null>(null);
   const [editingAssocId, setEditingAssocId] = useState<string | null>(null);
+  const [editingPartyLinkId, setEditingPartyLinkId] = useState<string | null>(null);
+  const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null);
   const [partyProjectId, setPartyProjectId] = useState("");
   const [partyForm, setPartyForm] = useState({
     pair_kind: "CLIENT_VENDOR" as PartyPairKind,
@@ -1550,13 +1550,16 @@ export function MappingPage() {
     },
   });
   const edgeMutation = useMutation({
-    mutationFn: () =>
-      createEntityMapping({
+    mutationFn: () => {
+      const payload = {
         ...edgeForm,
         project_id: edgeForm.project_id || null,
         notes: edgeForm.notes || null,
-      }),
+      };
+      return editingEdgeId ? updateEntityMapping(editingEdgeId, payload) : createEntityMapping(payload);
+    },
     onSuccess: () => {
+      setEditingEdgeId(null);
       setEdgeForm({
         source_type: "CLIENT",
         source_id: "",
@@ -1640,7 +1643,7 @@ export function MappingPage() {
   const partyMutation = useMutation({
     mutationFn: () => {
       const [aType, bType] = partyPairTypes(partyForm.pair_kind);
-      return createProjectPartyLink(partyProjectId, {
+      const payload = {
         pair_kind: partyForm.pair_kind,
         a_type: aType,
         a_id: partyForm.a_id,
@@ -1648,9 +1651,13 @@ export function MappingPage() {
         b_id: partyForm.b_id,
         is_primary: partyForm.is_primary,
         notes: partyForm.notes || null,
-      });
+      };
+      return editingPartyLinkId
+        ? updateProjectPartyLink(editingPartyLinkId, payload)
+        : createProjectPartyLink(partyProjectId, payload);
     },
     onSuccess: () => {
+      setEditingPartyLinkId(null);
       setPartyForm((current) => ({ ...current, a_id: "", b_id: "", notes: "" }));
       queryClient.invalidateQueries({ queryKey: ["project-party-links"] });
       queryClient.invalidateQueries({ queryKey: ["acme-demo", "projects"] });
@@ -1947,15 +1954,29 @@ export function MappingPage() {
               emptyMessage="No party links on this project yet."
               addLabel="Add party link"
               searchPlaceholder="Search party links"
-              onAdd={() =>
+              onAdd={() => {
+                setEditingPartyLinkId(null);
                 setPartyForm({
                   pair_kind: "CLIENT_VENDOR",
                   a_id: "",
                   b_id: "",
                   is_primary: true,
                   notes: "",
-                })
-              }
+                });
+              }}
+              onEdit={(id) => {
+                const row = partyLinks.data?.find((item) => item.id === id);
+                if (!row) return;
+                const [aType, bType] = partyPairTypes(row.pair_kind);
+                setEditingPartyLinkId(id);
+                setPartyForm({
+                  pair_kind: row.pair_kind,
+                  a_id: row.left_type === aType ? row.left_id : row.right_id,
+                  b_id: row.right_type === bType ? row.right_id : row.left_id,
+                  is_primary: row.is_primary,
+                  notes: row.notes ?? "",
+                });
+              }}
               onDelete={setPendingPartyLinkDeleteId}
               busyId={deletePartyMutation.isPending ? pendingPartyLinkDeleteId : null}
               records={(partyLinks.data ?? []).map((row) => ({
@@ -2069,7 +2090,11 @@ export function MappingPage() {
               )}
               {partyMutation.isSuccess && <SuccessMessage text="Party link saved." />}
               <button type="submit" disabled={partyMutation.isPending || !partyProjectId}>
-                {partyMutation.isPending ? "Saving…" : "Add party link"}
+                {partyMutation.isPending
+                  ? "Saving…"
+                  : editingPartyLinkId
+                    ? "Save party link"
+                    : "Add party link"}
               </button>
             </form>
           </>
@@ -2164,6 +2189,9 @@ export function MappingPage() {
           onAdd={() => {
             window.location.assign("/operations/implementations");
           }}
+          onEdit={(id) => {
+            window.location.assign(`/operations/implementations?edit=${encodeURIComponent(id)}`);
+          }}
           records={(implementations.data ?? []).map((item) => ({
             id: item.id,
             title: item.name,
@@ -2193,6 +2221,9 @@ export function MappingPage() {
           searchPlaceholder="Search client–vendor maps"
           onAdd={() => {
             window.location.assign("/operations/vendors");
+          }}
+          onEdit={(id) => {
+            window.location.assign(`/operations/vendors?edit=${encodeURIComponent(id)}`);
           }}
           records={(vendors.data ?? []).map((item) => ({
             id: item.id,
@@ -2393,7 +2424,8 @@ export function MappingPage() {
           emptyMessage="No project entity links yet."
           addLabel="Add entity link"
           searchPlaceholder="Search entity links"
-          onAdd={() =>
+          onAdd={() => {
+            setEditingEdgeId(null);
             setEdgeForm({
               source_type: "CLIENT",
               source_id: "",
@@ -2402,8 +2434,22 @@ export function MappingPage() {
               mapping_track: "PROJECT_LINK",
               project_id: "",
               notes: "",
-            })
-          }
+            });
+          }}
+          onEdit={(id) => {
+            const row = entityMappings.data?.find((item) => item.id === id);
+            if (!row) return;
+            setEditingEdgeId(id);
+            setEdgeForm({
+              source_type: row.source_type,
+              source_id: row.source_id,
+              target_type: row.target_type,
+              target_id: row.target_id,
+              mapping_track: row.mapping_track,
+              project_id: row.project_id ?? "",
+              notes: row.notes ?? "",
+            });
+          }}
           onDelete={setPendingEdgeDeleteId}
           busyId={deleteEdgeMutation.isPending ? pendingEdgeDeleteId : null}
           records={(entityMappings.data ?? []).map((row) => ({
@@ -2545,7 +2591,11 @@ export function MappingPage() {
           )}
           {edgeMutation.isSuccess && <SuccessMessage text="Entity mapping edge saved." />}
           <button type="submit" disabled={edgeMutation.isPending}>
-            {edgeMutation.isPending ? "Saving…" : "Save directed edge"}
+            {edgeMutation.isPending
+              ? "Saving…"
+              : editingEdgeId
+                ? "Save directed edge"
+                : "Save directed edge"}
           </button>
         </form>
       </div>

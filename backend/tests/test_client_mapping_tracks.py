@@ -318,3 +318,19 @@ def test_three_independent_tracks_and_cyclic_edges(
     )
     assert updated.status_code == 200, updated.text
     assert updated.json()["worker_display_label"] == "consultant"
+
+    edited = client.patch(
+        f"/api/v1/t/map-a/entity-mappings/{forward.json()['id']}",
+        json={
+            "source_type": "CLIENT",
+            "source_id": client_id,
+            "target_type": "VENDOR",
+            "target_id": vendor_id,
+            "mapping_track": "PROJECT_LINK",
+            "project_id": project_id,
+            "notes": "Updated project-scoped client→vendor",
+        },
+        headers=headers,
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["notes"] == "Updated project-scoped client→vendor"

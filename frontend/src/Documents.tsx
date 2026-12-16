@@ -21,6 +21,7 @@ import {
   replaceRepositoryDocument,
   requestDocumentDisposal,
   retryDocumentExtraction,
+  updateRepositoryDocument,
   uploadRepositoryDocument,
 } from "./api";
 import {
@@ -78,7 +79,7 @@ function CategoriesEmptyState() {
             ]).then(() => queryClient.invalidateQueries({ queryKey: ["document-categories"] }))
           }
         >
-          Create default categories
+          Add default categories
         </button>
         <button
           type="button"
@@ -273,14 +274,26 @@ export function DocumentRepository() {
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const [selected, setSelected] = useState<string | null>(searchParams.get("selected"));
-  const [activeFeature, setActiveFeature] = useState<string | null>("browse");
   const [holdForm, setHoldForm] = useState({ reason: "", authority: "" });
   const [disposalReason, setDisposalReason] = useState("");
   const [promptKind, setPromptKind] = useState<"hold" | "disposal" | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({
+    title: "",
+    description: "",
+    expiration_date: "",
+    category_id: "",
+    document_type: "MSA",
+  });
 
   const documents = useQuery({
     queryKey: ["repository-documents"],
     queryFn: () => listRepositoryDocuments(""),
+  });
+  const categories = useQuery({
+    queryKey: ["document-categories"],
+    queryFn: listDocumentCategories,
+    enabled: Boolean(editingId),
   });
   const versions = useQuery({
     queryKey: ["document-versions", selected],
@@ -292,17 +305,6 @@ export function DocumentRepository() {
     queryFn: () => listExtractionJobs(selected!),
     enabled: Boolean(selected),
   });
-  const repoTiles = useMemo(
-    (): FeatureTile[] => [
-      {
-        id: "browse",
-        title: "Contracts repository",
-        description: "Browse",
-        meta: documents.data ? `${documents.data.length} documents` : undefined,
-      },
-    ],
-    [documents.data],
-  );
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["repository-documents"] });
@@ -327,14 +329,26 @@ export function DocumentRepository() {
     mutationFn: retryDocumentExtraction,
     onSuccess: refresh,
   });
+  const updateDocument = useMutation({
+    mutationFn: () =>
+      updateRepositoryDocument(editingId!, {
+        title: editForm.title,
+        description: editForm.description || null,
+        expiration_date: editForm.expiration_date || null,
+        category_id: editForm.category_id || null,
+        document_type: editForm.document_type,
+      }),
+    onSuccess: () => {
+      setEditingId(null);
+      refresh();
+    },
+  });
 
   return (
     <section className="page-stack">
       <div className="page-heading">
         <h1>Contracts repository</h1>
       </div>
-
-      <FeatureHub tiles={repoTiles} activeId={activeFeature} onSelect={setActiveFeature} />
 
       <div className="feature-onpage-list">
         {documents.isLoading && <p className="muted">Loading…</p>}
@@ -347,6 +361,18 @@ export function DocumentRepository() {
             searchPlaceholder="Search title or description"
             onAdd={() => {
               window.location.assign("/documents/upload");
+            }}
+            onEdit={(id) => {
+              const document = documents.data?.find((item) => item.id === id);
+              if (!document) return;
+              setEditingId(id);
+              setEditForm({
+                title: document.title ?? "",
+                description: document.description ?? "",
+                expiration_date: document.expiration_date ?? "",
+                category_id: document.category_id ?? "",
+                document_type: document.document_type,
+              });
             }}
             rowActions={(id) => (
               <>
@@ -456,6 +482,99 @@ export function DocumentRepository() {
           </div>
         )}
       </div>
+
+      <FeatureDialog
+        open={Boolean(editingId)}
+        title="Edit document"
+        description="Update the title, type, category, expiration, and description. File versions stay under Govern."
+        onClose={() => setEditingId(null)}
+        wide
+      >
+        <form
+          className="form-grid"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!editingId) return;
+            updateDocument.mutate();
+          }}
+        >
+          <label className="field">
+            Title
+            <input
+              value={editForm.title}
+              minLength={2}
+              required
+              onChange={(event) =>
+                setEditForm((current) => ({ ...current, title: event.target.value }))
+              }
+            />
+          </label>
+          <label className="field">
+            Category
+            <select
+              value={editForm.category_id}
+              onChange={(event) =>
+                setEditForm((current) => ({ ...current, category_id: event.target.value }))
+              }
+            >
+              <option value="">Unchanged or none</option>
+              {categories.data?.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Document type
+            <select
+              value={editForm.document_type}
+              onChange={(event) =>
+                setEditForm((current) => ({ ...current, document_type: event.target.value }))
+              }
+            >
+              <option value="MSA">MSA</option>
+              <option value="PO">PO</option>
+              <option value="OTHER_CONTRACT">Other contract</option>
+              <option value="VISA">VISA</option>
+              <option value="PASSPORT">PASSPORT</option>
+              <option value="TIMESHEET_SUPPORT">Timesheet support</option>
+              <option value="INVOICE_PDF">Invoice PDF</option>
+            </select>
+          </label>
+          <label className="field">
+            Expiration date
+            <input
+              type="date"
+              value={editForm.expiration_date}
+              onChange={(event) =>
+                setEditForm((current) => ({ ...current, expiration_date: event.target.value }))
+              }
+            />
+          </label>
+          <label className="field form-span">
+            Description
+            <textarea
+              maxLength={4000}
+              value={editForm.description}
+              onChange={(event) =>
+                setEditForm((current) => ({ ...current, description: event.target.value }))
+              }
+            />
+          </label>
+          {updateDocument.error && (
+            <p className="error form-span">{updateDocument.error.message}</p>
+          )}
+          <div className="button-row form-span">
+            <button type="submit" disabled={updateDocument.isPending}>
+              {updateDocument.isPending ? "Saving…" : "Save document"}
+            </button>
+            <button type="button" className="secondary" onClick={() => setEditingId(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </FeatureDialog>
 
       <FeatureDialog
         open={promptKind === "hold"}

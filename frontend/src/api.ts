@@ -501,6 +501,13 @@ export function createEntityMapping(payload: unknown): Promise<EntityMapping> {
   });
 }
 
+export function updateEntityMapping(mappingId: string, payload: unknown): Promise<EntityMapping> {
+  return tenantRequest(`/entity-mappings/${mappingId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function deleteEntityMapping(mappingId: string): Promise<void> {
   return tenantRequest(`/entity-mappings/${mappingId}`, { method: "DELETE" });
 }
@@ -534,6 +541,24 @@ export function createProjectPartyLink(
 ): Promise<ProjectPartyLink> {
   return tenantRequest(`/projects/${projectId}/party-links`, {
     method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateProjectPartyLink(
+  linkId: string,
+  payload: {
+    pair_kind: PartyPairKind;
+    a_type: PartyEntityType;
+    a_id: string;
+    b_type: PartyEntityType;
+    b_id: string;
+    is_primary?: boolean;
+    notes?: string | null;
+  },
+): Promise<ProjectPartyLink> {
+  return tenantRequest(`/project-party-links/${linkId}`, {
+    method: "PATCH",
     body: JSON.stringify(payload),
   });
 }
@@ -891,6 +916,22 @@ export const listRetentionPolicies = (): Promise<RetentionPolicy[]> =>
   tenantRequest("/retention-policies");
 export const listRepositoryDocuments = (query = ""): Promise<RepositoryDocument[]> =>
   tenantRequest(`/documents${query ? `?query=${encodeURIComponent(query)}` : ""}`);
+export function updateRepositoryDocument(
+  documentId: string,
+  payload: {
+    title?: string | null;
+    description?: string | null;
+    expiration_date?: string | null;
+    category_id?: string | null;
+    document_type?: string | null;
+  },
+): Promise<RepositoryDocument> {
+  return tenantRequest(`/documents/${documentId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
 export const listDocumentVersions = (documentId: string): Promise<DocumentVersion[]> =>
   tenantRequest(`/documents/${documentId}/versions`);
 export const listExtractionJobs = (documentId: string): Promise<ExtractionJob[]> =>

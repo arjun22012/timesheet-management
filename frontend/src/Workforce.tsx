@@ -806,12 +806,6 @@ function EmployeeOnboarding() {
               description: "Add",
             },
             {
-              id: "list",
-              title: "Current employees",
-              description: "Manage",
-              meta: workers.data ? `${workers.data.length} employees` : undefined,
-            },
-            {
               id: "allocate",
               title: "Project allocation",
               description: "Assign",
@@ -1361,12 +1355,6 @@ function ProjectOnboarding() {
       <FeatureHub
         tiles={
           [
-            {
-              id: "list",
-              title: "Current projects",
-              description: "Manage",
-              meta: projects.data ? `${projects.data.length} projects` : undefined,
-            },
             {
               id: "project",
               title: "Add project",

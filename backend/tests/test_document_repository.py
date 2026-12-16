@@ -86,6 +86,18 @@ def test_repository_versioning_tenant_ownership_and_governance(
     assert uploaded.status_code == 201
     document_id = uploaded.json()["id"]
     assert uploaded.json()["metadata_json"]["purchase_order_number"] == "2026-001"
+    edited = client.patch(
+        f"/api/v1/t/repository/documents/{document_id}",
+        json={
+            "title": "PO 2026-001 revised",
+            "description": "Edited purchase order title",
+            "expiration_date": "2028-01-15",
+        },
+        headers=headers,
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["title"] == "PO 2026-001 revised"
+    assert edited.json()["description"] == "Edited purchase order title"
 
     pdf_v2 = b"%PDF-1.4\nrepository version two\n%%EOF"
     replacement = client.post(

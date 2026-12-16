@@ -907,7 +907,7 @@ export function Timesheets() {
         {
           id: "generate",
           title: "Generate timesheets",
-          description: "Create",
+          description: "Add",
         },
         {
           id: "manage",
@@ -1465,7 +1465,7 @@ export function Timesheets() {
                 onClick={() => correction.mutate()}
                 disabled={correction.isPending}
               >
-                Create correction version
+                Add correction version
               </button>
             )}
             {isAdmin && ["SUBMITTED", "IN_REVIEW"].includes(selected.data.status) && (
@@ -1651,8 +1651,8 @@ export function Timesheets() {
               ) : null}
               <button type="submit" disabled={policyMutation.isPending}>
                 {policyMutation.isPending
-                  ? "Creating policy…"
-                  : "Create policy (40h / 5d defaults)"}
+                  ? "Adding policy…"
+                  : "Add policy (40h / 5d defaults)"}
               </button>
             </form>
             <div className="feature-record-block" style={{ marginTop: "1.25rem" }}>
@@ -1841,7 +1841,7 @@ export function Timesheets() {
                   !approverStaff.length
                 }
               >
-                {setupMutation.isPending ? "Creating setup…" : "Create setup"}
+                {setupMutation.isPending ? "Adding setup…" : "Add setup"}
               </button>
             </form>
           </FeatureDialog>

@@ -68,6 +68,17 @@ class RetentionPolicyRead(RetentionPolicyCreate):
     active: bool
 
 
+class RepositoryDocumentUpdate(RepositoryBase):
+    title: str | None = Field(default=None, min_length=2, max_length=200)
+    description: str | None = Field(default=None, max_length=4000)
+    expiration_date: date | None = None
+    category_id: uuid.UUID | None = None
+    document_type: str | None = Field(
+        default=None,
+        pattern=r"^(MSA|PO|OTHER_CONTRACT|VISA|PASSPORT|TIMESHEET_SUPPORT|INVOICE_PDF)$",
+    )
+
+
 class RepositoryDocumentRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
