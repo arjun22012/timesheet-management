@@ -2,9 +2,15 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
+
+# R6: production bundles must bake an absolute API root. Vite currently inlines
+# API_ROOT as const Cn="/api/v1" when VITE_API_ROOT is missing; older guards
+# looked for dn="/api/v1" or ="/api/v1") and would miss that form.
+_RELATIVE_API_ROOT = re.compile(r"""=\s*['"]/api/v1['"]""")
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_API_ROOT = (
@@ -40,19 +46,28 @@ build = subprocess.run(
 if build.returncode != 0:
     sys.exit(build.returncode)
 
-# Sanity: baked bundle must not use relative /api/v1 alone as production root.
+# Sanity (R6): refuse upload unless the production bundle baked the Railway root.
 dist_assets = ROOT / "frontend" / "dist" / "assets"
 index_js = next(dist_assets.glob("index-*.js"), None)
 if index_js is None:
     raise SystemExit("frontend dist index bundle missing")
 bundle = index_js.read_text(encoding="utf-8", errors="ignore")
-if '="/api/v1")' in bundle or "='/api/v1'" in bundle or 'dn="/api/v1"' in bundle:
-    # Vite typically inlines as a string literal for the const.
-    if api_root.split("//", 1)[-1].split("/", 1)[0] not in bundle:
-        raise SystemExit(
-            "Build still looks relative (/api/v1) — refusing deploy. "
-            "Set VITE_API_ROOT to the Railway API before build."
-        )
+api_host = api_root.split("//", 1)[-1].split("/", 1)[0]
+if api_host not in bundle:
+    raise SystemExit(
+        "Build bundle is missing the Railway API host — refusing deploy. "
+        "Set VITE_API_ROOT to the Railway API before build."
+    )
+if api_root not in bundle:
+    raise SystemExit(
+        "Build bundle is missing the full VITE_API_ROOT URL — refusing deploy. "
+        "Set VITE_API_ROOT to the Railway API before build."
+    )
+if _RELATIVE_API_ROOT.search(bundle):
+    raise SystemExit(
+        "Build still sets the API root to relative /api/v1 — refusing deploy. "
+        "Set VITE_API_ROOT to the Railway API before build."
+    )
 
 os.environ["CLOUDFLARE_API_TOKEN"] = token
 if env.get("CLOUDFLARE_ACCOUNT_ID"):
