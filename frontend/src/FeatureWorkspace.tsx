@@ -407,7 +407,7 @@ function recordMatchesSearch(record: ManageableRecord, query: string): boolean {
 }
 
 /**
- * Shared Current-X grid: Add + search toolbar, then card grid.
+ * Shared Current-X list: Add + search toolbar, then stacked full-width rows.
  * Search is local so typing does not refetch. Pass onOpen for a detail pop-out.
  */
 export function FeatureManageableRecords({
@@ -473,7 +473,7 @@ export function FeatureManageableRecords({
     <div className="feature-record-block">
       {toolbar}
       {label ? <p className="feature-dialog-section-label">{label}</p> : null}
-      <ul className="gft-surface feature-record-list is-grid">
+      <ul className="gft-surface feature-record-list is-stack">
         {visible.map((record) => (
           <FeatureRecordRow
             key={record.id}
