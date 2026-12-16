@@ -1960,7 +1960,7 @@ input.field-locked[type="date"] {
   font-weight: 500;
 }
 .staff-chrome .form-actions > button,
-.staff-chrome button:not(.ghost):not(.ghost-ink):not(.secondary):not(.sidebar-toggle):not(.staff-logout):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop) {
+.staff-chrome button:not(.ghost):not(.ghost-ink):not(.secondary):not(.sidebar-toggle):not(.staff-logout):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button) {
   font-size: 0.88rem;
   font-weight: 600;
 }
@@ -2028,12 +2028,12 @@ input.field-locked[type="date"] {
 }
 
 /* Primary actions — skip sidebar/chrome controls, section tabs, and feature hub tiles */
-.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop) {
+.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button) {
   background: var(--action);
   border-radius: var(--radius-sm);
   color: #fff;
 }
-.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):hover {
+.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button):hover {
   background: var(--action-hover);
   filter: none;
 }
@@ -2798,18 +2798,30 @@ input.field-locked[type="date"] {
   line-height: 1.35;
   margin: 0;
 }
-.feature-record-title-button {
-  background: none;
+.feature-record-title-button,
+.feature-record-title-button:hover,
+.feature-record-title-button:active,
+.feature-record-title-button:focus,
+.feature-record-title-button:focus-visible {
+  background: transparent;
   border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--ink);
   cursor: pointer;
   display: block;
+  font-weight: var(--weight-medium);
   padding: 0;
   text-align: left;
+  transform: none;
   width: 100%;
+}
+.feature-record-title-button .feature-record-title {
+  color: var(--ink);
 }
 .feature-record-title-button:hover .feature-record-title,
 .feature-record-title-button:focus-visible .feature-record-title {
-  color: var(--accent, var(--ink));
+  color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 0.12em;
 }
