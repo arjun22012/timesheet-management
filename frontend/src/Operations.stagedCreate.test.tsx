@@ -71,13 +71,14 @@ describe("Operations Phase C staged create", () => {
 
   it("quick-creates a client with code + legal name and USA defaults", async () => {
     renderClients();
-    fireEvent.click(screen.getByRole("listitem", { name: /Create client/i }));
+    fireEvent.click(screen.getByRole("listitem", { name: /Add client/i }));
 
     await waitFor(() => {
       expect(screen.getByTestId("client-code")).toBeVisible();
     });
-    expect(screen.getByText(/Code and legal name are enough/i)).toBeVisible();
     expect(screen.getByText(/More details \(address, contacts, EIN\)/i)).toBeVisible();
+    expect(screen.getByTestId("client-submit")).toHaveTextContent("Add client");
+    expect(screen.queryByText(/^Create client$/i)).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByTestId("client-code"), { target: { value: "ACME" } });
     fireEvent.change(screen.getByTestId("client-legal-name"), {

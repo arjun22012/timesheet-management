@@ -1,7 +1,9 @@
 import {
   useEffect,
   useId,
+  useMemo,
   useRef,
+  useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -391,12 +393,22 @@ type FeatureManageableRecordsProps = {
   onEdit?: (id: string) => void;
   onDelete?: (id: string) => void;
   busyId?: string | null;
+  searchPlaceholder?: string;
+  rowActions?: (id: string) => ReactNode;
 };
 
+function recordMatchesSearch(record: ManageableRecord, query: string): boolean {
+  if (!query) return true;
+  if (record.title.toLowerCase().includes(query)) return true;
+  return (record.meta ?? []).some(
+    (item) =>
+      item.label.toLowerCase().includes(query) || item.value.toLowerCase().includes(query),
+  );
+}
+
 /**
- * Shared Current-X list: optional Add toolbar + Edit/Delete row actions.
- * All ops hubs inherit manageability by swapping RecordSummary for this.
- * Pass onOpen to make selecting a record title open a detail pop-out.
+ * Shared Current-X grid: Add + search toolbar, then card grid.
+ * Search is local so typing does not refetch. Pass onOpen for a detail pop-out.
  */
 export function FeatureManageableRecords({
   records,
@@ -408,61 +420,97 @@ export function FeatureManageableRecords({
   onEdit,
   onDelete,
   busyId = null,
+  searchPlaceholder = "Search records",
+  rowActions,
 }: FeatureManageableRecordsProps) {
-  const toolbar =
-    onAdd && addLabel ? (
-      <button type="button" className="ghost-ink" onClick={onAdd}>
-        {addLabel}
-      </button>
-    ) : null;
-  const showActions = Boolean(onEdit || onDelete);
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const visible = useMemo(
+    () => (records ?? []).filter((record) => recordMatchesSearch(record, query)),
+    [records, query],
+  );
+  const toolbar = (
+    <div className="feature-dialog-toolbar feature-grid-toolbar">
+      {onAdd && addLabel ? (
+        <button type="button" className="ghost-ink" onClick={onAdd}>
+          {addLabel}
+        </button>
+      ) : null}
+      <label className="field feature-grid-search">
+        <span className="sr-only">Search</span>
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder={searchPlaceholder}
+          aria-label={searchPlaceholder}
+        />
+      </label>
+    </div>
+  );
+  const showActions = Boolean(onEdit || onDelete || rowActions);
 
   if (!records?.length) {
     return (
       <div className="feature-record-block">
-        {toolbar ? <div className="feature-dialog-toolbar">{toolbar}</div> : null}
+        {toolbar}
         <p className="muted">{emptyMessage}</p>
       </div>
     );
   }
 
+  if (!visible.length) {
+    return (
+      <div className="feature-record-block">
+        {toolbar}
+        {label ? <p className="feature-dialog-section-label">{label}</p> : null}
+        <p className="muted">No matching records.</p>
+      </div>
+    );
+  }
+
   return (
-    <FeatureRecordList label={label} toolbar={toolbar}>
-      {records.map((record) => (
-        <FeatureRecordRow
-          key={record.id}
-          title={record.title}
-          meta={record.meta}
-          onOpen={onOpen ? () => onOpen(record.id) : undefined}
-          actions={
-            showActions ? (
-              <>
-                {onEdit ? (
-                  <button
-                    type="button"
-                    className="ghost-ink"
-                    disabled={busyId === record.id}
-                    onClick={() => onEdit(record.id)}
-                  >
-                    Edit
-                  </button>
-                ) : null}
-                {onDelete ? (
-                  <button
-                    type="button"
-                    className="ghost-ink"
-                    disabled={busyId === record.id}
-                    onClick={() => onDelete(record.id)}
-                  >
-                    Delete
-                  </button>
-                ) : null}
-              </>
-            ) : undefined
-          }
-        />
-      ))}
-    </FeatureRecordList>
+    <div className="feature-record-block">
+      {toolbar}
+      {label ? <p className="feature-dialog-section-label">{label}</p> : null}
+      <ul className="gft-surface feature-record-list is-grid">
+        {visible.map((record) => (
+          <FeatureRecordRow
+            key={record.id}
+            title={record.title}
+            meta={record.meta}
+            onOpen={onOpen ? () => onOpen(record.id) : undefined}
+            actions={
+              showActions ? (
+                <>
+                  {rowActions ? rowActions(record.id) : null}
+                  {onEdit ? (
+                    <button
+                      type="button"
+                      className="ghost-ink"
+                      disabled={busyId === record.id}
+                      onClick={() => onEdit(record.id)}
+                    >
+                      Edit
+                    </button>
+                  ) : null}
+                  {onDelete ? (
+                    <button
+                      type="button"
+                      className="ghost-ink"
+                      disabled={busyId === record.id}
+                      onClick={() => onDelete(record.id)}
+                    >
+                      Delete
+                    </button>
+                  ) : null}
+                </>
+              ) : undefined
+            }
+          />
+        ))}
+      </ul>
+    </div>
   );
 }
 

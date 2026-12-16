@@ -174,7 +174,7 @@ class ProjectCreate(WorkforceBase):
     code: str = Field(min_length=2, max_length=30)
     name: str = Field(min_length=2, max_length=200)
     description: str = Field(min_length=5, max_length=4000)
-    technology_stack: list[str] = Field(min_length=1, max_length=50)
+    technology_stack: list[str] = Field(default_factory=list, max_length=50)
     status: str = Field(default="PLANNED", pattern=r"^(PLANNED|ACTIVE|ON_HOLD|COMPLETED)$")
     start_date: date
     end_date: date | None = None

@@ -26,6 +26,7 @@ import {
 import {
   FeatureDialog,
   FeatureHub,
+  FeatureManageableRecords,
   FeatureRecordList,
   FeatureRecordRow,
   formatFeatureCode,
@@ -271,35 +272,31 @@ export function DocumentUpload() {
 export function DocumentRepository() {
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
-  const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(searchParams.get("selected"));
-  const [activeFeature, setActiveFeature] = useState<string | null>(
-    searchParams.get("selected") ? "browse" : null,
-  );
+  const [activeFeature, setActiveFeature] = useState<string | null>("browse");
   const [holdForm, setHoldForm] = useState({ reason: "", authority: "" });
   const [disposalReason, setDisposalReason] = useState("");
   const [promptKind, setPromptKind] = useState<"hold" | "disposal" | null>(null);
 
   const documents = useQuery({
-    queryKey: ["repository-documents", query],
-    queryFn: () => listRepositoryDocuments(query),
-    enabled: activeFeature === "browse" || Boolean(selected),
+    queryKey: ["repository-documents"],
+    queryFn: () => listRepositoryDocuments(""),
   });
   const versions = useQuery({
     queryKey: ["document-versions", selected],
     queryFn: () => listDocumentVersions(selected!),
-    enabled: Boolean(selected) && activeFeature === "browse",
+    enabled: Boolean(selected),
   });
   const extractions = useQuery({
     queryKey: ["document-extractions", selected],
     queryFn: () => listExtractionJobs(selected!),
-    enabled: Boolean(selected) && activeFeature === "browse",
+    enabled: Boolean(selected),
   });
   const repoTiles = useMemo(
     (): FeatureTile[] => [
       {
         id: "browse",
-        title: "Browse contracts",
+        title: "Contracts repository",
         description: "Browse",
         meta: documents.data ? `${documents.data.length} documents` : undefined,
       },
@@ -339,57 +336,52 @@ export function DocumentRepository() {
 
       <FeatureHub tiles={repoTiles} activeId={activeFeature} onSelect={setActiveFeature} />
 
-      <FeatureDialog
-        open={activeFeature === "browse"}
-        title="Browse contracts"
-        onClose={() => {
-          setActiveFeature(null);
-          setSelected(null);
-        }}
-        wide
-      >
-        <label className="field">
-          Search title or description
-          <input value={query} onChange={(event) => setQuery(event.target.value)} />
-        </label>
+      <div className="feature-onpage-list">
         {documents.isLoading && <p className="muted">Loading…</p>}
         {documents.error && <p className="error">{documents.error.message}</p>}
-        {documents.data && documents.data.length > 0 ? (
-          <FeatureRecordList label="Matching documents">
-            {documents.data.map((document) => (
-              <FeatureRecordRow
-                key={document.id}
-                title={document.title ?? "Untitled document"}
-                meta={[
-                  { label: "Status", value: formatFeatureCode(document.status) },
-                  {
-                    label: "Document type",
-                    value: formatFeatureCode(document.document_type),
-                  },
-                  {
-                    label: "Expires",
-                    value: document.expiration_date ?? "Not set",
-                  },
-                ]}
-                actions={
-                  <>
-                    <button type="button" onClick={() => setSelected(document.id)}>
-                      Govern
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => downloadRepositoryDocument(document.id)}
-                    >
-                      Download
-                    </button>
-                  </>
-                }
-              />
-            ))}
-          </FeatureRecordList>
-        ) : (
-          !documents.isLoading && <p className="muted">No documents match this search.</p>
+        {!documents.isLoading && (
+          <FeatureManageableRecords
+            label="Contracts repository"
+            emptyMessage="No documents yet. Add a document to get started."
+            addLabel="Add document"
+            searchPlaceholder="Search title or description"
+            onAdd={() => {
+              window.location.assign("/documents/upload");
+            }}
+            rowActions={(id) => (
+              <>
+                <button type="button" onClick={() => setSelected(id)}>
+                  Govern
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => downloadRepositoryDocument(id)}
+                >
+                  Download
+                </button>
+              </>
+            )}
+            records={(documents.data ?? []).map((document) => ({
+              id: document.id,
+              title: document.title ?? "Untitled document",
+              meta: [
+                { label: "Status", value: formatFeatureCode(document.status) },
+                {
+                  label: "Document type",
+                  value: formatFeatureCode(document.document_type),
+                },
+                {
+                  label: "Expires",
+                  value: document.expiration_date ?? "Not set",
+                },
+                {
+                  label: "Description",
+                  value: document.description ?? "",
+                },
+              ],
+            }))}
+          />
         )}
 
         {selected && (
@@ -463,7 +455,7 @@ export function DocumentRepository() {
               ))}
           </div>
         )}
-      </FeatureDialog>
+      </div>
 
       <FeatureDialog
         open={promptKind === "hold"}

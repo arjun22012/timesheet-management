@@ -40,7 +40,7 @@ def client_payload(code: str) -> dict[str, object]:
         "status": "ACTIVE",
         "industry": "Technology",
         "website": "https://client.example.com",
-        "tax_identifier": "GB123456789",
+        "tax_identifier": "12-3456789",
         "address_line1": "1 Client Street",
         "address_line2": "",
         "city": "London",
@@ -324,3 +324,53 @@ def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -
     assert free_vendor.status_code == 201, free_vendor.text
     assert free_vendor.json()["client_id"] is None
     assert free_vendor.json()["implementation_id"] is None
+
+
+def test_optional_ein_and_empty_project_stack(client: TestClient, engine: Engine) -> None:
+    """R1/R5: empty EIN and empty project stack save; filled EIN must be XX-XXXXXXX."""
+    seed_tenant(engine, "ein-stack", "owner@ein-stack.example")
+    headers = {
+        "X-User-Email": "owner@ein-stack.example",
+        "Idempotency-Key": "ein-stack-empty",
+    }
+    empty_ein = client.post(
+        "/api/v1/t/ein-stack/clients",
+        json={"code": "NOEIN", "legal_name": "No EIN Client"},
+        headers=headers,
+    )
+    assert empty_ein.status_code == 201, empty_ein.text
+    assert empty_ein.json()["tax_identifier"] in (None, "")
+
+    bad_ein = client.post(
+        "/api/v1/t/ein-stack/clients",
+        json={"code": "BADEIN", "legal_name": "Bad EIN Client", "tax_identifier": "12-34"},
+        headers={**headers, "Idempotency-Key": "ein-stack-bad"},
+    )
+    assert bad_ein.status_code == 422
+
+    digits = client.post(
+        "/api/v1/t/ein-stack/clients",
+        json={"code": "DIGEIN", "legal_name": "Digit EIN Client", "tax_identifier": "123456789"},
+        headers={**headers, "Idempotency-Key": "ein-stack-digits"},
+    )
+    assert digits.status_code == 201, digits.text
+    assert digits.json()["tax_identifier"] == "12-3456789"
+
+    project = client.post(
+        "/api/v1/t/ein-stack/projects",
+        json={
+            "code": "NOSTK",
+            "name": "No Stack Project",
+            "description": "Project saved without a technology stack.",
+            "technology_stack": [],
+            "status": "PLANNED",
+            "start_date": "2026-03-01",
+            "location_type": "REMOTE",
+            "location_country": "US",
+            "manager_name": "Morgan Manager",
+            "manager_email": "morgan@example.com",
+        },
+        headers={**headers, "Idempotency-Key": "ein-stack-project"},
+    )
+    assert project.status_code == 201, project.text
+    assert project.json()["technology_stack"] == []

@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
-from app.schemas import clean_text
+from app.schemas import US_EIN_PATTERN, clean_text, normalize_ein
 
 PHONE_PATTERN = re.compile(r"^\+[1-9]\d{7,14}$")
 CODE_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9_-]{1,29}$")
@@ -73,6 +73,19 @@ class ClientCreate(AddressFields, ContactFields):
     website: str | None = Field(default=None, max_length=500)
     tax_identifier: str | None = Field(default=None, max_length=100)
     billing_contact_name: str | None = Field(default=None, max_length=160)
+
+    @field_validator("tax_identifier", mode="before")
+    @classmethod
+    def validate_optional_ein(cls, value: object) -> object:
+        if value is None:
+            return None
+        text = str(value).strip()
+        if not text:
+            return None
+        normalized = normalize_ein(text)
+        if not US_EIN_PATTERN.fullmatch(normalized):
+            raise ValueError("Enter EIN as XX-XXXXXXX")
+        return normalized
     billing_contact_email: EmailStr | None = None
     notes: str | None = Field(default=None, max_length=4000)
 
@@ -107,6 +120,16 @@ class ClientRead(ClientCreate):
     created_at: datetime
     updated_at: datetime
     display_name: str = Field(min_length=2, max_length=200)
+    tax_identifier: str | None = Field(default=None, max_length=100)
+
+    @field_validator("tax_identifier", mode="before")
+    @classmethod
+    def keep_stored_tax_identifier(cls, value: object) -> object:
+        # Reads keep historical values; create/update enforce EIN format.
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
 
 
 class ClientUpdate(OperationalBase):
@@ -120,6 +143,19 @@ class ClientUpdate(OperationalBase):
     website: str | None = Field(default=None, max_length=500)
     tax_identifier: str | None = Field(default=None, max_length=100)
     address_line1: str | None = Field(default=None, min_length=3, max_length=200)
+
+    @field_validator("tax_identifier", mode="before")
+    @classmethod
+    def validate_optional_ein(cls, value: object) -> object:
+        if value is None:
+            return None
+        text = str(value).strip()
+        if not text:
+            return None
+        normalized = normalize_ein(text)
+        if not US_EIN_PATTERN.fullmatch(normalized):
+            raise ValueError("Enter EIN as XX-XXXXXXX")
+        return normalized
     address_line2: str | None = Field(default=None, max_length=200)
     city: str | None = Field(default=None, min_length=2, max_length=120)
     region: str | None = Field(default=None, max_length=120)

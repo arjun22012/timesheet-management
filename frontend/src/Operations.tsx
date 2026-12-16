@@ -59,6 +59,7 @@ import {
   formatFeatureCode,
   type FeatureTile,
 } from "./FeatureWorkspace";
+import { formatEin, isValidEin } from "./passwordPolicy";
 import { workerLabel } from "./workerLabel";
 
 const phone = z.string().regex(/^\+[1-9]\d{7,14}$/, "Use E.164 format").or(z.literal(""));
@@ -88,7 +89,9 @@ const clientSchema = z.object({
   status: z.enum(["ACTIVE", "INACTIVE"]),
   industry: z.string().min(2),
   website: optionalUrl,
-  tax_identifier: z.string(),
+  tax_identifier: z
+    .string()
+    .refine((value) => !value.trim() || isValidEin(value), "Enter EIN as XX-XXXXXXX"),
   ...addressShape,
   ...contactShape,
   billing_contact_name: z.string(),
@@ -181,7 +184,7 @@ const projectSchema = z
     code: z.string().min(2),
     name: z.string().min(2),
     description: z.string().min(5),
-    technology_stack_text: z.string().min(1),
+    technology_stack_text: z.string(),
     status: z.enum(["PLANNED", "ACTIVE", "ON_HOLD", "COMPLETED"]),
     start_date: z.string().min(1),
     end_date: z.string().optional().or(z.literal("")),
@@ -479,22 +482,26 @@ const clientFormDefaults: Partial<ClientForm> = {
 
 export function ClientsPage() {
   const queryClient = useQueryClient();
-  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [activeFeature, setActiveFeature] = useState<string | null>("list");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
-  // PERF-R3: list masters when list/edit needs them.
+  // On-page grid: load the list as soon as Clients is shown.
   const clients = useQuery({
     queryKey: ["acme-demo", "clients"],
     queryFn: listClients,
-    enabled: activeFeature === "list" || activeFeature === "create" || Boolean(editingId),
   });
   const form = useForm<ClientForm>({
     resolver: zodResolver(clientSchema),
     defaultValues: clientFormDefaults,
   });
   const mutation = useMutation({
-    mutationFn: (value: ClientForm) =>
-      editingId ? updateClient(editingId, value) : createClient(value),
+    mutationFn: (value: ClientForm) => {
+      const payload = {
+        ...value,
+        tax_identifier: value.tax_identifier.trim() ? formatEin(value.tax_identifier) : "",
+      };
+      return editingId ? updateClient(editingId, payload) : createClient(payload);
+    },
     onSuccess: () => {
       form.reset(clientFormDefaults);
       setEditingId(null);
@@ -528,8 +535,8 @@ export function ClientsPage() {
     (): FeatureTile[] => [
       {
         id: "create",
-        title: "Create client",
-        description: "Create",
+        title: "Add client",
+        description: "Add",
       },
       {
         id: "list",
@@ -559,9 +566,9 @@ export function ClientsPage() {
       />
       <FeatureDialog
         open={activeFeature === "create"}
-        title={editingId ? "Edit client" : "Create client"}
+        title={editingId ? "Edit client" : "Add client"}
         onClose={() => {
-          setActiveFeature(null);
+          setActiveFeature("list");
           setEditingId(null);
         }}
         wide
@@ -576,7 +583,7 @@ export function ClientsPage() {
         )}
       >
         <div className="form-section-heading form-span">
-          <h2>{editingId ? "Edit client" : "Quick create"}</h2>
+          <h2>{editingId ? "Edit client" : "Add client"}</h2>
         </div>
         <Field label="Client code" error={form.formState.errors.code?.message}>
           <input {...form.register("code")} data-testid="client-code" />
@@ -604,8 +611,12 @@ export function ClientsPage() {
           <Field label="Website" error={form.formState.errors.website?.message}>
             <input {...form.register("website")} type="url" />
           </Field>
-          <Field label="EIN / tax ID">
-            <input {...form.register("tax_identifier")} placeholder="XX-XXXXXXX" />
+          <Field label="EIN / tax ID (optional)" error={form.formState.errors.tax_identifier?.message}>
+            <input
+              {...form.register("tax_identifier")}
+              placeholder="XX-XXXXXXX"
+              data-testid="client-ein"
+            />
           </Field>
           <Field label="Address line 1" error={form.formState.errors.address_line1?.message}>
             <input {...form.register("address_line1")} />
@@ -673,15 +684,11 @@ export function ClientsPage() {
           <SuccessMessage text={editingId ? "Client updated." : "Client onboarded."} />
         )}
         <button disabled={mutation.isPending} data-testid="client-submit">
-          {editingId ? "Save client" : "Create client"}
+          {editingId ? "Save client" : "Add client"}
         </button>
       </form>
       </FeatureDialog>
-      <FeatureDialog
-        open={activeFeature === "list"}
-        title="Current clients"
-        onClose={() => setActiveFeature(null)}
-      >
+      <div className="feature-onpage-list">
         {clients.isLoading && <p className="muted">Loading clients…</p>}
         {clients.error && (
           <p className="error" role="alert">
@@ -690,11 +697,13 @@ export function ClientsPage() {
         )}
         {!clients.isLoading && (
           <FeatureManageableRecords
+            label="Current clients"
             addLabel="Add client"
             onAdd={openCreate}
             onEdit={openEdit}
             onDelete={setPendingDeleteId}
             busyId={deleteMutation.isPending ? pendingDeleteId : null}
+            searchPlaceholder="Search clients"
             records={clients.data?.map((item) => ({
               id: item.id,
               title: item.display_name,
@@ -705,7 +714,7 @@ export function ClientsPage() {
             }))}
           />
         )}
-      </FeatureDialog>
+      </div>
       <FeatureConfirmDialog
         open={Boolean(pendingDeleteId)}
         title="Delete client"
@@ -769,7 +778,7 @@ function buildImplementationPayload(value: ImplementationForm) {
 
 export function ImplementationsPage() {
   const queryClient = useQueryClient();
-  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [activeFeature, setActiveFeature] = useState<string | null>("list");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const clients = useQuery({
@@ -780,7 +789,6 @@ export function ImplementationsPage() {
   const implementations = useQuery({
     queryKey: ["acme-demo", "implementations"],
     queryFn: () => listImplementations(),
-    enabled: activeFeature === "list" || activeFeature === "create" || Boolean(editingId),
   });
   const form = useForm<ImplementationForm>({
     resolver: zodResolver(implementationSchema),
@@ -826,8 +834,8 @@ export function ImplementationsPage() {
     (): FeatureTile[] => [
       {
         id: "create",
-        title: "Create implementation",
-        description: "Create",
+        title: "Add implementation",
+        description: "Add",
       },
       {
         id: "list",
@@ -857,9 +865,9 @@ export function ImplementationsPage() {
       />
       <FeatureDialog
         open={activeFeature === "create"}
-        title={editingId ? "Edit implementation" : "Create implementation"}
+        title={editingId ? "Edit implementation" : "Add implementation"}
         onClose={() => {
-          setActiveFeature(null);
+          setActiveFeature("list");
           setEditingId(null);
         }}
         wide
@@ -869,7 +877,7 @@ export function ImplementationsPage() {
         onSubmit={form.handleSubmit((value) => mutation.mutate(value))}
       >
         <div className="form-section-heading form-span">
-          <h2>{editingId ? "Edit implementation" : "Quick create"}</h2>
+          <h2>{editingId ? "Edit implementation" : "Add implementation"}</h2>
         </div>
         <Field label="Client (optional)" error={form.formState.errors.client_id?.message}>
           <select {...form.register("client_id")} data-testid="impl-client">
@@ -966,15 +974,11 @@ export function ImplementationsPage() {
           />
         )}
         <button disabled={mutation.isPending} data-testid="impl-submit">
-          {editingId ? "Save implementation" : "Create implementation"}
+          {editingId ? "Save implementation" : "Add implementation"}
         </button>
       </form>
       </FeatureDialog>
-      <FeatureDialog
-        open={activeFeature === "list"}
-        title="Current implementations"
-        onClose={() => setActiveFeature(null)}
-      >
+      <div className="feature-onpage-list">
         {implementations.isLoading && <p className="muted">Loading implementations…</p>}
         {implementations.error && (
           <p className="error" role="alert">
@@ -983,11 +987,13 @@ export function ImplementationsPage() {
         )}
         {!implementations.isLoading && (
           <FeatureManageableRecords
+            label="Current implementations"
             addLabel="Add implementation"
             onAdd={openCreate}
             onEdit={openEdit}
             onDelete={setPendingDeleteId}
             busyId={deleteMutation.isPending ? pendingDeleteId : null}
+            searchPlaceholder="Search implementations"
             records={implementations.data?.map((item) => ({
               id: item.id,
               title: item.name,
@@ -998,7 +1004,7 @@ export function ImplementationsPage() {
             }))}
           />
         )}
-      </FeatureDialog>
+      </div>
       <FeatureConfirmDialog
         open={Boolean(pendingDeleteId)}
         title="Delete implementation"
@@ -1079,7 +1085,7 @@ function buildVendorPayload(value: VendorForm) {
 
 export function VendorsPage() {
   const queryClient = useQueryClient();
-  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [activeFeature, setActiveFeature] = useState<string | null>("list");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const clients = useQuery({
@@ -1100,7 +1106,6 @@ export function VendorsPage() {
   const vendors = useQuery({
     queryKey: ["acme-demo", "vendors"],
     queryFn: listVendors,
-    enabled: activeFeature === "list" || activeFeature === "create" || Boolean(editingId),
   });
   const mutation = useMutation({
     mutationFn: (value: VendorForm) => {
@@ -1140,8 +1145,8 @@ export function VendorsPage() {
     (): FeatureTile[] => [
       {
         id: "create",
-        title: "Create vendor",
-        description: "Create",
+        title: "Add vendor",
+        description: "Add",
       },
       {
         id: "list",
@@ -1171,9 +1176,9 @@ export function VendorsPage() {
       />
       <FeatureDialog
         open={activeFeature === "create"}
-        title={editingId ? "Edit vendor" : "Create vendor"}
+        title={editingId ? "Edit vendor" : "Add vendor"}
         onClose={() => {
-          setActiveFeature(null);
+          setActiveFeature("list");
           setEditingId(null);
         }}
         wide
@@ -1183,7 +1188,7 @@ export function VendorsPage() {
         onSubmit={form.handleSubmit((value) => mutation.mutate(value))}
       >
         <div className="form-section-heading form-span">
-          <h2>{editingId ? "Edit vendor" : "Quick create"}</h2>
+          <h2>{editingId ? "Edit vendor" : "Add vendor"}</h2>
         </div>
         <Field label="Client (optional)" error={form.formState.errors.client_id?.message}>
           <select
@@ -1341,15 +1346,11 @@ export function VendorsPage() {
           <SuccessMessage text={editingId ? "Vendor updated." : "Vendor onboarded."} />
         )}
         <button disabled={mutation.isPending} data-testid="vendor-submit">
-          {editingId ? "Save vendor" : "Create vendor"}
+          {editingId ? "Save vendor" : "Add vendor"}
         </button>
       </form>
       </FeatureDialog>
-      <FeatureDialog
-        open={activeFeature === "list"}
-        title="Current vendors"
-        onClose={() => setActiveFeature(null)}
-      >
+      <div className="feature-onpage-list">
         {vendors.isLoading && <p className="muted">Loading vendors…</p>}
         {vendors.error && (
           <p className="error" role="alert">
@@ -1358,11 +1359,13 @@ export function VendorsPage() {
         )}
         {!vendors.isLoading && (
           <FeatureManageableRecords
+            label="Current vendors"
             addLabel="Add vendor"
             onAdd={openCreate}
             onEdit={openEdit}
             onDelete={setPendingDeleteId}
             busyId={deleteMutation.isPending ? pendingDeleteId : null}
+            searchPlaceholder="Search vendors"
             records={vendors.data?.map((item) => ({
               id: item.id,
               title: item.legal_name,
@@ -1373,7 +1376,7 @@ export function VendorsPage() {
             }))}
           />
         )}
-      </FeatureDialog>
+      </div>
       <FeatureConfirmDialog
         open={Boolean(pendingDeleteId)}
         title="Delete vendor"
@@ -1400,7 +1403,7 @@ export function VendorsPage() {
 
 export function MappingPage() {
   const { session } = useAuth();
-  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [activeFeature, setActiveFeature] = useState<string | null>("party-map");
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [pendingProjectDeleteId, setPendingProjectDeleteId] = useState<string | null>(null);
   const [editingAssignmentId, setEditingAssignmentId] = useState<string | null>(null);
@@ -1813,8 +1816,8 @@ export function MappingPage() {
       },
       {
         id: "project",
-        title: "Create project",
-        description: "Create",
+        title: "Add project",
+        description: "Add",
       },
       {
         id: "assign",
@@ -1907,7 +1910,7 @@ export function MappingPage() {
       <FeatureDialog
         open={activeFeature === "guide"}
         title="How mapping works"
-        onClose={() => setActiveFeature(null)}
+        onClose={() => setActiveFeature("party-map")}
       >
         <p className="feature-dialog-section-label">Related pages</p>
         <FeatureDialogLinks
@@ -1920,12 +1923,9 @@ export function MappingPage() {
         />
       </FeatureDialog>
 
-      <FeatureDialog
-        open={activeFeature === "party-map"}
-        title="Project party map"
-        onClose={() => setActiveFeature(null)}
-        wide
-      >
+      {activeFeature === "party-map" ? (
+      <div className="feature-onpage-list">
+        <p className="feature-dialog-section-label">Project party map</p>
         <Field label="Project">
           <select
             value={partyProjectId}
@@ -1945,7 +1945,8 @@ export function MappingPage() {
             <FeatureManageableRecords
               label="Party links"
               emptyMessage="No party links on this project yet."
-              addLabel="Clear form"
+              addLabel="Add party link"
+              searchPlaceholder="Search party links"
               onAdd={() =>
                 setPartyForm({
                   pair_kind: "CLIENT_VENDOR",
@@ -2073,14 +2074,12 @@ export function MappingPage() {
             </form>
           </>
         )}
-      </FeatureDialog>
+      </div>
+      ) : null}
 
-      <FeatureDialog
-        open={activeFeature === "chains"}
-        title="Project parties (legacy view)"
-        onClose={() => setActiveFeature(null)}
-        wide
-      >
+      {activeFeature === "chains" ? (
+      <div className="feature-onpage-list">
+        <p className="feature-dialog-section-label">Project parties (legacy view)</p>
         <p className="muted">
           Denormalized primary client / implementation / vendor on each project (A6 dual-write).
         </p>
@@ -2095,6 +2094,7 @@ export function MappingPage() {
             label="Project chains"
             emptyMessage="No projects yet. Add a project to build a chain."
             addLabel="Add project"
+            searchPlaceholder="Search project chains"
             onAdd={openCreateProject}
             onEdit={openEditProject}
             onDelete={setPendingProjectDeleteId}
@@ -2114,14 +2114,12 @@ export function MappingPage() {
             }))}
           />
         )}
-      </FeatureDialog>
+      </div>
+      ) : null}
 
-      <FeatureDialog
-        open={activeFeature === "links"}
-        title={`${PersonNoun} ↔ project ↔ client`}
-        onClose={() => setActiveFeature(null)}
-        wide
-      >
+      {activeFeature === "links" ? (
+      <div className="feature-onpage-list">
+        <p className="feature-dialog-section-label">{`${PersonNoun} ↔ project ↔ client`}</p>
         {assignments.isLoading && <p className="muted">Loading assignments…</p>}
         {assignments.error && (
           <p className="error" role="alert">
@@ -2133,6 +2131,7 @@ export function MappingPage() {
             label="Assignments"
             emptyMessage={`No ${personNoun} assignments yet. Assign a ${personNoun} to create one.`}
             addLabel={`Assign ${personNoun}`}
+            searchPlaceholder="Search assignments"
             onAdd={openCreateAssignment}
             onEdit={openEditAssignment}
             onDelete={(id) => {
@@ -2151,18 +2150,17 @@ export function MappingPage() {
             }))}
           />
         )}
-      </FeatureDialog>
+      </div>
+      ) : null}
 
-      <FeatureDialog
-        open={activeFeature === "track-impl"}
-        title="Client → implementation"
-        onClose={() => setActiveFeature(null)}
-        wide
-      >
+      {activeFeature === "track-impl" ? (
+      <div className="feature-onpage-list">
+        <p className="feature-dialog-section-label">Client → implementation</p>
         <FeatureManageableRecords
           label="Client–implementation maps"
           emptyMessage="No implementations yet."
-          addLabel="Open implementations"
+          addLabel="Add implementation"
+          searchPlaceholder="Search client–implementation maps"
           onAdd={() => {
             window.location.assign("/operations/implementations");
           }}
@@ -2182,18 +2180,17 @@ export function MappingPage() {
             .length || 0}{" "}
           CLIENT_IMPLEMENTATION edges recorded.
         </p>
-      </FeatureDialog>
+      </div>
+      ) : null}
 
-      <FeatureDialog
-        open={activeFeature === "track-vendor"}
-        title="Client → vendor"
-        onClose={() => setActiveFeature(null)}
-        wide
-      >
+      {activeFeature === "track-vendor" ? (
+      <div className="feature-onpage-list">
+        <p className="feature-dialog-section-label">Client → vendor</p>
         <FeatureManageableRecords
           label="Client–vendor maps"
-          emptyMessage="No vendors yet. Create one with or without an implementation."
-          addLabel="Open vendors"
+          emptyMessage="No vendors yet. Add one with or without an implementation."
+          addLabel="Add vendor"
+          searchPlaceholder="Search client–vendor maps"
           onAdd={() => {
             window.location.assign("/operations/vendors");
           }}
@@ -2212,22 +2209,18 @@ export function MappingPage() {
             ],
           }))}
         />
-      </FeatureDialog>
+      </div>
+      ) : null}
 
-      <FeatureDialog
-        open={activeFeature === "track-worker"}
-        title={`Client → ${personNoun}`}
-        onClose={() => {
-          setActiveFeature(null);
-          setEditingAssocId(null);
-        }}
-        wide
-      >
+      {activeFeature === "track-worker" ? (
+      <div className="feature-onpage-list">
+        <p className="feature-dialog-section-label">{`Client → ${personNoun}`}</p>
         {!associations.isLoading && (
           <FeatureManageableRecords
             label={`${PersonNoun} associations`}
             emptyMessage={`No client–${personNoun} associations yet.`}
             addLabel={`Map ${personNoun}`}
+            searchPlaceholder={`Search ${personNoun} associations`}
             onAdd={() => {
               setEditingAssocId(null);
               setAssocForm({
@@ -2389,18 +2382,17 @@ export function MappingPage() {
                 : `Save client→${personNoun} map`}
           </button>
         </form>
-      </FeatureDialog>
+      </div>
+      ) : null}
 
-      <FeatureDialog
-        open={activeFeature === "project-edges"}
-        title="Project entity links"
-        onClose={() => setActiveFeature(null)}
-        wide
-      >
+      {activeFeature === "project-edges" ? (
+      <div className="feature-onpage-list">
+        <p className="feature-dialog-section-label">Project entity links</p>
         <FeatureManageableRecords
           label="Entity edges"
           emptyMessage="No project entity links yet."
-          addLabel="Clear form"
+          addLabel="Add entity link"
+          searchPlaceholder="Search entity links"
           onAdd={() =>
             setEdgeForm({
               source_type: "CLIENT",
@@ -2556,13 +2548,14 @@ export function MappingPage() {
             {edgeMutation.isPending ? "Saving…" : "Save directed edge"}
           </button>
         </form>
-      </FeatureDialog>
+      </div>
+      ) : null}
 
       <FeatureDialog
         open={activeFeature === "project"}
-        title={editingProjectId ? "Edit project" : "Create project"}
+        title={editingProjectId ? "Edit project" : "Add project"}
         onClose={() => {
-          setActiveFeature(null);
+          setActiveFeature("party-map");
           setEditingProjectId(null);
         }}
         wide
@@ -2625,7 +2618,7 @@ export function MappingPage() {
           <Field label="Description">
             <textarea {...projectForm.register("description")} rows={3} />
           </Field>
-          <Field label="Technology stack (comma-separated)">
+          <Field label="Technology stack (optional, comma-separated)">
             <input {...projectForm.register("technology_stack_text")} />
           </Field>
           <Field label="Start date">
@@ -2637,7 +2630,7 @@ export function MappingPage() {
           >
             <input {...projectForm.register("end_date")} type="date" />
           </Field>
-          <Field label="Location type">
+          <Field label="Job type">
             <select {...projectForm.register("location_type")}>
               <option value="REMOTE">Remote</option>
               <option value="HYBRID">Hybrid</option>
@@ -2645,7 +2638,7 @@ export function MappingPage() {
             </select>
           </Field>
           <Field
-            label="Location city"
+            label="City"
             error={projectForm.formState.errors.location_city?.message}
           >
             <input {...projectForm.register("location_city")} />
@@ -2693,7 +2686,7 @@ export function MappingPage() {
             : `Assign ${personNoun} to project`
         }
         onClose={() => {
-          setActiveFeature(null);
+          setActiveFeature("links");
           setEditingAssignmentId(null);
         }}
         wide
@@ -2778,7 +2771,7 @@ export function MappingPage() {
       <FeatureDialog
         open={activeFeature === "docs"}
         title="Project contract documents"
-        onClose={() => setActiveFeature(null)}
+        onClose={() => setActiveFeature("party-map")}
       >
         <ProjectDocumentUpload projects={projects.data ?? []} />
       </FeatureDialog>

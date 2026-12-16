@@ -21,6 +21,7 @@ import {
   listVendors,
   listWorkers,
   scanIdentityDocument,
+  updateProject,
   updateWorker,
   uploadProjectDocument,
   uploadWorkerDocument,
@@ -99,7 +100,7 @@ const projectSchema = z
     code: z.string().min(2),
     name: z.string().min(2),
     description: z.string().min(5),
-    technology_stack_text: z.string().min(1),
+    technology_stack_text: z.string(),
     status: z.enum(["PLANNED", "ACTIVE", "ON_HOLD", "COMPLETED"]),
     start_date: z.string().min(1),
     end_date: z.string().optional().or(z.literal("")),
@@ -592,16 +593,12 @@ function EmployeeOnboarding() {
   const { session } = useAuth();
   const role = (session?.membershipRole ?? "").toUpperCase();
   const canManageWorkers = role === "COMPANY_ADMIN" || role === "OPERATIONS_MANAGER";
-  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [activeFeature, setActiveFeature] = useState<string | null>("list");
   const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
   const [pendingDeleteWorkerId, setPendingDeleteWorkerId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   // P1-1: defer workforce masters until a hub tile needs them.
-  const needWorkers =
-    activeFeature === "profile" ||
-    activeFeature === "allocate" ||
-    activeFeature === "list" ||
-    Boolean(editingWorkerId);
+  const needWorkers = true;
   const needProjects = activeFeature === "allocate";
   const workers = useQuery({
     queryKey: ["acme-demo", "workers"],
@@ -758,24 +755,23 @@ function EmployeeOnboarding() {
         <div className="page-heading">
           <h1>Employee compliance</h1>
         </div>
-        <div className="gft-surface card form-section">
-          <div className="form-section-heading">
-            <h2>1. Employee directory</h2>
-          </div>
+        <div className="feature-onpage-list">
           {workers.isLoading && <p className="muted">Loading employees…</p>}
           {workers.error && <p className="error">{(workers.error as Error).message}</p>}
-          {workers.data && workers.data.length === 0 && (
-            <p className="muted">No employees on file yet.</p>
-          )}
-          {workers.data && workers.data.length > 0 && (
-            <ul className="plain-list">
-              {workers.data.map((worker) => (
-                <li key={worker.id}>
-                  {worker.legal_first_name} {worker.legal_last_name} ({worker.employee_number}) —{" "}
-                  {worker.status}
-                </li>
-              ))}
-            </ul>
+          {!workers.isLoading && (
+            <FeatureManageableRecords
+              label="Current employees"
+              emptyMessage="No employees on file yet."
+              searchPlaceholder="Search employees"
+              records={(workers.data ?? []).map((worker) => ({
+                id: worker.id,
+                title: `${worker.legal_first_name} ${worker.legal_last_name}`,
+                meta: [
+                  { label: "Number", value: worker.employee_number },
+                  { label: "Status", value: formatFeatureCode(worker.status) },
+                ],
+              }))}
+            />
           )}
         </div>
         <DocumentUpload
@@ -806,8 +802,8 @@ function EmployeeOnboarding() {
           [
             {
               id: "profile",
-              title: "Employee profile",
-              description: "Create",
+              title: "Add employee",
+              description: "Add",
             },
             {
               id: "list",
@@ -832,11 +828,7 @@ function EmployeeOnboarding() {
         }}
       />
 
-      <FeatureDialog
-        open={activeFeature === "list"}
-        title="Current employees"
-        onClose={() => setActiveFeature(null)}
-      >
+      <div className="feature-onpage-list">
         {workers.isLoading && <p className="muted">Loading employees…</p>}
         {workers.error && (
           <p className="error" role="alert">
@@ -845,11 +837,13 @@ function EmployeeOnboarding() {
         )}
         {!workers.isLoading && (
           <FeatureManageableRecords
+            label="Current employees"
             addLabel="Add employee"
             onAdd={openCreateEmployee}
             onEdit={openEditEmployee}
             onDelete={setPendingDeleteWorkerId}
             busyId={deleteWorkerMutation.isPending ? pendingDeleteWorkerId : null}
+            searchPlaceholder="Search employees"
             records={workers.data?.map((worker) => ({
               id: worker.id,
               title: `${worker.legal_first_name} ${worker.legal_last_name}`,
@@ -861,13 +855,13 @@ function EmployeeOnboarding() {
             }))}
           />
         )}
-      </FeatureDialog>
+      </div>
 
       <FeatureDialog
         open={activeFeature === "edit"}
         title="Edit employee"
         onClose={() => {
-          setActiveFeature(null);
+          setActiveFeature("list");
           setEditingWorkerId(null);
         }}
       >
@@ -943,8 +937,8 @@ function EmployeeOnboarding() {
 
       <FeatureDialog
         open={activeFeature === "profile"}
-        title="Employee profile"
-        onClose={() => setActiveFeature(null)}
+        title="Add employee"
+        onClose={() => setActiveFeature("list")}
         wide
       >
       <form
@@ -952,7 +946,7 @@ function EmployeeOnboarding() {
         onSubmit={form.handleSubmit((value) => createMutation.mutate(value))}
       >
         <FormSection
-          title="Quick create"
+          title="Add employee"
         >
           <Field label="Employee number">
             <input {...form.register("employee_number")} data-testid="worker-employee-number" />
@@ -1139,7 +1133,7 @@ function EmployeeOnboarding() {
       <FeatureDialog
         open={activeFeature === "allocate"}
         title="Project allocation"
-        onClose={() => setActiveFeature(null)}
+        onClose={() => setActiveFeature("list")}
         wide
       >
       <form
@@ -1216,13 +1210,11 @@ function EmployeeOnboarding() {
 
 function ProjectOnboarding() {
   const queryClient = useQueryClient();
-  const [activeFeature, setActiveFeature] = useState<string | null>(null);
+  const [activeFeature, setActiveFeature] = useState<string | null>("list");
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
-  const wantList = activeFeature === "list";
-  const wantProject = activeFeature === "project";
-  const wantDocs = activeFeature === "docs";
-  const wantPartyLabels = wantList || wantProject || Boolean(selectedProjectId);
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
+  const wantPartyLabels = true;
   const clients = useQuery({
     queryKey: ["acme-demo", "clients"],
     queryFn: listClients,
@@ -1265,9 +1257,21 @@ function ProjectOnboarding() {
         vendor.implementation_id === selectedImplementation ||
         vendor.implementation_id == null),
   );
+  const projectFormDefaults: Partial<ProjectForm> = {
+    client_id: "",
+    implementation_id: "",
+    vendor_id: "",
+    status: "PLANNED",
+    end_date: "",
+    location_type: "REMOTE",
+    location_city: "",
+    location_country: "US",
+    manager_phone: "",
+    technology_stack_text: "",
+  };
   const mutation = useMutation({
-    mutationFn: (value: ProjectForm) =>
-      createProject({
+    mutationFn: (value: ProjectForm) => {
+      const payload = {
         ...value,
         client_id: value.client_id || null,
         implementation_id: value.implementation_id || null,
@@ -1275,13 +1279,47 @@ function ProjectOnboarding() {
         technology_stack: value.technology_stack_text.split(",").map((item) => item.trim()).filter(Boolean),
         technology_stack_text: undefined,
         end_date: value.end_date || null,
-      }),
+      };
+      return editingProjectId ? updateProject(editingProjectId, payload) : createProject(payload);
+    },
     onSuccess: () => {
-      form.reset();
+      form.reset(projectFormDefaults);
+      setEditingProjectId(null);
       queryClient.invalidateQueries({ queryKey: ["acme-demo", "projects"] });
       setActiveFeature("list");
     },
   });
+  const openCreateProject = () => {
+    setEditingProjectId(null);
+    form.reset(projectFormDefaults);
+    mutation.reset();
+    setActiveFeature("project");
+  };
+  const openEditProject = (id: string) => {
+    const item = projects.data?.find((row: Project) => row.id === id);
+    if (!item) return;
+    setEditingProjectId(id);
+    form.reset({
+      client_id: item.client_id ?? "",
+      implementation_id: item.implementation_id ?? "",
+      vendor_id: item.vendor_id ?? "",
+      code: item.code,
+      name: item.name,
+      description: item.description ?? "",
+      technology_stack_text: (item.technology_stack ?? []).join(", "),
+      status: (item.status as ProjectForm["status"]) || "PLANNED",
+      start_date: item.start_date ? item.start_date.slice(0, 10) : "",
+      end_date: item.end_date ? item.end_date.slice(0, 10) : "",
+      location_type: (item.location_type as ProjectForm["location_type"]) || "REMOTE",
+      location_city: item.location_city ?? "",
+      location_country: item.location_country || "US",
+      manager_name: item.manager_name ?? "",
+      manager_email: item.manager_email ?? "",
+      manager_phone: item.manager_phone ?? "",
+    });
+    mutation.reset();
+    setActiveFeature("project");
+  };
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteProject(id),
     onSuccess: () => {
@@ -1331,8 +1369,8 @@ function ProjectOnboarding() {
             },
             {
               id: "project",
-              title: "Create project",
-              description: "Create",
+              title: "Add project",
+              description: "Add",
             },
             {
               id: "docs",
@@ -1342,14 +1380,12 @@ function ProjectOnboarding() {
           ] satisfies FeatureTile[]
         }
         activeId={activeFeature}
-        onSelect={setActiveFeature}
+        onSelect={(id) => {
+          if (id === "project") openCreateProject();
+          else setActiveFeature(id);
+        }}
       />
-      <FeatureDialog
-        open={activeFeature === "list"}
-        title="Current projects"
-        onClose={() => setActiveFeature(null)}
-        wide
-      >
+      <div className="feature-onpage-list">
         {projects.isLoading && <p className="muted">Loading projects…</p>}
         {projects.error && (
           <p className="error" role="alert">
@@ -1358,11 +1394,13 @@ function ProjectOnboarding() {
         )}
         {!projects.isLoading && (
           <FeatureManageableRecords
-            label="Projects"
-            emptyMessage="No projects yet. Create a project to get started."
-            addLabel="Create project"
-            onAdd={() => setActiveFeature("project")}
+            label="Current projects"
+            emptyMessage="No projects yet. Add a project to get started."
+            addLabel="Add project"
+            searchPlaceholder="Search projects"
+            onAdd={openCreateProject}
             onOpen={setSelectedProjectId}
+            onEdit={openEditProject}
             onDelete={setPendingDeleteId}
             busyId={deleteMutation.isPending ? pendingDeleteId : null}
             records={projects.data?.map((project) => ({
@@ -1380,7 +1418,7 @@ function ProjectOnboarding() {
           Select a project name to view full details. Map clients, vendors, and implementation
           partners on Operations → Mapping → Project party map.
         </p>
-      </FeatureDialog>
+      </div>
       <FeatureDialog
         open={Boolean(selectedProject)}
         title={selectedProject ? selectedProject.name : "Project details"}
@@ -1458,8 +1496,11 @@ function ProjectOnboarding() {
       </FeatureDialog>
       <FeatureDialog
         open={activeFeature === "project"}
-        title="Create project"
-        onClose={() => setActiveFeature(null)}
+        title={editingProjectId ? "Edit project" : "Add project"}
+        onClose={() => {
+          setActiveFeature("list");
+          setEditingProjectId(null);
+        }}
         wide
       >
       <form
@@ -1520,7 +1561,7 @@ function ProjectOnboarding() {
           <Field label="Description">
             <textarea {...form.register("description")} rows={3} />
           </Field>
-          <Field label="Technology stack (comma-separated)">
+          <Field label="Technology stack (optional, comma-separated)">
             <input {...form.register("technology_stack_text")} />
           </Field>
           <Field label="Start date">
@@ -1531,15 +1572,15 @@ function ProjectOnboarding() {
           </Field>
         </FormSection>
 
-        <FormSection title="3. Location and manager">
-          <Field label="Location type">
+        <FormSection title="3. Job type and manager">
+          <Field label="Job type">
             <select {...form.register("location_type")}>
               <option value="REMOTE">Remote</option>
               <option value="HYBRID">Hybrid</option>
               <option value="ONSITE">Onsite</option>
             </select>
           </Field>
-          <Field label="Location city" error={form.formState.errors.location_city?.message}>
+          <Field label="City" error={form.formState.errors.location_city?.message}>
             <input {...form.register("location_city")} />
           </Field>
           <Field label="Location country (ISO-2)">
@@ -1571,7 +1612,7 @@ function ProjectOnboarding() {
       <FeatureDialog
         open={activeFeature === "docs"}
         title="Contract documents"
-        onClose={() => setActiveFeature(null)}
+        onClose={() => setActiveFeature("list")}
       >
       <DocumentUpload
         owners={

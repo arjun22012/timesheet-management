@@ -2687,6 +2687,48 @@ input.field-locked[type="date"] {
   overflow: hidden;
   padding: 0;
 }
+.feature-onpage-list {
+  display: grid;
+  gap: 0.85rem;
+}
+.feature-grid-toolbar {
+  justify-content: space-between;
+}
+.feature-grid-search {
+  flex: 1 1 14rem;
+  margin: 0;
+  max-width: 22rem;
+}
+.feature-grid-search input {
+  width: 100%;
+}
+.feature-record-list.is-grid {
+  background: transparent;
+  gap: 0.85rem;
+  grid-template-columns: repeat(auto-fill, minmax(16.5rem, 1fr));
+  overflow: visible;
+}
+.feature-record-list.is-grid .feature-record-row {
+  background: var(--surface, #fff);
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  min-height: 100%;
+  padding: 1rem 1.05rem;
+}
+.feature-record-list.is-grid .feature-record-row:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.sr-only {
+  border: 0;
+  clip: rect(0, 0, 0, 0);
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
 .feature-record-row {
   background: transparent;
   border-bottom: 1px solid var(--line);
