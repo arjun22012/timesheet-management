@@ -4,7 +4,7 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router";
 
 import { getUnreadNotificationCount } from "./api";
 import { TenantPicker, useAuth } from "./auth";
-import { navItemsForSession } from "./authSession";
+import { navItemsForSession, type NavItem } from "./authSession";
 
 const SIDEBAR_KEY = "gft-staff-sidebar-expanded";
 
@@ -116,6 +116,94 @@ function readExpandedPreference(): boolean {
   } catch {
     return true;
   }
+}
+
+function SidebarNavLink({
+  item,
+  homeTarget,
+  resolvedActive,
+}: {
+  item: NavItem;
+  homeTarget: string;
+  resolvedActive: (to: string) => boolean;
+}) {
+  const to = item.to === "/home" ? homeTarget : item.to;
+  const meta = iconFor(item.to);
+  const active = resolvedActive(item.to);
+  return (
+    <NavLink
+      to={to}
+      end={
+        item.to === "/" ||
+        item.to === "/home" ||
+        item.to === "/documents" ||
+        item.to.startsWith("/operations/")
+      }
+      className={`sidebar-link ${meta.tone}${active ? " active" : ""}${
+        item.group ? " sidebar-link-nested" : ""
+      }`}
+      title={item.label}
+      aria-label={item.label}
+    >
+      <span className="sidebar-link-icon" aria-hidden="true">
+        <Icon d={meta.path} />
+      </span>
+      <span className="sidebar-link-label">{item.label}</span>
+    </NavLink>
+  );
+}
+
+/** Render flat nav items; consecutive same-group entries share one non-clickable label. */
+function renderSidebarLinks({
+  navItems,
+  homeTarget,
+  resolvedActive,
+}: {
+  navItems: NavItem[];
+  homeTarget: string;
+  resolvedActive: (to: string) => boolean;
+}) {
+  const nodes: React.ReactNode[] = [];
+  let index = 0;
+  while (index < navItems.length) {
+    const item = navItems[index];
+    const group = item.group;
+    if (!group) {
+      nodes.push(
+        <SidebarNavLink
+          key={item.to}
+          item={item}
+          homeTarget={homeTarget}
+          resolvedActive={resolvedActive}
+        />,
+      );
+      index += 1;
+      continue;
+    }
+
+    const children: NavItem[] = [];
+    while (index < navItems.length && navItems[index].group === group) {
+      children.push(navItems[index]);
+      index += 1;
+    }
+    const labelId = `sidebar-group-${group.toLowerCase().replace(/\s+/g, "-")}`;
+    nodes.push(
+      <div key={`group-${group}`} className="sidebar-group" role="group" aria-labelledby={labelId}>
+        <p id={labelId} className="sidebar-group-label">
+          {group}
+        </p>
+        {children.map((child) => (
+          <SidebarNavLink
+            key={child.to}
+            item={child}
+            homeTarget={homeTarget}
+            resolvedActive={resolvedActive}
+          />
+        ))}
+      </div>,
+    );
+  }
+  return nodes;
 }
 
 export function StaffChrome({ children }: { children: React.ReactNode }) {
@@ -244,30 +332,10 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
             </button>
 
             <div id="staff-sidebar-links" className="sidebar-links">
-              {navItems.map((item) => {
-                const to = item.to === "/home" ? homeTarget : item.to;
-                const meta = iconFor(item.to);
-                const active = resolvedActive(item.to);
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={to}
-                    end={
-                      item.to === "/" ||
-                      item.to === "/home" ||
-                      item.to === "/documents" ||
-                      item.to.startsWith("/operations/")
-                    }
-                    className={`sidebar-link ${meta.tone}${active ? " active" : ""}`}
-                    title={item.label}
-                    aria-label={item.label}
-                  >
-                    <span className="sidebar-link-icon" aria-hidden="true">
-                      <Icon d={meta.path} />
-                    </span>
-                    <span className="sidebar-link-label">{item.label}</span>
-                  </NavLink>
-                );
+              {renderSidebarLinks({
+                navItems,
+                homeTarget,
+                resolvedActive,
               })}
             </div>
           </nav>

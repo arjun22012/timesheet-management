@@ -259,9 +259,14 @@ export function personaFromMembership(
   return "company_admin";
 }
 
-export function navItemsForSession(
-  session: AuthSession | null,
-): Array<{ to: string; label: string }> {
+export type NavItem = {
+  to: string;
+  label: string;
+  /** Left-rail super-section only (not a route). */
+  group?: string;
+};
+
+export function navItemsForSession(session: AuthSession | null): NavItem[] {
   if (!session) {
     return [
       { to: "/", label: "Apply" },
@@ -276,7 +281,7 @@ export function navItemsForSession(
   }
 
   const granted = permissionsForSession(session);
-  const items: Array<{ to: string; label: string }> = [{ to: "/home", label: "Home" }];
+  const items: NavItem[] = [{ to: "/home", label: "Home" }];
 
   if (granted.has("users.manage")) {
     items.push({ to: "/staff", label: "Users" });
@@ -288,17 +293,18 @@ export function navItemsForSession(
   ) {
     items.push({ to: "/employees", label: "Employees" });
   }
+  // Customer group (left menu only): Client, Vendor, Mapping — Implementations stays outside.
   if (granted.has("operations.clients")) {
-    items.push({ to: "/operations/clients", label: "Clients" });
+    items.push({ to: "/operations/clients", label: "Client", group: "Customer" });
   }
   if (granted.has("operations.vendors")) {
-    items.push({ to: "/operations/vendors", label: "Vendors" });
+    items.push({ to: "/operations/vendors", label: "Vendor", group: "Customer" });
+  }
+  if (granted.has("operations.mapping")) {
+    items.push({ to: "/operations/mapping", label: "Mapping", group: "Customer" });
   }
   if (granted.has("operations.implementations")) {
     items.push({ to: "/operations/implementations", label: "Implementations" });
-  }
-  if (granted.has("operations.mapping")) {
-    items.push({ to: "/operations/mapping", label: "Mapping" });
   }
   if (granted.has("workforce.read") || granted.has("workforce.manage")) {
     items.push({ to: "/workforce", label: "Workforce" });

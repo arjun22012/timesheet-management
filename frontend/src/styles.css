@@ -1320,6 +1320,32 @@ input.field-locked[type="date"] {
   gap: 0.35rem;
 }
 
+/* Non-clickable left-rail super-section (e.g. Customer). Not a page route. */
+.sidebar-group {
+  display: grid;
+  gap: 0.25rem;
+}
+.sidebar-group-label {
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  margin: 0.35rem 0 0.05rem;
+  padding: 0.15rem 0.55rem;
+  pointer-events: none;
+  user-select: none;
+}
+.sidebar-collapsed .sidebar-group-label {
+  display: none;
+}
+.sidebar-link.sidebar-link-nested {
+  padding-left: 0.7rem;
+}
+.sidebar-collapsed .sidebar-link.sidebar-link-nested {
+  padding-left: 0.25rem;
+}
+
 .sidebar-link {
   align-items: center;
   border-radius: var(--radius);
