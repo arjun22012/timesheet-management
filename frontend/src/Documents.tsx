@@ -35,6 +35,13 @@ import {
 } from "./FeatureWorkspace";
 import { uploadSizeError } from "./uploadLimits";
 
+function formatGovernDate(value?: string | null): string {
+  if (!value) return "Not set";
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (iso) return `${iso[2]}/${iso[3]}/${iso[1]}`;
+  return value;
+}
+
 function documentTypeTone(type: string): "msa" | "po" | "other" | undefined {
   if (type === "MSA") return "msa";
   if (type === "PO") return "po";
@@ -496,11 +503,11 @@ export function DocumentRepository() {
                 </div>
                 <div>
                   <dt>Expiration</dt>
-                  <dd>{selectedDocument.expiration_date ?? "Not set"}</dd>
+                  <dd>{formatGovernDate(selectedDocument.expiration_date)}</dd>
                 </div>
                 <div>
                   <dt>Uploaded</dt>
-                  <dd>{selectedDocument.uploaded_at || "Not set"}</dd>
+                  <dd>{formatGovernDate(selectedDocument.uploaded_at)}</dd>
                 </div>
                 <div className="is-wide">
                   <dt>Description</dt>
@@ -775,7 +782,7 @@ export function DocumentRepository() {
             setPromptKind(null);
           }}
         >
-          <label className="field">
+          <label className="field form-span">
             Reason
             <input
               value={holdForm.reason}
@@ -785,7 +792,7 @@ export function DocumentRepository() {
               required
             />
           </label>
-          <label className="field">
+          <label className="field form-span">
             Authority or case reference
             <input
               value={holdForm.authority}
@@ -795,7 +802,7 @@ export function DocumentRepository() {
               required
             />
           </label>
-          <div className="button-row">
+          <div className="button-row form-span">
             <button type="submit">Place hold</button>
             <button type="button" className="secondary" onClick={() => setPromptKind(null)}>
               Cancel
@@ -820,7 +827,7 @@ export function DocumentRepository() {
             setPromptKind(null);
           }}
         >
-          <label className="field">
+          <label className="field form-span">
             Disposal reason
             <input
               value={disposalReason}
@@ -828,7 +835,7 @@ export function DocumentRepository() {
               required
             />
           </label>
-          <div className="button-row">
+          <div className="button-row form-span">
             <button type="submit">Request disposal</button>
             <button type="button" className="secondary" onClick={() => setPromptKind(null)}>
               Cancel
