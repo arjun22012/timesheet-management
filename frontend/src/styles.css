@@ -2070,12 +2070,12 @@ input.field-locked[type="date"] {
 }
 
 /* Primary actions — skip sidebar/chrome controls, section tabs, and feature hub tiles */
-.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.sidebar-customer-trigger):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button) {
+.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.sidebar-customer-trigger):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button):not(.mapping-feature-button) {
   background: var(--action);
   border-radius: var(--radius-sm);
   color: #fff;
 }
-.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.sidebar-customer-trigger):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button):hover {
+.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.sidebar-customer-trigger):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button):not(.mapping-feature-button):hover {
   background: var(--action-hover);
   filter: none;
 }
@@ -3456,17 +3456,20 @@ input.field-locked[type="date"] {
 /* Mapping page: vertical feature list, large organized pop-outs. */
 .mapping-feature-list {
   display: grid;
-  gap: 0.7rem;
+  gap: 0.8rem;
   list-style: none;
   margin: 0;
-  max-width: 42rem;
+  max-width: 46rem;
   padding: 0;
 }
 .mapping-feature-button,
 button.mapping-feature-button,
 .staff-chrome button.mapping-feature-button,
 .staff-chrome button.mapping-feature-button:hover,
-.staff-chrome button.mapping-feature-button:active {
+.staff-chrome button.mapping-feature-button:active,
+.staff-chrome .mapping-feature-list > li > button.mapping-feature-button,
+.staff-chrome .mapping-feature-list > li > button.mapping-feature-button:hover,
+.staff-chrome .mapping-feature-list > li > button.mapping-feature-button:active {
   background: var(--surface-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -3474,22 +3477,26 @@ button.mapping-feature-button,
   cursor: pointer;
   display: block;
   filter: none;
-  font-size: 1.2rem;
+  font-size: 1.28rem;
   font-weight: 650;
-  min-height: 3.15rem;
-  padding: 0.85rem 1.15rem;
+  line-height: 1.35;
+  min-height: 3.4rem;
+  padding: 0.95rem 1.25rem;
   text-align: left;
   transform: none;
   width: 100%;
 }
 button.mapping-feature-button:hover,
-.staff-chrome button.mapping-feature-button:hover {
+.staff-chrome button.mapping-feature-button:hover,
+.staff-chrome .mapping-feature-list > li > button.mapping-feature-button:hover {
   background: var(--surface-muted);
   border-color: var(--line-strong);
   color: var(--ink);
 }
 .feature-dialog-panel.mapping-dialog {
-  min-width: min(68rem, calc(100vw - 1.25rem));
+  min-height: min(72vh, 42rem);
+  min-width: min(72rem, calc(100vw - 1.25rem));
+  max-width: min(72rem, calc(100vw - 1.25rem));
 }
 .feature-dialog-panel.mapping-dialog .feature-dialog-title,
 .feature-dialog-panel.mapping-dialog .feature-dialog-head h2,
@@ -3524,24 +3531,60 @@ button.mapping-feature-button:hover,
 .feature-dialog-panel.mapping-dialog .feature-record-title,
 .feature-dialog-panel.mapping-dialog .feature-record-title-button .feature-record-title {
   color: var(--ink);
-  font-size: 1.2rem;
-  font-weight: 650;
+  font-size: 1.22rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.feature-dialog-panel.mapping-dialog .feature-record-list.is-stack .feature-record-copy {
+  align-items: start;
+  gap: 0.7rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.feature-dialog-panel.mapping-dialog .feature-record-list.is-stack .feature-record-meta,
+.feature-dialog-panel.mapping-dialog .feature-record-meta {
+  display: grid;
+  gap: 0.7rem 1.25rem;
+  grid-auto-flow: row;
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+}
+.feature-dialog-panel.mapping-dialog .feature-record-meta-item {
+  gap: 0.28rem;
 }
 .feature-dialog-panel.mapping-dialog .feature-record-meta-item dt {
   color: var(--ink);
-  font-size: 1.02rem;
+  font-size: 1.05rem;
   font-weight: 650;
 }
 .feature-dialog-panel.mapping-dialog .feature-record-meta-item dd {
   color: var(--ink);
-  font-size: 1.12rem;
+  font-size: 1.15rem;
   font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.feature-dialog-panel.mapping-dialog .feature-grid-search {
+  max-width: 28rem;
 }
 .feature-dialog-panel.mapping-dialog .feature-grid-search input,
 .feature-dialog-panel.mapping-dialog .form-grid,
 .feature-dialog-panel.mapping-dialog .onboarding-stack,
 .feature-dialog-panel.mapping-dialog .assignment-card {
   width: 100%;
+}
+.feature-dialog-panel.mapping-dialog .feature-grid-search input {
+  font-size: 1.12rem;
+  min-height: 2.85rem;
+}
+.feature-dialog-panel.mapping-dialog .muted {
+  color: var(--ink);
+  font-size: 1.12rem;
+}
+@media (max-width: 720px) {
+  .feature-dialog-panel.mapping-dialog {
+    min-height: min(88vh, 100%);
+    min-width: calc(100vw - 1rem);
+    max-width: calc(100vw - 1rem);
+  }
 }
 .feature-dialog-panel.mapping-dialog .form-section-heading h2,
 .feature-dialog-panel.mapping-dialog .form-section-heading p {
