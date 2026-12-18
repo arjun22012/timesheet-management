@@ -3452,3 +3452,75 @@ input.field-locked[type="date"] {
     grid-template-columns: 1fr;
   }
 }
+
+/* Mapping page: vertical feature list, large organized pop-outs. */
+.mapping-feature-list {
+  display: grid;
+  gap: 0.7rem;
+  list-style: none;
+  margin: 0;
+  max-width: 42rem;
+  padding: 0;
+}
+.mapping-feature-button,
+.staff-chrome button.mapping-feature-button,
+.staff-chrome button.mapping-feature-button:hover {
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  cursor: pointer;
+  display: block;
+  filter: none;
+  font-size: 1.2rem;
+  font-weight: 650;
+  min-height: 3.15rem;
+  padding: 0.85rem 1.15rem;
+  text-align: left;
+  width: 100%;
+}
+.staff-chrome button.mapping-feature-button:hover {
+  background: var(--surface-muted);
+  border-color: var(--line-strong);
+}
+.feature-dialog-panel.mapping-dialog .feature-onpage-list,
+.feature-dialog-panel.mapping-dialog .mapping-popout {
+  display: grid;
+  gap: 1.15rem;
+}
+.feature-dialog-panel.mapping-dialog .feature-dialog-section-label {
+  color: var(--ink);
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.feature-dialog-panel.mapping-dialog .feature-record-title,
+.feature-dialog-panel.mapping-dialog .feature-record-title-button .feature-record-title {
+  color: var(--ink);
+  font-size: 1.2rem;
+  font-weight: 650;
+}
+.feature-dialog-panel.mapping-dialog .feature-record-meta-item dt {
+  color: var(--ink);
+  font-size: 1.02rem;
+  font-weight: 650;
+}
+.feature-dialog-panel.mapping-dialog .feature-record-meta-item dd {
+  color: var(--ink);
+  font-size: 1.12rem;
+  font-weight: 600;
+}
+.feature-dialog-panel.mapping-dialog .feature-grid-search input,
+.feature-dialog-panel.mapping-dialog .form-grid,
+.feature-dialog-panel.mapping-dialog .onboarding-stack,
+.feature-dialog-panel.mapping-dialog .assignment-card {
+  width: 100%;
+}
+.feature-dialog-panel.mapping-dialog .form-section-heading h2,
+.feature-dialog-panel.mapping-dialog .form-section-heading p {
+  color: var(--ink);
+}
+.feature-dialog-panel.mapping-dialog .form-section-heading h2 {
+  font-size: 1.3rem;
+}

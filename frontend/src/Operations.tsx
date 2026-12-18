@@ -55,11 +55,8 @@ import { useAuth } from "./auth";
 import {
   FeatureConfirmDialog,
   FeatureDialog,
-  FeatureDialogLinks,
-  FeatureHub,
   FeatureManageableRecords,
   formatFeatureCode,
-  type FeatureTile,
 } from "./FeatureWorkspace";
 import { formatEin, isValidEin } from "./passwordPolicy";
 import { uploadSizeError } from "./uploadLimits";
@@ -1301,11 +1298,11 @@ export function MappingPage() {
   const [searchParams] = useSearchParams();
   const requestedFeature = searchParams.get("feature");
   const [activeFeature, setActiveFeature] = useState<string | null>(
-    requestedFeature && requestedFeature.length > 0 ? requestedFeature : "party-map",
+    requestedFeature && requestedFeature !== "guide" ? requestedFeature : null,
   );
   useEffect(() => {
     const feature = searchParams.get("feature");
-    if (feature) setActiveFeature(feature);
+    if (feature && feature !== "guide") setActiveFeature(feature);
   }, [searchParams]);
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [pendingProjectDeleteId, setPendingProjectDeleteId] = useState<string | null>(null);
@@ -1386,7 +1383,6 @@ export function MappingPage() {
   });
   const personNoun = workerLabel();
   const PersonNoun = workerLabel(undefined, { capitalize: true });
-  const personNouns = workerLabel(undefined, { plural: true });
   const associations = useQuery({
     queryKey: ["client-worker-associations", session?.tenantSlug],
     queryFn: () => listClientWorkerAssociations(),
@@ -1532,7 +1528,7 @@ export function MappingPage() {
       setEditingProjectId(null);
       queryClient.invalidateQueries({ queryKey: ["acme-demo", "projects"] });
       queryClient.invalidateQueries({ queryKey: ["project-party-links"] });
-      setActiveFeature("party-map");
+      setActiveFeature("chains");
     },
   });
   const partyLinks = useQuery({
@@ -1682,58 +1678,25 @@ export function MappingPage() {
     setActiveFeature("assign");
   };
 
-  const mappingTiles = useMemo(
-    (): FeatureTile[] => [
-      {
-        id: "guide",
-        title: "How mapping works",
-        description: "Guide",
-      },
-      {
-        id: "party-map",
-        title: "Project party map",
-        description: "Map",
-        meta: projects.data ? `${projects.data.length} projects` : undefined,
-      },
-      {
-        id: "track-impl",
-        title: "Client → implementation",
-        description: "Map",
-      },
-      {
-        id: "track-vendor",
-        title: "Client → vendor",
-        description: "Map",
-      },
-      {
-        id: "track-worker",
-        title: `Client → ${personNoun}`,
-        description: "Map",
-      },
-      {
-        id: "project-edges",
-        title: "Advanced entity edges",
-        description: "Link",
-      },
-      {
-        id: "chains",
-        title: "Project parties (legacy)",
-        description: "Manage",
-        meta: projects.data ? `${projects.data.length} projects` : undefined,
-      },
-      {
-        id: "links",
-        title: `${PersonNoun} project links`,
-        description: "Manage",
-      },
-      {
-        id: "docs",
-        title: "Contract documents",
-        description: "Upload",
-      },
+  const mappingFeatures = useMemo(
+    () => [
+      { id: "party-map", title: "Project party map" },
+      { id: "track-impl", title: "Client → implementation" },
+      { id: "track-vendor", title: "Client → vendor" },
+      { id: "track-worker", title: `Client → ${personNoun}` },
+      { id: "project-edges", title: "Advanced entity edges" },
+      { id: "chains", title: "Project parties (legacy)" },
+      { id: "links", title: `${PersonNoun} project links` },
+      { id: "docs", title: "Contract documents" },
     ],
-    [projects.data, personNoun, personNouns, PersonNoun],
+    [personNoun, PersonNoun],
   );
+  const closeMappingFeature = () => {
+    setEditingProjectId(null);
+    setEditingAssignmentId(null);
+    setEditingAssocId(null);
+    setActiveFeature(null);
+  };
 
   const clientName = (id: string | null | undefined) => {
     if (!id) return "—";
@@ -1791,35 +1754,34 @@ export function MappingPage() {
 
   return (
     <OnboardingPage title="Mapping">
-      <FeatureHub
-        tiles={mappingTiles}
-        activeId={activeFeature}
-        onSelect={(id) => {
-          setEditingProjectId(null);
-          setEditingAssignmentId(null);
-          setEditingAssocId(null);
-          setActiveFeature(id);
-        }}
-      />
+      <ul className="mapping-feature-list">
+        {mappingFeatures.map((feature) => (
+          <li key={feature.id}>
+            <button
+              type="button"
+              className="mapping-feature-button"
+              onClick={() => {
+                setEditingProjectId(null);
+                setEditingAssignmentId(null);
+                setEditingAssocId(null);
+                setActiveFeature(feature.id);
+              }}
+            >
+              {feature.title}
+            </button>
+          </li>
+        ))}
+      </ul>
 
       <FeatureDialog
-        open={activeFeature === "guide"}
-        title="How mapping works"
-        onClose={() => setActiveFeature("party-map")}
+        open={activeFeature === "party-map"}
+        title="Project party map"
+        description="Choose a project, then add, edit, or search its party links."
+        onClose={closeMappingFeature}
+        extraWide
+        panelClassName="govern-dialog mapping-dialog"
       >
-        <p className="feature-dialog-section-label">Related pages</p>
-        <FeatureDialogLinks
-          links={[
-            { to: "/operations/clients", label: "Clients" },
-            { to: "/operations/implementations", label: "Implementations" },
-            { to: "/operations/vendors", label: "Vendors" },
-            { to: "/workforce/employees", label: `${PersonNoun}s` },
-          ]}
-        />
-      </FeatureDialog>
-
-      {activeFeature === "party-map" ? (
-      <div className="feature-onpage-list">
+      <div className="feature-onpage-list mapping-popout">
         <p className="feature-dialog-section-label">Project party map</p>
         <Field label="Project">
           <select
@@ -1988,10 +1950,17 @@ export function MappingPage() {
           </>
         )}
       </div>
-      ) : null}
+      </FeatureDialog>
 
-      {activeFeature === "chains" ? (
-      <div className="feature-onpage-list">
+      <FeatureDialog
+        open={activeFeature === "chains" || activeFeature === "project"}
+        title="Project parties (legacy)"
+        description="Primary client, implementation, and vendor on each project."
+        onClose={closeMappingFeature}
+        extraWide
+        panelClassName="govern-dialog mapping-dialog"
+      >
+      <div className="feature-onpage-list mapping-popout">
         <p className="feature-dialog-section-label">Project parties (legacy view)</p>
         <p className="muted">
           Denormalized primary client / implementation / vendor on each project (A6 dual-write).
@@ -2028,10 +1997,17 @@ export function MappingPage() {
           />
         )}
       </div>
-      ) : null}
+      </FeatureDialog>
 
-      {activeFeature === "links" ? (
-      <div className="feature-onpage-list">
+      <FeatureDialog
+        open={activeFeature === "links" || activeFeature === "assign"}
+        title={`${PersonNoun} project links`}
+        description={`Assign a ${personNoun} to a project and client.`}
+        onClose={closeMappingFeature}
+        extraWide
+        panelClassName="govern-dialog mapping-dialog"
+      >
+      <div className="feature-onpage-list mapping-popout">
         <p className="feature-dialog-section-label">{`${PersonNoun} ↔ project ↔ client`}</p>
         {assignments.isLoading && <p className="muted">Loading assignments…</p>}
         {assignments.error && (
@@ -2064,10 +2040,17 @@ export function MappingPage() {
           />
         )}
       </div>
-      ) : null}
+      </FeatureDialog>
 
-      {activeFeature === "track-impl" ? (
-      <div className="feature-onpage-list">
+      <FeatureDialog
+        open={activeFeature === "track-impl"}
+        title="Client → implementation"
+        description="Review client and implementation maps."
+        onClose={closeMappingFeature}
+        extraWide
+        panelClassName="govern-dialog mapping-dialog"
+      >
+      <div className="feature-onpage-list mapping-popout">
         <p className="feature-dialog-section-label">Client → implementation</p>
         <FeatureManageableRecords
           label="Client–implementation maps"
@@ -2097,10 +2080,17 @@ export function MappingPage() {
           CLIENT_IMPLEMENTATION edges recorded.
         </p>
       </div>
-      ) : null}
+      </FeatureDialog>
 
-      {activeFeature === "track-vendor" ? (
-      <div className="feature-onpage-list">
+      <FeatureDialog
+        open={activeFeature === "track-vendor"}
+        title="Client → vendor"
+        description="Review client and vendor maps."
+        onClose={closeMappingFeature}
+        extraWide
+        panelClassName="govern-dialog mapping-dialog"
+      >
+      <div className="feature-onpage-list mapping-popout">
         <p className="feature-dialog-section-label">Client → vendor</p>
         <FeatureManageableRecords
           label="Client–vendor maps"
@@ -2129,10 +2119,17 @@ export function MappingPage() {
           }))}
         />
       </div>
-      ) : null}
+      </FeatureDialog>
 
-      {activeFeature === "track-worker" ? (
-      <div className="feature-onpage-list">
+      <FeatureDialog
+        open={activeFeature === "track-worker"}
+        title={`Client → ${personNoun}`}
+        description={`Map a ${personNoun} to a client.`}
+        onClose={closeMappingFeature}
+        extraWide
+        panelClassName="govern-dialog mapping-dialog"
+      >
+      <div className="feature-onpage-list mapping-popout">
         <p className="feature-dialog-section-label">{`Client → ${personNoun}`}</p>
         {!associations.isLoading && (
           <FeatureManageableRecords
@@ -2302,10 +2299,17 @@ export function MappingPage() {
           </button>
         </form>
       </div>
-      ) : null}
+      </FeatureDialog>
 
-      {activeFeature === "project-edges" ? (
-      <div className="feature-onpage-list">
+      <FeatureDialog
+        open={activeFeature === "project-edges"}
+        title="Advanced entity edges"
+        description="Add, edit, or search directed entity links."
+        onClose={closeMappingFeature}
+        extraWide
+        panelClassName="govern-dialog mapping-dialog"
+      >
+      <div className="feature-onpage-list mapping-popout">
         <p className="feature-dialog-section-label">Project entity links</p>
         <FeatureManageableRecords
           label="Entity edges"
@@ -2487,16 +2491,17 @@ export function MappingPage() {
           </button>
         </form>
       </div>
-      ) : null}
+      </FeatureDialog>
 
       <FeatureDialog
         open={activeFeature === "project"}
         title={editingProjectId ? "Edit project" : "Add project"}
         onClose={() => {
-          setActiveFeature("party-map");
+          setActiveFeature("chains");
           setEditingProjectId(null);
         }}
-        wide
+        extraWide
+        panelClassName="govern-dialog mapping-dialog"
       >
       <form
         className="onboarding-stack"
@@ -2627,7 +2632,8 @@ export function MappingPage() {
           setActiveFeature("links");
           setEditingAssignmentId(null);
         }}
-        wide
+        extraWide
+        panelClassName="govern-dialog mapping-dialog"
       >
       <form
         className="assignment-card"
@@ -2708,10 +2714,15 @@ export function MappingPage() {
 
       <FeatureDialog
         open={activeFeature === "docs"}
-        title="Project contract documents"
-        onClose={() => setActiveFeature("party-map")}
+        title="Contract documents"
+        description="Upload a contract document against a project."
+        onClose={closeMappingFeature}
+        extraWide
+        panelClassName="govern-dialog mapping-dialog"
       >
-        <ProjectDocumentUpload projects={projects.data ?? []} />
+        <div className="mapping-popout">
+          <ProjectDocumentUpload projects={projects.data ?? []} />
+        </div>
       </FeatureDialog>
 
       <FeatureConfirmDialog
