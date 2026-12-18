@@ -31,6 +31,7 @@ import {
   type Timesheet,
   type TimesheetDetail,
   type TimesheetEntry,
+  replaceTimesheetDocument,
   uploadTimesheetDocument,
   withdrawTimesheet,
 } from "./api";
@@ -43,6 +44,7 @@ import {
   type FeatureTile,
 } from "./FeatureWorkspace";
 import { APP_LOCALE, formatIsoDateLabel } from "./format";
+import { uploadSizeError } from "./uploadLimits";
 
 const STATUS_LABELS: Record<string, string> = {
   PENDING_SUBMISSION: "Pending Submission",
@@ -264,6 +266,15 @@ function Editor({
       void documents.refetch();
     },
   });
+  const replaceDoc = useMutation({
+    mutationFn: ({ documentId, file }: { documentId: string; file: File }) =>
+      replaceTimesheetDocument(sheet.id, documentId, file, userEmail),
+    onSuccess: () => {
+      setUploadNotice("PDF replaced.");
+      setClientUploadError(null);
+      void documents.refetch();
+    },
+  });
 
   const editable =
     sheet.version.state === "DRAFT" &&
@@ -343,6 +354,42 @@ function Editor({
               <li key={doc.id}>
                 {doc.filename}{" "}
                 <span className="muted">({Math.max(1, Math.round(doc.byte_size / 1024))} KB)</span>
+                {editable ? (
+                  <label className="field timesheet-replace-file">
+                    <span>Replace PDF</span>
+                    <input
+                      type="file"
+                      accept=".pdf,application/pdf"
+                      aria-label={`Replace ${doc.filename}`}
+                      onChange={(event) => {
+                        const input = event.target;
+                        const file = input.files?.[0];
+                        setUploadNotice(null);
+                        setClientUploadError(null);
+                        if (!file) return;
+                        if (!isPdfFile(file)) {
+                          setClientUploadError("Only PDF files are accepted for timesheet attachments");
+                          input.value = "";
+                          return;
+                        }
+                        const sizeError = uploadSizeError(file);
+                        if (sizeError) {
+                          setClientUploadError(sizeError);
+                          input.value = "";
+                          return;
+                        }
+                        replaceDoc.mutate(
+                          { documentId: doc.id, file },
+                          {
+                            onSettled: () => {
+                              input.value = "";
+                            },
+                          },
+                        );
+                      }}
+                    />
+                  </label>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -351,7 +398,7 @@ function Editor({
         )}
         {editable ? (
           <label className="field">
-            <span>Attach PDF</span>
+            <span>Attach PDF (under 5 MB)</span>
             <input
               type="file"
               accept=".pdf,application/pdf"
@@ -363,6 +410,12 @@ function Editor({
                 if (!file) return;
                 if (!isPdfFile(file)) {
                   setClientUploadError("Only PDF files are accepted for timesheet attachments");
+                  input.value = "";
+                  return;
+                }
+                const sizeError = uploadSizeError(file);
+                if (sizeError) {
+                  setClientUploadError(sizeError);
                   input.value = "";
                   return;
                 }
@@ -394,9 +447,9 @@ function Editor({
       )}
       {uploadNotice && <p className="success-note">{uploadNotice}</p>}
 
-      {(save.error || submit.error || upload.error || clientUploadError) && (
+      {(save.error || submit.error || upload.error || replaceDoc.error || clientUploadError) && (
         <p className="error" role="alert">
-          {clientUploadError || (save.error || submit.error || upload.error)?.message}
+          {clientUploadError || (save.error || submit.error || upload.error || replaceDoc.error)?.message}
         </p>
       )}
     </div>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 
@@ -153,7 +153,66 @@ function SidebarNavLink({
   );
 }
 
-/** Render flat nav items; consecutive same-group entries share one non-clickable label. */
+function CustomerHoverMenu({
+  childrenItems,
+  homeTarget,
+  resolvedActive,
+}: {
+  childrenItems: NavItem[];
+  homeTarget: string;
+  resolvedActive: (to: string) => boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const childActive = childrenItems.some((child) => resolvedActive(child.to));
+
+  useEffect(() => {
+    const onDoc = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, []);
+
+  return (
+    <div
+      ref={rootRef}
+      className={`sidebar-customer${open || childActive ? " is-open" : ""}${
+        childActive ? " is-active-child" : ""
+      }`}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        type="button"
+        className={`sidebar-link rail-ops sidebar-customer-trigger${childActive ? " active" : ""}`}
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-controls="sidebar-customer-menu"
+        onClick={() => setOpen((value) => !value)}
+        title="Customer"
+      >
+        <span className="sidebar-link-icon" aria-hidden="true">
+          <Icon d="M3 21h18M5 21V8l7-4 7 4v13M9 21v-6h6v6" />
+        </span>
+        <span className="sidebar-link-label">Customer</span>
+      </button>
+      <div id="sidebar-customer-menu" className="sidebar-customer-menu" role="menu">
+        {childrenItems.map((child) => (
+          <div key={child.to} role="none">
+            <SidebarNavLink
+              item={child}
+              homeTarget={homeTarget}
+              resolvedActive={resolvedActive}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Render flat nav items; consecutive Customer-group entries become one hover item. */
 function renderSidebarLinks({
   navItems,
   homeTarget,
@@ -186,22 +245,27 @@ function renderSidebarLinks({
       children.push(navItems[index]);
       index += 1;
     }
-    const labelId = `sidebar-group-${group.toLowerCase().replace(/\s+/g, "-")}`;
-    nodes.push(
-      <div key={`group-${group}`} className="sidebar-group" role="group" aria-labelledby={labelId}>
-        <p id={labelId} className="sidebar-group-label">
-          {group}
-        </p>
-        {children.map((child) => (
+    if (group === "Customer") {
+      nodes.push(
+        <CustomerHoverMenu
+          key="group-Customer"
+          childrenItems={children}
+          homeTarget={homeTarget}
+          resolvedActive={resolvedActive}
+        />,
+      );
+    } else {
+      children.forEach((child) => {
+        nodes.push(
           <SidebarNavLink
             key={child.to}
             item={child}
             homeTarget={homeTarget}
             resolvedActive={resolvedActive}
-          />
-        ))}
-      </div>,
-    );
+          />,
+        );
+      });
+    }
   }
   return nodes;
 }

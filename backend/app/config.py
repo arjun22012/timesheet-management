@@ -36,7 +36,8 @@ class Settings(BaseSettings):
     document_s3_bucket: str | None = None
     document_s3_endpoint: str | None = None
     document_s3_region: str | None = None
-    document_max_bytes: int = 20 * 1024 * 1024
+    # Hard limit: files 5 MB or larger are rejected.
+    document_max_bytes: int = 5 * 1024 * 1024
     extraction_callback_secret: str = "local-development-only"
     smtp_host: str | None = None
     smtp_port: int = 587

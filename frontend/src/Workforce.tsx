@@ -39,6 +39,7 @@ import {
   formatFeatureCode,
   type FeatureTile,
 } from "./FeatureWorkspace";
+import { uploadSizeError } from "./uploadLimits";
 
 const FORM_FILLABLE_KEYS = [
   "legal_first_name",
@@ -338,6 +339,11 @@ function DocumentUpload({
   const mutation = useMutation({
     mutationFn: () => {
       if (!file) throw new Error("Choose a photo or PDF first");
+      const sizeError = uploadSizeError(file);
+      if (sizeError) throw new Error(sizeError);
+      if (ownerLabel.toLowerCase() === "employee" && !ownerId) {
+        throw new Error("Select employee");
+      }
       if (ownerId) return onUpload(ownerId, documentType, file);
       if (allowDraftScan) return scanIdentityDocument(documentType, file);
       throw new Error(`Select ${ownerLabel.toLowerCase()} and a file`);
@@ -420,12 +426,18 @@ function DocumentUpload({
     <section className="gft-surface card form-section upload-card">
       <div className="form-section-heading">
         <h2>Identity document upload</h2>
-        <p className="muted">JPEG/PNG/PDF up to 20 MB. Review extracted fields before apply.</p>
+        <p className="muted">JPEG/PNG/PDF under 5 MB. Review extracted fields before apply.</p>
       </div>
       <div className="form-grid">
         <Field label={ownerLabel}>
           <select value={ownerId} onChange={(event) => setOwnerId(event.target.value)}>
-            <option value="">{allowDraftScan ? "Fill form first (no employee yet)" : "Select"}</option>
+            <option value="">
+              {allowDraftScan && ownerLabel.toLowerCase() !== "employee"
+                ? "Fill form first (no employee yet)"
+                : ownerLabel.toLowerCase() === "employee"
+                  ? "Select employee"
+                  : "Select"}
+            </option>
             {owners.map((owner) => (
               <option key={owner.id} value={owner.id}>
                 {owner.label}
@@ -437,7 +449,17 @@ function DocumentUpload({
           <select value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
             {documentTypes.map((type) => (
               <option key={type} value={type}>
-                {type === "PASSPORT" ? "Passport" : type === "VISA" ? "Visa" : type}
+                {type === "PASSPORT"
+                  ? "Passport"
+                  : type === "VISA"
+                    ? "Visa"
+                    : type === "MSA"
+                      ? "MSA — Master Service Agreement"
+                      : type === "PO"
+                        ? "PO — Purchase Order"
+                        : type === "OTHER_CONTRACT"
+                          ? "Other contract"
+                          : type}
               </option>
             ))}
           </select>
@@ -1128,7 +1150,7 @@ function EmployeeOnboarding() {
       >
         <div className="form-grid">
           <Field label="Employee">
-            <select {...assignment.register("worker_id")}>
+            <select {...assignment.register("worker_id")} required>
               <option value="">Select employee</option>
               {workers.data?.map((worker) => (
                 <option key={worker.id} value={worker.id}>

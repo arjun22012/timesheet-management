@@ -2217,6 +2217,107 @@ def upload_supporting_document(
     }
 
 
+@router.post("/timesheets/{sheet_id}/supporting-documents/{document_id}/replace")
+def replace_supporting_document(
+    tenant_slug: str,
+    sheet_id: uuid.UUID,
+    document_id: uuid.UUID,
+    file: UploadFile = File(),
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, object]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    sheet, setup, _ = get_sheet_context(db, context.tenant.id, sheet_id)
+    if not is_setup_admin(actor, context.membership.role, db=db, membership=context.membership) and setup.employee_user_id != actor.user.id:
+        raise HTTPException(status_code=403, detail="Supporting document upload required")
+    version = db.get(TimesheetVersion, sheet.current_version_id)
+    if version is None or version.state != "DRAFT":
+        raise HTTPException(status_code=409, detail="Documents can only be replaced on a draft")
+    link = db.scalar(
+        select(TimesheetVersionDocument).where(
+            TimesheetVersionDocument.document_id == document_id,
+            TimesheetVersionDocument.timesheet_version_id == version.id,
+            TimesheetVersionDocument.tenant_id == context.tenant.id,
+        )
+    )
+    document = db.get(Document, document_id)
+    if link is None or document is None or document.tenant_id != context.tenant.id:
+        raise HTTPException(status_code=404, detail="Document not found")
+    original_name = file.filename or "supporting-document.pdf"
+    if not original_name.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=415,
+            detail="Only PDF files are accepted for timesheet attachments",
+        )
+    previous = db.scalar(
+        select(DocumentVersion)
+        .where(
+            DocumentVersion.document_id == document.id,
+            DocumentVersion.tenant_id == context.tenant.id,
+        )
+        .order_by(DocumentVersion.version_number.desc())
+    )
+    next_number = (previous.version_number if previous else 0) + 1
+    version_id = uuid.uuid4()
+    stored = validate_and_store(
+        file.file,
+        original_name,
+        context.tenant.id,
+        version_id,
+        settings,
+        allowed_mime=PDF_ONLY_MIME,
+        reject_detail="Only PDF files are accepted for timesheet attachments",
+    )
+    doc_version = DocumentVersion(
+        id=version_id,
+        tenant_id=context.tenant.id,
+        document_id=document.id,
+        version_number=next_number,
+        object_key=stored.object_key,
+        original_filename=original_name[:255],
+        safe_filename=stored.safe_filename,
+        detected_mime=stored.detected_mime,
+        byte_size=stored.byte_size,
+        checksum_sha256=stored.checksum_sha256,
+        uploaded_by=actor.user.id,
+        replaced_version_id=previous.id if previous else None,
+    )
+    try:
+        db.add(doc_version)
+        db.flush()
+        document.object_key = stored.object_key
+        document.original_filename = original_name[:255]
+        document.safe_filename = stored.safe_filename
+        document.detected_mime = stored.detected_mime
+        document.byte_size = stored.byte_size
+        document.checksum_sha256 = stored.checksum_sha256
+        document.current_version_id = doc_version.id
+        document.updated_at = datetime.now(UTC)
+        add_audit(
+            db,
+            context.tenant.id,
+            actor.user.id,
+            "timesheet.document.replace",
+            "document",
+            document.id,
+            stored.checksum_sha256,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        discard_stored(stored, settings)
+        raise
+    return {
+        "id": document.id,
+        "filename": document.original_filename,
+        "detected_mime": document.detected_mime,
+        "byte_size": document.byte_size,
+        "checksum_sha256": document.checksum_sha256,
+        "version_number": next_number,
+    }
+
+
 @router.get("/timesheets/{sheet_id}/supporting-documents")
 def list_supporting_documents(
     tenant_slug: str,

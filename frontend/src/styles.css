@@ -1320,30 +1320,66 @@ input.field-locked[type="date"] {
   gap: 0.35rem;
 }
 
-/* Non-clickable left-rail super-section (e.g. Customer). Not a page route. */
-.sidebar-group {
+/* Customer hover menu: one rail item; children appear on hover/focus/tap. */
+.sidebar-customer {
   display: grid;
-  gap: 0.25rem;
+  gap: 0.2rem;
+  position: relative;
 }
-.sidebar-group-label {
-  color: var(--ink-muted);
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  line-height: 1.2;
-  margin: 0.35rem 0 0.05rem;
-  padding: 0.15rem 0.55rem;
-  pointer-events: none;
-  user-select: none;
+.sidebar-customer-trigger {
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  width: 100%;
 }
-.sidebar-collapsed .sidebar-group-label {
+.staff-chrome button.sidebar-customer-trigger,
+.staff-chrome button.sidebar-customer-trigger:hover {
+  background: transparent;
+  color: var(--ink);
+  filter: none;
+}
+.staff-chrome button.sidebar-customer-trigger:hover {
+  background: var(--surface-muted);
+}
+.staff-chrome button.sidebar-customer-trigger.active,
+.staff-chrome button.sidebar-customer-trigger.active:hover {
+  background: var(--sidebar-active);
+  color: var(--brand-deep);
+}
+.sidebar-customer-menu {
   display: none;
+  gap: 0.2rem;
+  padding: 0.1rem 0 0.15rem 0.35rem;
+}
+.sidebar-customer:hover .sidebar-customer-menu,
+.sidebar-customer:focus-within .sidebar-customer-menu,
+.sidebar-customer.is-open .sidebar-customer-menu {
+  display: grid;
+}
+.sidebar-collapsed .sidebar-customer-menu {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 20px rgba(20, 32, 48, 0.12);
+  left: calc(100% + 0.35rem);
+  min-width: 11rem;
+  padding: 0.35rem;
+  position: absolute;
+  top: 0;
+  z-index: 20;
 }
 .sidebar-link.sidebar-link-nested {
-  padding-left: 0.7rem;
+  padding-left: 0.55rem;
 }
 .sidebar-collapsed .sidebar-link.sidebar-link-nested {
-  padding-left: 0.25rem;
+  justify-content: flex-start;
+  padding-left: 0.35rem;
+}
+.sidebar-collapsed .sidebar-customer-menu .sidebar-link-label {
+  display: inline;
 }
 
 .sidebar-link {
@@ -1986,7 +2022,7 @@ input.field-locked[type="date"] {
   font-weight: 500;
 }
 .staff-chrome .form-actions > button,
-.staff-chrome button:not(.ghost):not(.ghost-ink):not(.secondary):not(.sidebar-toggle):not(.staff-logout):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button) {
+.staff-chrome button:not(.ghost):not(.ghost-ink):not(.secondary):not(.sidebar-toggle):not(.sidebar-customer-trigger):not(.staff-logout):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button) {
   font-size: 0.88rem;
   font-weight: 600;
 }
@@ -2054,12 +2090,12 @@ input.field-locked[type="date"] {
 }
 
 /* Primary actions — skip sidebar/chrome controls, section tabs, and feature hub tiles */
-.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button) {
+.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.sidebar-customer-trigger):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button) {
   background: var(--action);
   border-radius: var(--radius-sm);
   color: #fff;
 }
-.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button):hover {
+.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.sidebar-customer-trigger):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button):hover {
   background: var(--action-hover);
   filter: none;
 }
@@ -2730,6 +2766,9 @@ input.field-locked[type="date"] {
 }
 .feature-record-list.is-stack {
   grid-template-columns: minmax(0, 1fr);
+  max-height: min(70vh, 42rem);
+  overflow-x: hidden;
+  overflow-y: auto;
   width: 100%;
 }
 .feature-record-list.is-stack .feature-record-row {
@@ -2873,6 +2912,25 @@ input.field-locked[type="date"] {
   letter-spacing: 0.02em;
   margin: 0;
   text-transform: none;
+}
+.doc-type-badge {
+  border-radius: 999px;
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.12rem 0.55rem;
+}
+.doc-type-badge.is-msa {
+  background: #e7f1fb;
+  color: #1d4f86;
+}
+.doc-type-badge.is-po {
+  background: #f8efe3;
+  color: #8a4b12;
+}
+.doc-type-badge.is-other {
+  background: var(--surface-muted);
+  color: var(--ink-muted);
 }
 .feature-record-meta-item dd {
   color: var(--ink-muted);

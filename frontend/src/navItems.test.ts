@@ -36,7 +36,7 @@ describe("navItemsForSession role gates", () => {
     expect(paths).toContain("/audit");
     expect(paths).toContain("/operations/clients");
     expect(paths).toContain("/operations/vendors");
-    expect(paths).toContain("/operations/implementations");
+    expect(paths).not.toContain("/operations/implementations");
     expect(paths).toContain("/operations/mapping");
     expect(paths).toContain("/timesheets");
   });
@@ -66,16 +66,16 @@ describe("navItemsForSession role gates", () => {
     expect(paths).toContain("/documents/settings");
   });
 
-  it("exposes clients vendors implementations and mapping as separate nav routes", () => {
+  it("exposes clients vendors and mapping as Customer hover routes, not implementations", () => {
     const paths = navItemsForSession(session("COMPANY_ADMIN")).map((item) => item.to);
     expect(paths).toContain("/operations/clients");
     expect(paths).toContain("/operations/vendors");
-    expect(paths).toContain("/operations/implementations");
     expect(paths).toContain("/operations/mapping");
+    expect(paths).not.toContain("/operations/implementations");
     expect(paths).not.toContain("/operations");
   });
 
-  it("groups Client Vendor Mapping under Customer and leaves Implementations outside", () => {
+  it("groups Client Vendor Mapping under Customer and omits Implementations from the sidebar", () => {
     const items = navItemsForSession(session("COMPANY_ADMIN"));
     const byPath = Object.fromEntries(items.map((item) => [item.to, item]));
     expect(byPath["/operations/clients"]?.label).toBe("Client");
@@ -84,16 +84,15 @@ describe("navItemsForSession role gates", () => {
     expect(byPath["/operations/clients"]?.group).toBe("Customer");
     expect(byPath["/operations/vendors"]?.group).toBe("Customer");
     expect(byPath["/operations/mapping"]?.group).toBe("Customer");
-    expect(byPath["/operations/implementations"]?.group).toBeUndefined();
+    expect(byPath["/operations/implementations"]).toBeUndefined();
     expect(items.map((item) => item.to)).not.toContain("/operations/customer");
-    // Customer children stay consecutive before Implementations.
     const clientIdx = items.findIndex((item) => item.to === "/operations/clients");
     const vendorIdx = items.findIndex((item) => item.to === "/operations/vendors");
     const mappingIdx = items.findIndex((item) => item.to === "/operations/mapping");
-    const implIdx = items.findIndex((item) => item.to === "/operations/implementations");
     expect(vendorIdx).toBe(clientIdx + 1);
     expect(mappingIdx).toBe(vendorIdx + 1);
-    expect(implIdx).toBe(mappingIdx + 1);
+    const customerChildren = items.filter((item) => item.group === "Customer").map((item) => item.label);
+    expect(customerChildren).toEqual(["Client", "Vendor", "Mapping"]);
   });
 
   it("keeps finance managers on accounts via legacy permissions", () => {

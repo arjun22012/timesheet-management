@@ -57,11 +57,12 @@ def _read_and_validate(
     allowed_mime: dict[str, str] | None = None,
     reject_detail: str | None = None,
 ) -> tuple[bytes, str, str]:
-    data = stream.read(settings.document_max_bytes + 1)
+    data = stream.read(settings.document_max_bytes)
     if not data:
         raise HTTPException(status_code=422, detail="Uploaded file is empty")
-    if len(data) > settings.document_max_bytes:
-        raise HTTPException(status_code=413, detail="Uploaded file exceeds the 20 MB limit")
+    extra = stream.read(1)
+    if extra or len(data) >= settings.document_max_bytes:
+        raise HTTPException(status_code=413, detail="Uploaded file must be under 5 MB")
 
     allowed = allowed_mime or ALLOWED_MIME
     detected_mime = sniff_mime(data)

@@ -5,6 +5,7 @@ import {
   getSessionTenantSlug,
   type AppPersona,
 } from "./authSession";
+import { uploadSizeError } from "./uploadLimits";
 
 export type ApplicationStatus = "SUBMITTED" | "APPROVED" | "REJECTED";
 export type TenantLifecycleStatus = "APPROVED" | "ACTIVE" | "SUSPENDED";
@@ -800,6 +801,8 @@ export function getAssignmentDeleteImpact(
 }
 
 async function uploadDocument(path: string, documentType: string, file: File): Promise<DocumentUploadResult> {
+  const sizeError = uploadSizeError(file);
+  if (sizeError) throw new Error(sizeError);
   const data = new FormData();
   data.set("document_type", documentType);
   data.set("file", file);
@@ -953,6 +956,11 @@ export function createRetentionPolicy(payload: unknown): Promise<RetentionPolicy
 }
 
 export async function uploadRepositoryDocument(data: FormData): Promise<RepositoryDocument> {
+  const file = data.get("file");
+  if (file instanceof File) {
+    const sizeError = uploadSizeError(file);
+    if (sizeError) throw new Error(sizeError);
+  }
   const response = await fetch(`${API_ROOT}/t/${activeTenantSlug()}/documents`, {
     method: "POST",
     headers: { "X-User-Email": activeUserEmail() },
@@ -966,6 +974,8 @@ export async function uploadRepositoryDocument(data: FormData): Promise<Reposito
 }
 
 export async function replaceRepositoryDocument(documentId: string, file: File): Promise<DocumentVersion> {
+  const sizeError = uploadSizeError(file);
+  if (sizeError) throw new Error(sizeError);
   const data = new FormData();
   data.set("file", file);
   const response = await fetch(
@@ -1345,6 +1355,8 @@ export async function uploadTimesheetDocument(
   if (!lower.endsWith(".pdf") && file.type !== "application/pdf") {
     throw new Error("Only PDF files are accepted for timesheet attachments");
   }
+  const sizeError = uploadSizeError(file);
+  if (sizeError) throw new Error(sizeError);
   const data = new FormData();
   data.set("file", file);
   const response = await fetch(
@@ -1353,6 +1365,37 @@ export async function uploadTimesheetDocument(
   );
   if (!response.ok) {
     let detail = `Supporting document upload failed (${response.status})`;
+    try {
+      const body = (await response.json()) as { detail?: string };
+      if (typeof body.detail === "string" && body.detail.trim()) detail = body.detail;
+    } catch {
+      // keep status fallback
+    }
+    throw new Error(detail);
+  }
+  return response.json() as Promise<TimesheetSupportingDocument>;
+}
+
+export async function replaceTimesheetDocument(
+  sheetId: string,
+  documentId: string,
+  file: File,
+  userEmail: string,
+): Promise<TimesheetSupportingDocument> {
+  const lower = file.name.toLowerCase();
+  if (!lower.endsWith(".pdf") && file.type !== "application/pdf") {
+    throw new Error("Only PDF files are accepted for timesheet attachments");
+  }
+  const sizeError = uploadSizeError(file);
+  if (sizeError) throw new Error(sizeError);
+  const data = new FormData();
+  data.set("file", file);
+  const response = await fetch(
+    `${API_ROOT}/t/${activeTenantSlug()}/timesheets/${sheetId}/supporting-documents/${documentId}/replace`,
+    { method: "POST", headers: { "X-User-Email": userEmail }, body: data },
+  );
+  if (!response.ok) {
+    let detail = `Supporting document replace failed (${response.status})`;
     try {
       const body = (await response.json()) as { detail?: string };
       if (typeof body.detail === "string" && body.detail.trim()) detail = body.detail;

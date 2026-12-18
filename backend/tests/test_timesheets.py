@@ -215,6 +215,25 @@ def test_complete_sequential_timesheet_workflow_and_immutable_versions(
     assert rejected_ext.status_code == 415
     assert "PDF" in rejected_ext.json()["detail"]
 
+    too_big = b"%PDF-1.4\n" + (b"a" * (5 * 1024 * 1024))
+    rejected_size = client.post(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/supporting-documents",
+        files={"file": ("huge.pdf", too_big, "application/pdf")},
+        headers=worker_headers,
+    )
+    assert rejected_size.status_code == 413
+    assert "under 5 MB" in rejected_size.json()["detail"]
+
+    pdf_v2 = b"%PDF-1.4\ntimesheet evidence v2\n%%EOF"
+    replaced = client.post(
+        f"/api/v1/t/timeco/timesheets/{sheet['id']}/supporting-documents/{uploaded.json()['id']}/replace",
+        files={"file": ("evidence-v2.pdf", pdf_v2, "application/pdf")},
+        headers=worker_headers,
+    )
+    assert replaced.status_code == 200
+    assert replaced.json()["filename"] == "evidence-v2.pdf"
+    assert replaced.json()["version_number"] == 2
+
     submitted = client.post(
         f"/api/v1/t/timeco/timesheets/{sheet['id']}/submit",
         headers={**worker_headers, "If-Match": '"2"'},

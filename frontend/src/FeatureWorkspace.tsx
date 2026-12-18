@@ -264,8 +264,8 @@ export function FeatureDialog({
 }
 
 const FEATURE_CODE_LABELS: Record<string, string> = {
-  MSA: "MSA",
-  PO: "PO",
+  MSA: "MSA — Master Service Agreement",
+  PO: "PO — Purchase Order",
   OTHER_CONTRACT: "Other contract",
   CONFIDENTIAL: "Confidential",
   INTERNAL: "Internal",
@@ -314,6 +314,7 @@ export function formatFeatureCode(value: string): string {
 export type FeatureRecordMeta = {
   label: string;
   value: string;
+  tone?: "msa" | "po" | "other";
 };
 
 type FeatureRecordRowProps = {
@@ -348,7 +349,9 @@ export function FeatureRecordRow({
               {meta.map((item) => (
                 <div className="feature-record-meta-item" key={`${item.label}-${item.value}`}>
                   <dt>{item.label}</dt>
-                  <dd>{item.value}</dd>
+                  <dd className={item.tone ? `doc-type-badge is-${item.tone}` : undefined}>
+                    {item.value}
+                  </dd>
                 </div>
               ))}
             </dl>
@@ -372,7 +375,7 @@ export function FeatureRecordList({ children, label, toolbar }: FeatureRecordLis
     <div className="feature-record-block">
       {toolbar ? <div className="feature-dialog-toolbar">{toolbar}</div> : null}
       {label ? <p className="feature-dialog-section-label">{label}</p> : null}
-      <ul className="gft-surface feature-record-list">{children}</ul>
+      <ul className="gft-surface feature-record-list is-stack">{children}</ul>
     </div>
   );
 }

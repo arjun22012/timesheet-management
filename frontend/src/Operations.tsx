@@ -62,6 +62,7 @@ import {
   type FeatureTile,
 } from "./FeatureWorkspace";
 import { formatEin, isValidEin } from "./passwordPolicy";
+import { uploadSizeError } from "./uploadLimits";
 import { workerLabel } from "./workerLabel";
 
 const phone = z.string().regex(/^\+[1-9]\d{7,14}$/, "Use E.164 format").or(z.literal(""));
@@ -418,6 +419,13 @@ function OnboardingPage({
         {subtitle ? <p>{subtitle}</p> : null}
       </div>
       <OperationsPageLinks current={current} />
+      {current === "clients" ? (
+        <nav className="doc-page-links" aria-label="Client mapping">
+          <Link to="/operations/mapping?feature=track-vendor">Select vendor</Link>
+          <Link to="/operations/mapping?feature=track-impl">Map implementation</Link>
+          <Link to="/operations/implementations">Implementations</Link>
+        </nav>
+      ) : null}
       {children}
     </div>
   );
@@ -1335,7 +1343,15 @@ export function VendorsPage() {
 
 export function MappingPage() {
   const { session } = useAuth();
-  const [activeFeature, setActiveFeature] = useState<string | null>("party-map");
+  const [searchParams] = useSearchParams();
+  const requestedFeature = searchParams.get("feature");
+  const [activeFeature, setActiveFeature] = useState<string | null>(
+    requestedFeature && requestedFeature.length > 0 ? requestedFeature : "party-map",
+  );
+  useEffect(() => {
+    const feature = searchParams.get("feature");
+    if (feature) setActiveFeature(feature);
+  }, [searchParams]);
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [pendingProjectDeleteId, setPendingProjectDeleteId] = useState<string | null>(null);
   const [editingAssignmentId, setEditingAssignmentId] = useState<string | null>(null);
@@ -2890,6 +2906,11 @@ function ProjectDocumentUpload({
       setError("Select a project and file.");
       return;
     }
+    const sizeError = uploadSizeError(file);
+    if (sizeError) {
+      setError(sizeError);
+      return;
+    }
     setPending(true);
     setError(null);
     setMessage(null);
@@ -2918,8 +2939,8 @@ function ProjectDocumentUpload({
       </Field>
       <Field label="Document type">
         <select value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
-          <option value="MSA">MSA</option>
-          <option value="PO">PO</option>
+          <option value="MSA">MSA — Master Service Agreement</option>
+          <option value="PO">PO — Purchase Order</option>
           <option value="OTHER_CONTRACT">Other contract</option>
         </select>
       </Field>

@@ -293,7 +293,8 @@ export function navItemsForSession(session: AuthSession | null): NavItem[] {
   ) {
     items.push({ to: "/employees", label: "Employees" });
   }
-  // Customer group (left menu only): Client, Vendor, Mapping — Implementations stays outside.
+  // Customer hover menu (left rail only): Client, Vendor, Mapping.
+  // Implementations stays off the sidebar; the route remains reachable from Client/Mapping.
   if (granted.has("operations.clients")) {
     items.push({ to: "/operations/clients", label: "Client", group: "Customer" });
   }
@@ -302,9 +303,6 @@ export function navItemsForSession(session: AuthSession | null): NavItem[] {
   }
   if (granted.has("operations.mapping")) {
     items.push({ to: "/operations/mapping", label: "Mapping", group: "Customer" });
-  }
-  if (granted.has("operations.implementations")) {
-    items.push({ to: "/operations/implementations", label: "Implementations" });
   }
   if (granted.has("workforce.read") || granted.has("workforce.manage")) {
     items.push({ to: "/workforce", label: "Workforce" });

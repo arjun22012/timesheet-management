@@ -33,6 +33,14 @@ import {
   formatFeatureCode,
   type FeatureTile,
 } from "./FeatureWorkspace";
+import { uploadSizeError } from "./uploadLimits";
+
+function documentTypeTone(type: string): "msa" | "po" | "other" | undefined {
+  if (type === "MSA") return "msa";
+  if (type === "PO") return "po";
+  if (type === "OTHER_CONTRACT") return "other";
+  return undefined;
+}
 
 function nextNumberedName(base: string, existing: string[] | undefined): string {
   const used = new Set(existing ?? []);
@@ -134,6 +142,7 @@ export function DocumentUpload() {
     enabled: needForm,
   });
 
+  const [sizeError, setSizeError] = useState<string | null>(null);
   const upload = useMutation({
     mutationFn: uploadRepositoryDocument,
     onSuccess: (document) => {
@@ -144,7 +153,18 @@ export function DocumentUpload() {
 
   const submitUpload = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    upload.mutate(new FormData(event.currentTarget));
+    const data = new FormData(event.currentTarget);
+    const file = data.get("file");
+    if (file instanceof File) {
+      const nextError = uploadSizeError(file);
+      if (nextError) {
+        setSizeError(nextError);
+        upload.reset();
+        return;
+      }
+    }
+    setSizeError(null);
+    upload.mutate(data);
   };
 
   const owners = [
@@ -179,7 +199,7 @@ export function DocumentUpload() {
       <FeatureDialog
         open={activeFeature === "upload"}
         title="Secure upload"
-        description="PDF, PNG, or JPEG · 20 MB max"
+        description="PDF, PNG, or JPEG · under 5 MB"
         onClose={() => setActiveFeature(null)}
         wide
       >
@@ -204,8 +224,8 @@ export function DocumentUpload() {
         <label className="field">
           Document type
           <select name="document_type" defaultValue="MSA">
-            <option value="MSA">MSA</option>
-            <option value="PO">PO</option>
+            <option value="MSA">MSA — Master Service Agreement</option>
+            <option value="PO">PO — Purchase Order</option>
             <option value="OTHER_CONTRACT">Other contract</option>
           </select>
         </label>
@@ -260,6 +280,11 @@ export function DocumentUpload() {
           File
           <input name="file" type="file" accept=".pdf,.png,.jpg,.jpeg" required />
         </label>
+        {sizeError && (
+          <p className="error form-span" role="alert">
+            {sizeError}
+          </p>
+        )}
         {upload.error && <p className="error form-span">{upload.error.message}</p>}
         <button className="form-span" disabled={upload.isPending}>
           {upload.isPending ? "Validating…" : "Upload securely"}
@@ -278,6 +303,7 @@ export function DocumentRepository() {
   const [disposalReason, setDisposalReason] = useState("");
   const [promptKind, setPromptKind] = useState<"hold" | "disposal" | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [replaceSizeError, setReplaceSizeError] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({
     title: "",
     description: "",
@@ -396,6 +422,7 @@ export function DocumentRepository() {
                 {
                   label: "Document type",
                   value: formatFeatureCode(document.document_type),
+                  tone: documentTypeTone(document.document_type),
                 },
                 {
                   label: "Expires",
@@ -436,6 +463,13 @@ export function DocumentRepository() {
               onSubmit={(event) => {
                 event.preventDefault();
                 const file = new FormData(event.currentTarget).get("replacement") as File;
+                const nextSizeError = file ? uploadSizeError(file) : null;
+                if (nextSizeError) {
+                  setReplaceSizeError(nextSizeError);
+                  replace.reset();
+                  return;
+                }
+                setReplaceSizeError(null);
                 if (file.size) replace.mutate({ id: selected, file });
               }}
             >
@@ -443,6 +477,11 @@ export function DocumentRepository() {
                 Replacement file
                 <input name="replacement" type="file" accept=".pdf,.png,.jpg,.jpeg" required />
               </label>
+              {replaceSizeError ? (
+                <p className="error" role="alert">
+                  {replaceSizeError}
+                </p>
+              ) : null}
               <button type="submit">Upload new version</button>
             </form>
             <div className="button-row">
@@ -533,8 +572,8 @@ export function DocumentRepository() {
                 setEditForm((current) => ({ ...current, document_type: event.target.value }))
               }
             >
-              <option value="MSA">MSA</option>
-              <option value="PO">PO</option>
+              <option value="MSA">MSA — Master Service Agreement</option>
+              <option value="PO">PO — Purchase Order</option>
               <option value="OTHER_CONTRACT">Other contract</option>
               <option value="VISA">VISA</option>
               <option value="PASSPORT">PASSPORT</option>

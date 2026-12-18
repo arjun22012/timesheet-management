@@ -69,3 +69,26 @@ def test_s3_validate_store_resolve_and_discard(monkeypatch: pytest.MonkeyPatch, 
 
     discard_stored(stored, settings)
     assert ("uploads", stored.object_key) not in fake.objects
+
+
+def test_rejects_files_5mb_or_larger(tmp_path: Path) -> None:
+    from fastapi import HTTPException
+
+    settings = Settings(
+        environment="test",
+        database_url="sqlite+psycopg://",
+        document_storage_backend="local",
+        document_storage_path=tmp_path,
+        mail_backend="file",
+        mail_outbox_path=tmp_path / "mail",
+        session_secret="x" * 40,
+        extraction_callback_secret="y" * 40,
+        super_admin_password="Strong-Test-Password-2026!",
+    )
+    too_big = b"%PDF-1.4\n" + (b"a" * (5 * 1024 * 1024))
+    try:
+        validate_and_store(io.BytesIO(too_big), "big.pdf", uuid4(), uuid4(), settings)
+        raise AssertionError("expected 5 MB rejection")
+    except HTTPException as error:
+        assert error.status_code == 413
+        assert "under 5 MB" in str(error.detail)
