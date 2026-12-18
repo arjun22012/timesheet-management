@@ -963,7 +963,7 @@ export async function uploadRepositoryDocument(data: FormData): Promise<Reposito
   }
   const response = await fetch(`${API_ROOT}/t/${activeTenantSlug()}/documents`, {
     method: "POST",
-    headers: { "X-User-Email": activeUserEmail() },
+    headers: authHeaders(activeUserEmail()),
     body: data,
   });
   if (!response.ok) {
@@ -982,7 +982,7 @@ export async function replaceRepositoryDocument(documentId: string, file: File):
     `${API_ROOT}/t/${activeTenantSlug()}/documents/${documentId}/replace`,
     {
       method: "POST",
-      headers: { "X-User-Email": activeUserEmail() },
+      headers: authHeaders(activeUserEmail()),
       body: data,
     },
   );
@@ -993,7 +993,7 @@ export async function replaceRepositoryDocument(documentId: string, file: File):
 export async function downloadRepositoryDocument(documentId: string): Promise<void> {
   const response = await fetch(
     `${API_ROOT}/t/${activeTenantSlug()}/documents/${documentId}/download`,
-    { headers: { "X-User-Email": activeUserEmail() } },
+    { headers: authHeaders(activeUserEmail()) },
   );
   if (!response.ok) throw new Error(`Download failed (${response.status})`);
   const blob = await response.blob();
@@ -1361,7 +1361,7 @@ export async function uploadTimesheetDocument(
   data.set("file", file);
   const response = await fetch(
     `${API_ROOT}/t/${activeTenantSlug()}/timesheets/${sheetId}/supporting-documents`,
-    { method: "POST", headers: { "X-User-Email": userEmail }, body: data },
+    { method: "POST", headers: authHeaders(userEmail), body: data },
   );
   if (!response.ok) {
     let detail = `Supporting document upload failed (${response.status})`;
@@ -1392,7 +1392,7 @@ export async function replaceTimesheetDocument(
   data.set("file", file);
   const response = await fetch(
     `${API_ROOT}/t/${activeTenantSlug()}/timesheets/${sheetId}/supporting-documents/${documentId}/replace`,
-    { method: "POST", headers: { "X-User-Email": userEmail }, body: data },
+    { method: "POST", headers: authHeaders(userEmail), body: data },
   );
   if (!response.ok) {
     let detail = `Supporting document replace failed (${response.status})`;
