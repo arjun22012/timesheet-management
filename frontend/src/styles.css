@@ -3494,9 +3494,13 @@ button.mapping-feature-button:hover,
   color: var(--ink);
 }
 .feature-dialog-panel.mapping-dialog {
-  min-height: min(72vh, 42rem);
   min-width: min(72rem, calc(100vw - 1.25rem));
   max-width: min(72rem, calc(100vw - 1.25rem));
+}
+.feature-dialog-panel.mapping-dialog .feature-dialog-body,
+.feature-dialog-panel.mapping-dialog .feature-onpage-list,
+.feature-dialog-panel.mapping-dialog .mapping-popout {
+  align-content: start;
 }
 .feature-dialog-panel.mapping-dialog .feature-dialog-title,
 .feature-dialog-panel.mapping-dialog .feature-dialog-head h2,
@@ -3581,7 +3585,6 @@ button.mapping-feature-button:hover,
 }
 @media (max-width: 720px) {
   .feature-dialog-panel.mapping-dialog {
-    min-height: min(88vh, 100%);
     min-width: calc(100vw - 1rem);
     max-width: calc(100vw - 1rem);
   }
