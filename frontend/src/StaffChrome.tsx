@@ -164,32 +164,73 @@ function CustomerHoverMenu({
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const hoveringRef = useRef(false);
   const childActive = childrenItems.some((child) => resolvedActive(child.to));
+  const menuOpen = open || childActive;
+
+  const cancelClose = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const openMenu = () => {
+    cancelClose();
+    setOpen(true);
+  };
+
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      if (!hoveringRef.current) setOpen(false);
+    }, 180);
+  };
 
   useEffect(() => {
     const onDoc = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
     document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      cancelClose();
+    };
   }, []);
 
   return (
     <div
       ref={rootRef}
-      className={`sidebar-customer${open || childActive ? " is-open" : ""}${
+      className={`sidebar-customer${menuOpen ? " is-open" : ""}${
         childActive ? " is-active-child" : ""
       }`}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
+      onMouseEnter={() => {
+        hoveringRef.current = true;
+        openMenu();
+      }}
+      onMouseLeave={() => {
+        hoveringRef.current = false;
+        scheduleClose();
+      }}
     >
       <button
         type="button"
         className={`sidebar-link rail-ops sidebar-customer-trigger${childActive ? " active" : ""}`}
         aria-haspopup="true"
-        aria-expanded={open}
+        aria-expanded={menuOpen}
         aria-controls="sidebar-customer-menu"
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          // Hover already opened the menu; a follow-up click must keep it open.
+          // Touch / click-without-hover toggles so a second tap can close.
+          if (hoveringRef.current) {
+            openMenu();
+            return;
+          }
+          setOpen((value) => !value);
+        }}
+        onFocus={openMenu}
         title="Customer"
       >
         <span className="sidebar-link-icon" aria-hidden="true">

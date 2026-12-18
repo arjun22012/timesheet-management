@@ -1291,6 +1291,10 @@ input.field-locked[type="date"] {
   position: sticky;
   top: 3.4rem;
 }
+.sidebar-collapsed .staff-sidebar {
+  /* Visible so the Customer flyout is not clipped. Icon rail usually fits the viewport. */
+  overflow: visible;
+}
 
 .sidebar-toggle {
   align-items: center;
@@ -1364,12 +1368,20 @@ input.field-locked[type="date"] {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: 0 8px 20px rgba(20, 32, 48, 0.12);
-  left: calc(100% + 0.35rem);
+  left: 100%;
   min-width: 11rem;
-  padding: 0.35rem;
+  padding: 0.35rem 0.35rem 0.35rem 0.55rem;
   position: absolute;
   top: 0;
   z-index: 20;
+}
+.sidebar-collapsed .sidebar-customer-menu::before {
+  content: "";
+  height: 100%;
+  left: -0.7rem;
+  position: absolute;
+  top: 0;
+  width: 0.7rem;
 }
 .sidebar-link.sidebar-link-nested {
   padding-left: 0.55rem;

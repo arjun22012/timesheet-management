@@ -293,13 +293,20 @@ export function navItemsForSession(session: AuthSession | null): NavItem[] {
   ) {
     items.push({ to: "/employees", label: "Employees" });
   }
-  // Customer hover menu (left rail only): Client, Vendor, Mapping.
-  // Implementations stays off the sidebar; the route remains reachable from Client/Mapping.
+  // Customer hover menu (left rail only): Client, Vendor, Implementation, Mapping.
+  // Implementation stays nested under Customer; it is not a top-level sidebar item.
   if (granted.has("operations.clients")) {
     items.push({ to: "/operations/clients", label: "Client", group: "Customer" });
   }
   if (granted.has("operations.vendors")) {
     items.push({ to: "/operations/vendors", label: "Vendor", group: "Customer" });
+  }
+  if (granted.has("operations.implementations")) {
+    items.push({
+      to: "/operations/implementations",
+      label: "Implementation",
+      group: "Customer",
+    });
   }
   if (granted.has("operations.mapping")) {
     items.push({ to: "/operations/mapping", label: "Mapping", group: "Customer" });
