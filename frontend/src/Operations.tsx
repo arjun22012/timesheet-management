@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { z } from "zod";
 
 import {
@@ -375,41 +375,13 @@ function SuccessMessage({ text }: { text: string }) {
   );
 }
 
-function OperationsPageLinks({
-  current,
-}: {
-  current: "clients" | "vendors" | "implementations" | "mapping";
-}) {
-  return (
-    <nav className="doc-page-links" aria-label="Operations pages">
-      <Link to="/operations/clients" className={current === "clients" ? "active" : undefined}>
-        Clients
-      </Link>
-      <Link to="/operations/vendors" className={current === "vendors" ? "active" : undefined}>
-        Vendors
-      </Link>
-      <Link
-        to="/operations/implementations"
-        className={current === "implementations" ? "active" : undefined}
-      >
-        Implementations
-      </Link>
-      <Link to="/operations/mapping" className={current === "mapping" ? "active" : undefined}>
-        Mapping
-      </Link>
-    </nav>
-  );
-}
-
 function OnboardingPage({
   title,
   subtitle,
-  current,
   children,
 }: {
   title: string;
   subtitle?: string;
-  current: "clients" | "vendors" | "implementations" | "mapping";
   children: ReactNode;
 }) {
   return (
@@ -418,14 +390,6 @@ function OnboardingPage({
         <h1>{title}</h1>
         {subtitle ? <p>{subtitle}</p> : null}
       </div>
-      <OperationsPageLinks current={current} />
-      {current === "clients" ? (
-        <nav className="doc-page-links" aria-label="Client mapping">
-          <Link to="/operations/mapping?feature=track-vendor">Select vendor</Link>
-          <Link to="/operations/mapping?feature=track-impl">Map implementation</Link>
-          <Link to="/operations/implementations">Implementations</Link>
-        </nav>
-      ) : null}
       {children}
     </div>
   );
@@ -542,10 +506,7 @@ export function ClientsPage() {
     setActiveFeature("create");
   };
   return (
-    <OnboardingPage
-      current="clients"
-      title="Clients"
-    >
+    <OnboardingPage title="Clients">
       <FeatureDialog
         open={activeFeature === "create"}
         title={editingId ? "Edit client" : "Add client"}
@@ -820,10 +781,7 @@ export function ImplementationsPage() {
     setSearchParams({}, { replace: true });
   }, [searchParams, implementations.data, setSearchParams]);
   return (
-    <OnboardingPage
-      current="implementations"
-      title="Implementations"
-    >
+    <OnboardingPage title="Implementations">
       <FeatureDialog
         open={activeFeature === "create"}
         title={editingId ? "Edit implementation" : "Add implementation"}
@@ -1110,10 +1068,7 @@ export function VendorsPage() {
     setSearchParams({}, { replace: true });
   }, [searchParams, vendors.data, setSearchParams]);
   return (
-    <OnboardingPage
-      current="vendors"
-      title="Vendors"
-    >
+    <OnboardingPage title="Vendors">
       <FeatureDialog
         open={activeFeature === "create"}
         title={editingId ? "Edit vendor" : "Add vendor"}
@@ -1835,10 +1790,7 @@ export function MappingPage() {
   };
 
   return (
-    <OnboardingPage
-      current="mapping"
-      title="Mapping"
-    >
+    <OnboardingPage title="Mapping">
       <FeatureHub
         tiles={mappingTiles}
         activeId={activeFeature}

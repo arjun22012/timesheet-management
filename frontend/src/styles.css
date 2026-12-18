@@ -1455,38 +1455,6 @@ input.field-locked[type="date"] {
   padding: 0.62rem 1rem;
 }
 
-.doc-page-links {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin-top: 0.95rem;
-  padding: 0.25rem;
-  background: var(--surface-muted);
-  border: 1px solid var(--line);
-  border-radius: calc(var(--radius) + 0.1rem);
-}
-.doc-page-links a {
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  color: var(--ink-muted);
-  font-size: 0.84rem;
-  font-weight: 500;
-  padding: 0.4rem 0.9rem;
-  text-decoration: none;
-  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
-}
-.doc-page-links a:hover {
-  background: var(--surface-elevated);
-  color: var(--brand);
-}
-.doc-page-links a.active {
-  background: var(--surface-elevated);
-  border-color: var(--line);
-  box-shadow: var(--shadow);
-  color: var(--action);
-  font-weight: 600;
-}
 .doc-repository-list,
 .doc-config-list {
   display: grid;
