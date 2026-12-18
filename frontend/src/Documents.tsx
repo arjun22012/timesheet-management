@@ -319,7 +319,17 @@ export function DocumentRepository() {
   const categories = useQuery({
     queryKey: ["document-categories"],
     queryFn: listDocumentCategories,
-    enabled: Boolean(editingId),
+    enabled: Boolean(editingId || selected),
+  });
+  const policies = useQuery({
+    queryKey: ["retention-policies"],
+    queryFn: listRetentionPolicies,
+    enabled: Boolean(selected),
+  });
+  const disposals = useQuery({
+    queryKey: ["disposal-jobs"],
+    queryFn: listDisposalJobs,
+    enabled: Boolean(selected),
   });
   const versions = useQuery({
     queryKey: ["document-versions", selected],
@@ -331,6 +341,17 @@ export function DocumentRepository() {
     queryFn: () => listExtractionJobs(selected!),
     enabled: Boolean(selected),
   });
+  const selectedDocument = documents.data?.find((item) => item.id === selected) ?? null;
+  const selectedPolicy =
+    policies.data?.find((item) => item.id === selectedDocument?.retention_policy_id) ?? null;
+  const selectedCategory =
+    categories.data?.find((item) => item.id === selectedDocument?.category_id) ?? null;
+  const selectedDisposals = (disposals.data ?? []).filter((item) => item.document_id === selected);
+  const closeGovern = () => {
+    setSelected(null);
+    setPromptKind(null);
+    setReplaceSizeError(null);
+  };
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["repository-documents"] });
@@ -437,80 +458,199 @@ export function DocumentRepository() {
           />
         )}
 
-        {selected && (
-          <div className="stack-gap" style={{ marginTop: "1rem" }}>
-            <h3>Selected document</h3>
-            <dl className="feature-record-meta">
-              <div className="feature-record-meta-item">
-                <dt>Versions</dt>
-                <dd>
-                  {versions.data
-                    ?.map((item) => `v${item.version_number} (${item.original_filename})`)
-                    .join(", ") || "loading"}
-                </dd>
-              </div>
-              <div className="feature-record-meta-item">
-                <dt>Extraction</dt>
-                <dd>
-                  {extractions.data
-                    ?.map((item) => `${item.status}, attempt ${item.attempts}`)
-                    .join(", ") || "loading"}
-                </dd>
-              </div>
-            </dl>
-            <form
-              className="review-actions"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const file = new FormData(event.currentTarget).get("replacement") as File;
-                const nextSizeError = file ? uploadSizeError(file) : null;
-                if (nextSizeError) {
-                  setReplaceSizeError(nextSizeError);
-                  replace.reset();
-                  return;
-                }
-                setReplaceSizeError(null);
-                if (file.size) replace.mutate({ id: selected, file });
-              }}
-            >
-              <label>
-                Replacement file
-                <input name="replacement" type="file" accept=".pdf,.png,.jpg,.jpeg" required />
-              </label>
-              {replaceSizeError ? (
-                <p className="error" role="alert">
-                  {replaceSizeError}
-                </p>
-              ) : null}
-              <button type="submit">Upload new version</button>
-            </form>
-            <div className="button-row">
-              <button
-                type="button"
-                onClick={() => {
-                  setHoldForm({ reason: "", authority: "" });
-                  setPromptKind("hold");
+      </div>
+
+      <FeatureDialog
+        open={Boolean(selected)}
+        title="Govern"
+        description={
+          selectedDocument?.title
+            ? `${selectedDocument.title} — status, retention, versions, and disposal for this document.`
+            : "Status, retention, versions, and disposal for this document."
+        }
+        onClose={closeGovern}
+        extraWide
+        panelClassName="govern-dialog"
+      >
+        {!selectedDocument && documents.isLoading ? <p className="muted">Loading…</p> : null}
+        {selectedDocument ? (
+          <div className="govern-popout">
+            <section className="govern-section" aria-labelledby="govern-status-heading">
+              <h3 id="govern-status-heading">Status</h3>
+              <dl className="govern-detail-grid">
+                <div>
+                  <dt>Title</dt>
+                  <dd>{selectedDocument.title ?? "Untitled document"}</dd>
+                </div>
+                <div>
+                  <dt>Status</dt>
+                  <dd>{formatFeatureCode(selectedDocument.status)}</dd>
+                </div>
+                <div>
+                  <dt>Document type</dt>
+                  <dd>{formatFeatureCode(selectedDocument.document_type)}</dd>
+                </div>
+                <div>
+                  <dt>Category</dt>
+                  <dd>{selectedCategory?.name ?? "Not set"}</dd>
+                </div>
+                <div>
+                  <dt>Expiration</dt>
+                  <dd>{selectedDocument.expiration_date ?? "Not set"}</dd>
+                </div>
+                <div>
+                  <dt>Uploaded</dt>
+                  <dd>{selectedDocument.uploaded_at || "Not set"}</dd>
+                </div>
+                <div className="is-wide">
+                  <dt>Description</dt>
+                  <dd>{selectedDocument.description?.trim() || "No description"}</dd>
+                </div>
+              </dl>
+            </section>
+
+            <section className="govern-section" aria-labelledby="govern-retention-heading">
+              <h3 id="govern-retention-heading">Retention</h3>
+              <dl className="govern-detail-grid">
+                <div>
+                  <dt>Policy</dt>
+                  <dd>{selectedPolicy?.name ?? "No policy"}</dd>
+                </div>
+                <div>
+                  <dt>Retention days</dt>
+                  <dd>{selectedPolicy ? `${selectedPolicy.retention_days} days` : "Not set"}</dd>
+                </div>
+                <div>
+                  <dt>Disposal action</dt>
+                  <dd>
+                    {selectedPolicy ? formatFeatureCode(selectedPolicy.disposal_action) : "Not set"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Review required</dt>
+                  <dd>
+                    {selectedPolicy ? (selectedPolicy.review_required ? "Yes" : "No") : "Not set"}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+
+            <section className="govern-section" aria-labelledby="govern-versions-heading">
+              <h3 id="govern-versions-heading">Versions</h3>
+              {versions.isLoading ? <p className="muted">Loading versions…</p> : null}
+              {versions.data && versions.data.length > 0 ? (
+                <ul className="govern-plain-list">
+                  {versions.data.map((item) => (
+                    <li key={item.id}>
+                      Version {item.version_number}: {item.original_filename}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                !versions.isLoading && <p className="muted">No versions yet.</p>
+              )}
+              <form
+                className="govern-replace-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!selected) return;
+                  const file = new FormData(event.currentTarget).get("replacement") as File;
+                  const nextSizeError = file ? uploadSizeError(file) : null;
+                  if (nextSizeError) {
+                    setReplaceSizeError(nextSizeError);
+                    replace.reset();
+                    return;
+                  }
+                  setReplaceSizeError(null);
+                  if (file?.size) replace.mutate({ id: selected, file });
                 }}
               >
-                Place legal hold
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  setDisposalReason("");
-                  setPromptKind("disposal");
-                }}
-              >
-                Request disposal
-              </button>
-              <button type="button" className="secondary" onClick={() => retry.mutate(selected)}>
-                Retry extraction
-              </button>
-              <button type="button" className="secondary" onClick={() => setSelected(null)}>
-                Clear selection
-              </button>
-            </div>
+                <label className="field">
+                  Replacement file
+                  <input name="replacement" type="file" accept=".pdf,.png,.jpg,.jpeg" required />
+                </label>
+                {replaceSizeError ? (
+                  <p className="error" role="alert">
+                    {replaceSizeError}
+                  </p>
+                ) : null}
+                <button type="submit" disabled={replace.isPending}>
+                  {replace.isPending ? "Uploading…" : "Upload new version"}
+                </button>
+              </form>
+            </section>
+
+            <section className="govern-section" aria-labelledby="govern-extraction-heading">
+              <h3 id="govern-extraction-heading">Extraction</h3>
+              {extractions.isLoading ? <p className="muted">Loading extraction…</p> : null}
+              {extractions.data && extractions.data.length > 0 ? (
+                <ul className="govern-plain-list">
+                  {extractions.data.map((item) => (
+                    <li key={item.id}>
+                      {formatFeatureCode(item.status)}, attempt {item.attempts}
+                      {item.last_error ? ` — ${item.last_error}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                !extractions.isLoading && <p className="muted">No extraction jobs yet.</p>
+              )}
+              <div className="button-row">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={!selected || retry.isPending}
+                  onClick={() => selected && retry.mutate(selected)}
+                >
+                  {retry.isPending ? "Retrying…" : "Retry extraction"}
+                </button>
+              </div>
+            </section>
+
+            <section className="govern-section" aria-labelledby="govern-hold-heading">
+              <h3 id="govern-hold-heading">Legal hold</h3>
+              <p>Place a legal hold to stop disposal while a review or case is open.</p>
+              <div className="button-row">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHoldForm({ reason: "", authority: "" });
+                    setPromptKind("hold");
+                  }}
+                >
+                  Place legal hold
+                </button>
+              </div>
+            </section>
+
+            <section className="govern-section" aria-labelledby="govern-disposal-heading">
+              <h3 id="govern-disposal-heading">Disposal</h3>
+              {selectedDisposals.length > 0 ? (
+                <ul className="govern-plain-list">
+                  {selectedDisposals.map((item) => (
+                    <li key={item.id}>
+                      {formatFeatureCode(item.status)}
+                      {item.reason ? ` — ${item.reason}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>No disposal request for this document yet.</p>
+              )}
+              <div className="button-row">
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setDisposalReason("");
+                    setPromptKind("disposal");
+                  }}
+                >
+                  Request disposal
+                </button>
+              </div>
+            </section>
+
             {[replace.error, hold.error, disposal.error, retry.error]
               .filter(Boolean)
               .map((error, index) => (
@@ -519,8 +659,8 @@ export function DocumentRepository() {
                 </p>
               ))}
           </div>
-        )}
-      </div>
+        ) : null}
+      </FeatureDialog>
 
       <FeatureDialog
         open={Boolean(editingId)}
@@ -620,6 +760,7 @@ export function DocumentRepository() {
         title="Place legal hold"
         description="Record the reason and authority for this hold."
         onClose={() => setPromptKind(null)}
+        panelClassName="govern-dialog"
       >
         <form
           className="form-grid"
@@ -668,6 +809,7 @@ export function DocumentRepository() {
         title="Request disposal"
         description="Provide a reason for the disposal request."
         onClose={() => setPromptKind(null)}
+        panelClassName="govern-dialog"
       >
         <form
           className="form-grid"

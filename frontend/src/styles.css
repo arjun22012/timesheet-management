@@ -3322,3 +3322,133 @@ input.field-locked[type="date"] {
     grid-template-columns: 1fr;
   }
 }
+
+/* Govern pop-out: organized sections and larger readable type. */
+.feature-dialog-panel.govern-dialog .feature-dialog-title,
+.staff-chrome .feature-dialog-panel.govern-dialog .feature-dialog-title,
+.staff-chrome .feature-dialog-panel.govern-dialog .feature-dialog-head h2 {
+  color: var(--ink);
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.feature-dialog-panel.govern-dialog .feature-dialog-subtitle,
+.staff-chrome .feature-dialog-panel.govern-dialog .feature-dialog-subtitle,
+.staff-chrome .feature-dialog-panel.govern-dialog .feature-dialog-head p {
+  color: var(--ink);
+  font-size: 1.15rem;
+  line-height: 1.45;
+  max-width: 52rem;
+}
+.feature-dialog-panel.govern-dialog .feature-dialog-close,
+.staff-chrome .feature-dialog-panel.govern-dialog .feature-dialog-close {
+  color: var(--ink);
+  font-size: 1.05rem;
+  min-height: 2.6rem;
+  padding: 0.55rem 0.95rem;
+}
+.feature-dialog-panel.govern-dialog .feature-dialog-body {
+  gap: 1.35rem;
+}
+.govern-popout {
+  display: grid;
+  gap: 1.25rem;
+}
+.govern-section {
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.15rem 1.25rem 1.25rem;
+}
+.govern-section h3,
+.feature-dialog-panel.govern-dialog .govern-section h3 {
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  margin: 0;
+}
+.govern-section p,
+.govern-plain-list,
+.feature-dialog-panel.govern-dialog .muted {
+  color: var(--ink);
+  font-size: 1.15rem;
+  line-height: 1.5;
+  margin: 0;
+}
+.govern-detail-grid {
+  display: grid;
+  gap: 1rem 1.5rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+.govern-detail-grid > div {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.govern-detail-grid > .is-wide {
+  grid-column: 1 / -1;
+}
+.govern-detail-grid dt {
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1.3;
+  margin: 0;
+}
+.govern-detail-grid dd {
+  color: var(--ink);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.govern-plain-list {
+  display: grid;
+  gap: 0.45rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.govern-replace-form {
+  display: grid;
+  gap: 0.85rem;
+}
+.feature-dialog-panel.govern-dialog label.field,
+.feature-dialog-panel.govern-dialog .field {
+  color: var(--ink);
+  display: grid;
+  font-size: 1.12rem;
+  font-weight: 650;
+  gap: 0.45rem;
+}
+.feature-dialog-panel.govern-dialog input,
+.feature-dialog-panel.govern-dialog select,
+.feature-dialog-panel.govern-dialog textarea {
+  color: var(--ink);
+  font-size: 1.12rem;
+  min-height: 2.85rem;
+  padding: 0.7rem 0.9rem;
+}
+.staff-chrome .feature-dialog-panel.govern-dialog button:not(.feature-dialog-backdrop),
+.feature-dialog-panel.govern-dialog button:not(.feature-dialog-backdrop) {
+  font-size: 1.12rem;
+  font-weight: 650;
+  min-height: 2.85rem;
+  padding: 0.7rem 1.15rem;
+}
+.feature-dialog-panel.govern-dialog .error {
+  font-size: 1.08rem;
+}
+@media (max-width: 720px) {
+  .govern-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
