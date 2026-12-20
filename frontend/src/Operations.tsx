@@ -1830,7 +1830,14 @@ export function MappingPage() {
               busyId={deletePartyMutation.isPending ? pendingPartyLinkDeleteId : null}
               records={(partyLinks.data ?? []).map((row) => ({
                 id: row.id,
-                title: `${row.pair_kind.replaceAll("_", " ")}`,
+                title:
+                  row.pair_kind === "CLIENT_VENDOR"
+                    ? "Client ↔ Vendor"
+                    : row.pair_kind === "CLIENT_IMPLEMENTATION"
+                      ? "Client ↔ Implementation"
+                      : row.pair_kind === "VENDOR_IMPLEMENTATION"
+                        ? "Vendor ↔ Implementation"
+                        : row.pair_kind.replaceAll("_", " "),
                 meta: [
                   {
                     label: row.left_type,
