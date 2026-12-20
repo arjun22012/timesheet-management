@@ -1831,13 +1831,13 @@ export function MappingPage() {
               records={(partyLinks.data ?? []).map((row) => ({
                 id: row.id,
                 title:
-                  row.pair_kind === "CLIENT_VENDOR"
-                    ? "Client ↔ Vendor"
-                    : row.pair_kind === "CLIENT_IMPLEMENTATION"
-                      ? "Client ↔ Implementation"
-                      : row.pair_kind === "VENDOR_IMPLEMENTATION"
-                        ? "Vendor ↔ Implementation"
-                        : row.pair_kind.replaceAll("_", " "),
+                  (
+                    {
+                      CLIENT_VENDOR: "Client ↔ Vendor",
+                      CLIENT_IMPLEMENTATION: "Client ↔ Implementation",
+                      VENDOR_IMPLEMENTATION: "Vendor ↔ Implementation",
+                    } as Record<string, string>
+                  )[row.pair_kind] ?? String(row.pair_kind).replaceAll("_", " "),
                 meta: [
                   {
                     label: row.left_type,
