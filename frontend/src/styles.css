@@ -3499,9 +3499,9 @@ button.mapping-feature-button:hover,
   grid-template-rows: auto minmax(0, 1fr);
   height: auto;
   max-height: min(92vh, calc(100vh - 1.5rem));
-  max-width: min(84rem, calc(100vw - 1.5rem));
-  min-width: min(84rem, calc(100vw - 1.5rem));
-  width: min(84rem, calc(100vw - 1.5rem));
+  max-width: min(96rem, calc(100vw - 1.5rem));
+  min-width: min(96rem, calc(100vw - 1.5rem));
+  width: min(96rem, calc(100vw - 1.5rem));
 }
 .feature-dialog-panel.mapping-dialog .feature-dialog-body,
 .feature-dialog-panel.mapping-dialog.is-xl .feature-dialog-body,
