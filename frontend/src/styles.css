@@ -3591,7 +3591,7 @@ button.mapping-feature-button:hover,
   align-items: center;
   display: grid;
   gap: 0.65rem 1.15rem;
-  grid-template-columns: minmax(14.5rem, 16.5rem) minmax(0, 1fr);
+  grid-template-columns: minmax(11.5rem, max-content) minmax(0, 1fr);
 }
 .feature-dialog-panel.mapping-dialog .feature-record-list.is-stack .feature-record-meta,
 .feature-dialog-panel.mapping-dialog .feature-record-meta {
