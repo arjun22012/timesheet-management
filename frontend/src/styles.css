@@ -3617,6 +3617,7 @@ button.mapping-feature-button:hover,
   font-weight: 600;
   line-height: 1.4;
   overflow-wrap: break-word;
+  white-space: nowrap;
 }
 .feature-dialog-panel.mapping-dialog .feature-grid-toolbar {
   align-items: center;
@@ -3687,6 +3688,9 @@ button.mapping-feature-button:hover,
   .feature-dialog-panel.mapping-dialog .feature-record-meta {
     grid-auto-flow: row;
     grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  }
+  .feature-dialog-panel.mapping-dialog .feature-record-meta-item dd {
+    white-space: normal;
   }
 }
 .feature-dialog-panel.mapping-dialog .form-section-heading h2,
