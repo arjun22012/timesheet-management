@@ -1782,7 +1782,6 @@ export function MappingPage() {
         panelClassName="govern-dialog mapping-dialog"
       >
       <div className="feature-onpage-list mapping-popout">
-        <p className="feature-dialog-section-label">Project party map</p>
         <Field label="Project">
           <select
             value={partyProjectId}
@@ -1961,9 +1960,8 @@ export function MappingPage() {
         panelClassName="govern-dialog mapping-dialog"
       >
       <div className="feature-onpage-list mapping-popout">
-        <p className="feature-dialog-section-label">Project parties (legacy view)</p>
         <p className="muted">
-          Denormalized primary client / implementation / vendor on each project (A6 dual-write).
+          Primary client, implementation, and vendor saved on each project.
         </p>
         {projects.isLoading && <p className="muted">Loading projects…</p>}
         {projects.error && (
@@ -2051,7 +2049,6 @@ export function MappingPage() {
         panelClassName="govern-dialog mapping-dialog"
       >
       <div className="feature-onpage-list mapping-popout">
-        <p className="feature-dialog-section-label">Client → implementation</p>
         <FeatureManageableRecords
           label="Client–implementation maps"
           emptyMessage="No implementations yet."
@@ -2091,7 +2088,6 @@ export function MappingPage() {
         panelClassName="govern-dialog mapping-dialog"
       >
       <div className="feature-onpage-list mapping-popout">
-        <p className="feature-dialog-section-label">Client → vendor</p>
         <FeatureManageableRecords
           label="Client–vendor maps"
           emptyMessage="No vendors yet. Add one with or without an implementation."
@@ -2130,7 +2126,6 @@ export function MappingPage() {
         panelClassName="govern-dialog mapping-dialog"
       >
       <div className="feature-onpage-list mapping-popout">
-        <p className="feature-dialog-section-label">{`Client → ${personNoun}`}</p>
         {!associations.isLoading && (
           <FeatureManageableRecords
             label={`${PersonNoun} associations`}
