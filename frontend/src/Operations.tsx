@@ -2133,7 +2133,13 @@ export function MappingPage() {
         panelClassName="govern-dialog mapping-dialog"
       >
       <div className="feature-onpage-list mapping-popout">
-        {!associations.isLoading && (
+        {associations.isLoading && <p className="muted">Loading consultant associations…</p>}
+        {associations.error && (
+          <p className="error" role="alert">
+            {associations.error.message}
+          </p>
+        )}
+        {!associations.isLoading && !associations.error && (
           <FeatureManageableRecords
             label={`${PersonNoun} associations`}
             emptyMessage={`No client–${personNoun} associations yet.`}
