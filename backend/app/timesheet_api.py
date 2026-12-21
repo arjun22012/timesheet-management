@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -813,6 +813,105 @@ def create_policy(
         db.rollback()
         raise HTTPException(status_code=409, detail="Policy name already exists") from error
     return policy
+
+
+def _get_policy_or_404(
+    db: Session,
+    tenant_id: uuid.UUID,
+    policy_id: uuid.UUID,
+) -> TimesheetPolicy:
+    policy = db.scalar(
+        select(TimesheetPolicy).where(
+            TimesheetPolicy.id == policy_id,
+            TimesheetPolicy.tenant_id == tenant_id,
+        )
+    )
+    if not policy:
+        raise HTTPException(status_code=404, detail="Policy not found")
+    return policy
+
+
+@router.put("/timesheet-policies/{policy_id}", response_model=PolicyRead)
+def update_policy(
+    tenant_slug: str,
+    policy_id: uuid.UUID,
+    payload: PolicyCreate,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> TimesheetPolicy:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(
+        context.membership.role,
+        SETUP_ROLES,
+        "Policy administration required",
+        db=db,
+        membership=context.membership,
+    )
+    policy = _get_policy_or_404(db, context.tenant.id, policy_id)
+    for key, value in payload.model_dump().items():
+        setattr(policy, key, value)
+    add_audit(
+        db,
+        context.tenant.id,
+        actor.user.id,
+        "timesheet_policy.update",
+        "timesheet_policy",
+        policy.id,
+    )
+    try:
+        db.commit()
+        set_tenant_context(db, str(context.tenant.id))
+        db.refresh(policy)
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Policy name already exists") from error
+    return policy
+
+
+@router.delete("/timesheet-policies/{policy_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_policy(
+    tenant_slug: str,
+    policy_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> Response:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(
+        context.membership.role,
+        SETUP_ROLES,
+        "Policy administration required",
+        db=db,
+        membership=context.membership,
+    )
+    policy = _get_policy_or_404(db, context.tenant.id, policy_id)
+    setup_count = db.scalar(
+        select(func.count())
+        .select_from(TimesheetSetup)
+        .where(
+            TimesheetSetup.tenant_id == context.tenant.id,
+            TimesheetSetup.policy_id == policy.id,
+        )
+    ) or 0
+    if setup_count:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"This policy is used by {setup_count} timesheet setup"
+                f"{'' if setup_count == 1 else 's'}. "
+                "Disconnect those setups before deleting the policy."
+            ),
+        )
+    add_audit(
+        db,
+        context.tenant.id,
+        actor.user.id,
+        "timesheet_policy.delete",
+        "timesheet_policy",
+        policy.id,
+    )
+    db.delete(policy)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/timesheet-setups", response_model=list[SetupRead])

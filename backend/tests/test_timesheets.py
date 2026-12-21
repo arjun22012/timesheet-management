@@ -1061,3 +1061,104 @@ def test_assignment_delete_cascades_setups_and_sheets(
     assert assignments.status_code == 200
     assert all(item["id"] != assignment_id for item in assignments.json())
 
+
+
+def test_timesheet_policy_update_and_delete_blocks_when_in_use(
+    client: TestClient,
+    engine: Engine,
+) -> None:
+    """Timing policy Edit/Delete: update works; delete blocked while setups reference it."""
+    seed_tenant(engine, "policyedit", "admin@policyedit.example.com")
+    headers = {
+        "X-User-Email": "admin@policyedit.example.com",
+        "Idempotency-Key": "policy-edit-chain",
+    }
+    client_id, implementation_id, vendor_id = setup_chain(client, headers, "policyedit")
+    worker_data = worker_payload()
+    worker_data["work_email"] = "worker@policyedit.example.com"
+    worker = client.post("/api/v1/t/policyedit/workers", json=worker_data, headers=headers)
+    assert worker.status_code == 201, worker.text
+    project = client.post(
+        "/api/v1/t/policyedit/projects",
+        json=project_payload(client_id, implementation_id, vendor_id),
+        headers=headers,
+    )
+    assert project.status_code == 201, project.text
+    assignment = client.post(
+        "/api/v1/t/policyedit/worker-project-assignments",
+        json={
+            "worker_id": worker.json()["id"],
+            "project_id": project.json()["id"],
+            "role_title": "Engineer",
+            "start_date": "2026-01-01",
+            "end_date": "2026-12-31",
+        },
+        headers=headers,
+    )
+    assert assignment.status_code == 201, assignment.text
+
+    policy_body = {
+        "name": "Editable weekly",
+        "cadence": "WEEKLY",
+        "timezone": "America/New_York",
+        "week_start": 0,
+        "increment_minutes": 15,
+        "standard_weekly_minutes": 2400,
+        "standard_work_days": 5,
+        "standard_daily_minutes": 480,
+        "maximum_daily_minutes": 960,
+        "maximum_weekly_minutes": 4800,
+        "notes_required": False,
+        "project_code_required": False,
+        "submission_deadline_days": 2,
+        "grace_period_days": 1,
+        "reminder_days": [2, 1, 0],
+        "late_behavior": "ALLOW_WITH_WARNING",
+        "approval_route": "EMPLOYER_ONLY",
+        "allow_withdrawal": True,
+    }
+    created = client.post("/api/v1/t/policyedit/timesheet-policies", json=policy_body, headers=headers)
+    assert created.status_code == 201, created.text
+    policy_id = created.json()["id"]
+
+    updated = client.put(
+        f"/api/v1/t/policyedit/timesheet-policies/{policy_id}",
+        json={**policy_body, "name": "Edited biweekly", "cadence": "BIWEEKLY"},
+        headers=headers,
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["name"] == "Edited biweekly"
+    assert updated.json()["cadence"] == "BIWEEKLY"
+
+    spare = client.post(
+        "/api/v1/t/policyedit/timesheet-policies",
+        json={**policy_body, "name": "Spare unused"},
+        headers=headers,
+    )
+    assert spare.status_code == 201, spare.text
+    spare_id = spare.json()["id"]
+    deleted_spare = client.delete(
+        f"/api/v1/t/policyedit/timesheet-policies/{spare_id}",
+        headers=headers,
+    )
+    assert deleted_spare.status_code == 204, deleted_spare.text
+
+    setup = client.post(
+        "/api/v1/t/policyedit/timesheet-setups",
+        json={
+            "worker_project_assignment_id": assignment.json()["id"],
+            "policy_id": policy_id,
+            "effective_start": "2026-01-01",
+            "effective_end": "2026-12-31",
+            "employer_reviewer_email": "admin@policyedit.example.com",
+        },
+        headers=headers,
+    )
+    assert setup.status_code == 201, setup.text
+
+    blocked = client.delete(
+        f"/api/v1/t/policyedit/timesheet-policies/{policy_id}",
+        headers=headers,
+    )
+    assert blocked.status_code == 409, blocked.text
+    assert "timesheet setup" in blocked.json()["detail"].lower()

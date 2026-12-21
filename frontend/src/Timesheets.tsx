@@ -7,6 +7,7 @@ import {
   correctTimesheet,
   createTimesheetPolicy,
   createTimesheetSetup,
+  deleteTimesheetPolicy,
   generateTimesheets,
   getTimesheet,
   listStaff,
@@ -18,18 +19,21 @@ import {
   listWorkers,
   reviewTimesheet,
   saveTimesheetEntries,
+  updateTimesheetPolicy,
   submitTimesheet,
   type GenerateTimesheetMode,
   type StaffMember,
   type Timesheet,
   type TimesheetDetail,
   type TimesheetEntry,
+  type TimesheetPolicy,
   replaceTimesheetDocument,
   uploadTimesheetDocument,
   withdrawTimesheet,
 } from "./api";
 import { useAuth } from "./auth";
 import {
+  FeatureConfirmDialog,
   FeatureDialog,
   FeatureHub,
   FeatureRecordList,
@@ -616,6 +620,11 @@ export function Timesheets() {
   const approverStaff = useMemo(() => reviewerOptions(staff.data), [staff.data]);
   const [connectPolicyId, setConnectPolicyId] = useState("");
   const [policyFormError, setPolicyFormError] = useState<string | null>(null);
+  const [editingPolicyId, setEditingPolicyId] = useState<string | null>(null);
+  const [policyName, setPolicyName] = useState("");
+  const [policyCadence, setPolicyCadence] = useState("WEEKLY");
+  const [policyApprovalRoute, setPolicyApprovalRoute] = useState("EMPLOYER_ONLY");
+  const [pendingPolicyDeleteId, setPendingPolicyDeleteId] = useState<string | null>(null);
   const [connectFormError, setConnectFormError] = useState<string | null>(null);
   const usablePolicies = useMemo(
     () => (policies.data ?? []).filter((item) => item.approval_route === "EMPLOYER_ONLY"),
@@ -635,6 +644,32 @@ export function Timesheets() {
     queryClient.invalidateQueries({ queryKey: ["timesheet-setups"] });
   };
 
+  const policyDefaults = {
+    timezone: "America/New_York",
+    week_start: 0,
+    increment_minutes: 15,
+    standard_weekly_minutes: 2400,
+    standard_work_days: 5,
+    standard_daily_minutes: 480,
+    maximum_daily_minutes: 960,
+    maximum_weekly_minutes: 4800,
+    notes_required: false,
+    project_code_required: false,
+    submission_deadline_days: 2,
+    grace_period_days: 1,
+    reminder_days: [2, 1, 0],
+    late_behavior: "ALLOW_WITH_WARNING",
+    allow_withdrawal: true,
+  };
+
+  const resetPolicyForm = () => {
+    setEditingPolicyId(null);
+    setPolicyName("");
+    setPolicyCadence("WEEKLY");
+    setPolicyApprovalRoute("EMPLOYER_ONLY");
+    setPolicyFormError(null);
+  };
+
   const policyMutation = useMutation({
     mutationFn: (payload: {
       name: string;
@@ -643,31 +678,86 @@ export function Timesheets() {
     }) =>
       createTimesheetPolicy(
         {
+          ...policyDefaults,
           name: payload.name,
           cadence: payload.cadence,
-          timezone: "America/New_York",
-          week_start: 0,
-          increment_minutes: 15,
-          standard_weekly_minutes: 2400,
-          standard_work_days: 5,
-          standard_daily_minutes: 480,
-          maximum_daily_minutes: 960,
-          maximum_weekly_minutes: 4800,
-          notes_required: false,
-          project_code_required: false,
-          submission_deadline_days: 2,
-          grace_period_days: 1,
-          reminder_days: [2, 1, 0],
-          late_behavior: "ALLOW_WITH_WARNING",
           approval_route: payload.approval_route,
-          allow_withdrawal: true,
         },
         userEmail,
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["timesheet-policies"] });
+      resetPolicyForm();
     },
   });
+  const updatePolicyMutation = useMutation({
+    mutationFn: (payload: {
+      id: string;
+      name: string;
+      cadence: string;
+      approval_route: string;
+      source: TimesheetPolicy;
+    }) =>
+      updateTimesheetPolicy(
+        payload.id,
+        {
+          name: payload.name,
+          cadence: payload.cadence,
+          timezone: payload.source.timezone || policyDefaults.timezone,
+          week_start: payload.source.week_start ?? policyDefaults.week_start,
+          increment_minutes: payload.source.increment_minutes ?? policyDefaults.increment_minutes,
+          standard_weekly_minutes:
+            payload.source.standard_weekly_minutes ?? policyDefaults.standard_weekly_minutes,
+          standard_work_days: payload.source.standard_work_days ?? policyDefaults.standard_work_days,
+          standard_daily_minutes:
+            payload.source.standard_daily_minutes ?? policyDefaults.standard_daily_minutes,
+          maximum_daily_minutes:
+            payload.source.maximum_daily_minutes ?? policyDefaults.maximum_daily_minutes,
+          maximum_weekly_minutes:
+            payload.source.maximum_weekly_minutes ?? policyDefaults.maximum_weekly_minutes,
+          notes_required: payload.source.notes_required ?? policyDefaults.notes_required,
+          project_code_required:
+            payload.source.project_code_required ?? policyDefaults.project_code_required,
+          submission_deadline_days:
+            payload.source.submission_deadline_days ?? policyDefaults.submission_deadline_days,
+          grace_period_days: payload.source.grace_period_days ?? policyDefaults.grace_period_days,
+          reminder_days: payload.source.reminder_days ?? policyDefaults.reminder_days,
+          late_behavior: payload.source.late_behavior || policyDefaults.late_behavior,
+          approval_route: payload.approval_route,
+          allow_withdrawal: payload.source.allow_withdrawal ?? policyDefaults.allow_withdrawal,
+        },
+        userEmail,
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["timesheet-policies"] });
+      resetPolicyForm();
+    },
+  });
+  const deletePolicyMutation = useMutation({
+    mutationFn: (policyId: string) => deleteTimesheetPolicy(policyId, userEmail),
+    onSuccess: (_data, policyId) => {
+      queryClient.invalidateQueries({ queryKey: ["timesheet-policies"] });
+      setPendingPolicyDeleteId(null);
+      if (editingPolicyId === policyId) resetPolicyForm();
+    },
+  });
+  const pendingPolicyDelete = (policies.data ?? []).find(
+    (item) => item.id === pendingPolicyDeleteId,
+  );
+  const beginEditPolicy = (policy: TimesheetPolicy) => {
+    setEditingPolicyId(policy.id);
+    setPolicyName(policy.name);
+    setPolicyCadence(policy.cadence);
+    setPolicyApprovalRoute("EMPLOYER_ONLY");
+    setPolicyFormError(
+      policy.approval_route === "EMPLOYER_ONLY"
+        ? null
+        : "This policy used an unavailable approval route. Saving will switch it to Employer only.",
+    );
+    policyMutation.reset();
+    updatePolicyMutation.reset();
+  };
+  const policySavePending = policyMutation.isPending || updatePolicyMutation.isPending;
   const setupMutation = useMutation({
     mutationFn: (payload: {
       worker_project_assignment_id: string;
@@ -1400,12 +1490,14 @@ export function Timesheets() {
           <FeatureDialog
             open={activeFeature === "policy"}
             title="Timing policy"
+            description="Add a timing policy, or edit and delete existing ones."
             onClose={() => {
-              if (!policyMutation.isPending) {
-                policyMutation.reset();
-                setPolicyFormError(null);
-                closeFeature();
-              }
+              if (policySavePending || deletePolicyMutation.isPending) return;
+              policyMutation.reset();
+              updatePolicyMutation.reset();
+              deletePolicyMutation.reset();
+              resetPolicyForm();
+              closeFeature();
             }}
           >
             <form
@@ -1414,37 +1506,57 @@ export function Timesheets() {
                 event.preventDefault();
                 setPolicyFormError(null);
                 policyMutation.reset();
-                const data = new FormData(event.currentTarget);
-                const route = String(data.get("approval_route") || "EMPLOYER_ONLY");
-                if (route !== "EMPLOYER_ONLY") {
+                updatePolicyMutation.reset();
+                if (policyApprovalRoute !== "EMPLOYER_ONLY") {
                   setPolicyFormError(
-                    "Client-only and dual approval routes are unavailable. The Client reviewer role is deprecated. Choose Employer only.",
+                    "Client-only and dual approval routes are unavailable. Choose Employer only.",
                   );
                   return;
                 }
-                const name = String(data.get("name") || "").trim();
-                const cadence = String(data.get("cadence") || "WEEKLY");
+                const name = policyName.trim();
                 if (name.length < 2) {
                   setPolicyFormError("Enter a policy name (at least 2 characters).");
                   return;
                 }
-                policyMutation.mutate(
-                  { name, cadence, approval_route: "EMPLOYER_ONLY" },
-                  {
-                    onSuccess: () => {
-                      event.currentTarget.reset();
-                    },
-                  },
-                );
+                if (editingPolicyId) {
+                  const source = (policies.data ?? []).find((item) => item.id === editingPolicyId);
+                  if (!source) {
+                    setPolicyFormError("That policy is no longer available. Refresh and try again.");
+                    return;
+                  }
+                  updatePolicyMutation.mutate({
+                    id: editingPolicyId,
+                    name,
+                    cadence: policyCadence,
+                    approval_route: "EMPLOYER_ONLY",
+                    source,
+                  });
+                  return;
+                }
+                policyMutation.mutate({
+                  name,
+                  cadence: policyCadence,
+                  approval_route: "EMPLOYER_ONLY",
+                });
               }}
             >
               <label className="field">
                 <span>Name</span>
-                <input name="name" required minLength={2} />
+                <input
+                  name="name"
+                  required
+                  minLength={2}
+                  value={policyName}
+                  onChange={(event) => setPolicyName(event.target.value)}
+                />
               </label>
               <label className="field">
                 <span>Cadence</span>
-                <select name="cadence" defaultValue="WEEKLY">
+                <select
+                  name="cadence"
+                  value={policyCadence}
+                  onChange={(event) => setPolicyCadence(event.target.value)}
+                >
                   <option value="WEEKLY">WEEKLY</option>
                   <option value="BIWEEKLY">BIWEEKLY</option>
                   <option value="MONTHLY">MONTHLY</option>
@@ -1452,7 +1564,11 @@ export function Timesheets() {
               </label>
               <label className="field">
                 <span>Approval route</span>
-                <select name="approval_route" defaultValue="EMPLOYER_ONLY">
+                <select
+                  name="approval_route"
+                  value={policyApprovalRoute}
+                  onChange={(event) => setPolicyApprovalRoute(event.target.value)}
+                >
                   {APPROVAL_ROUTE_OPTIONS.map((option) => (
                     <option
                       key={option.value}
@@ -1465,22 +1581,49 @@ export function Timesheets() {
                 </select>
               </label>
               <p className="muted form-span">Employer only is the available approval route.</p>
-              {policyFormError || policyMutation.isError ? (
+              {policyFormError || policyMutation.isError || updatePolicyMutation.isError ? (
                 <p className="error form-span" role="alert">
-                  {policyFormError || (policyMutation.error as Error).message}
+                  {policyFormError ||
+                    (updatePolicyMutation.error as Error | null)?.message ||
+                    (policyMutation.error as Error | null)?.message}
                 </p>
               ) : null}
-              {policyMutation.isSuccess ? (
+              {policyMutation.isSuccess && !editingPolicyId ? (
                 <p className="muted form-span" role="status">
                   Policy created. It appears under existing policies below and in Connect
                   assignment.
                 </p>
               ) : null}
-              <button type="submit" disabled={policyMutation.isPending}>
-                {policyMutation.isPending
-                  ? "Adding policy…"
-                  : "Add policy (40h / 5d defaults)"}
-              </button>
+              {updatePolicyMutation.isSuccess ? (
+                <p className="muted form-span" role="status">
+                  Policy updated.
+                </p>
+              ) : null}
+              <div className="button-row form-span">
+                <button type="submit" disabled={policySavePending}>
+                  {policySavePending
+                    ? editingPolicyId
+                      ? "Saving…"
+                      : "Adding policy…"
+                    : editingPolicyId
+                      ? "Save changes"
+                      : "Add policy (40h / 5d defaults)"}
+                </button>
+                {editingPolicyId ? (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={policySavePending}
+                    onClick={() => {
+                      policyMutation.reset();
+                      updatePolicyMutation.reset();
+                      resetPolicyForm();
+                    }}
+                  >
+                    Cancel edit
+                  </button>
+                ) : null}
+              </div>
             </form>
             <div className="feature-record-block" style={{ marginTop: "1.25rem" }}>
               <p className="feature-dialog-section-label">Existing policies</p>
@@ -1505,6 +1648,37 @@ export function Timesheets() {
                               : "Unusable — create Employer only",
                         },
                       ]}
+                      actions={
+                        <>
+                          <button
+                            type="button"
+                            className="ghost-ink"
+                            disabled={
+                              policySavePending ||
+                              deletePolicyMutation.isPending ||
+                              editingPolicyId === item.id
+                            }
+                            onClick={() => beginEditPolicy(item)}
+                          >
+                            {editingPolicyId === item.id ? "Editing" : "Edit"}
+                          </button>
+                          <button
+                            type="button"
+                            className="ghost-ink"
+                            disabled={
+                              policySavePending ||
+                              deletePolicyMutation.isPending ||
+                              pendingPolicyDeleteId === item.id
+                            }
+                            onClick={() => {
+                              deletePolicyMutation.reset();
+                              setPendingPolicyDeleteId(item.id);
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </>
+                      }
                     />
                   ))}
                 </FeatureRecordList>
@@ -1512,6 +1686,27 @@ export function Timesheets() {
                 !policies.isLoading && <p className="muted">No policies yet.</p>
               )}
             </div>
+            <FeatureConfirmDialog
+              open={Boolean(pendingPolicyDeleteId)}
+              title="Delete timing policy"
+              description={
+                pendingPolicyDelete
+                  ? `Remove ${pendingPolicyDelete.name}? This cannot be undone.`
+                  : "Remove this timing policy?"
+              }
+              confirmLabel="Delete policy"
+              busy={deletePolicyMutation.isPending}
+              error={deletePolicyMutation.error?.message}
+              onConfirm={() => {
+                if (pendingPolicyDeleteId) deletePolicyMutation.mutate(pendingPolicyDeleteId);
+              }}
+              onClose={() => {
+                if (!deletePolicyMutation.isPending) {
+                  setPendingPolicyDeleteId(null);
+                  deletePolicyMutation.reset();
+                }
+              }}
+            />
           </FeatureDialog>
 
           <FeatureDialog

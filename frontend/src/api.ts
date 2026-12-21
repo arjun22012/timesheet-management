@@ -1234,6 +1234,21 @@ export const createTimesheetPolicy = (payload: unknown, userEmail: string): Prom
     body: JSON.stringify(payload),
   });
 
+export const updateTimesheetPolicy = (
+  policyId: string,
+  payload: unknown,
+  userEmail: string,
+): Promise<TimesheetPolicy> =>
+  timesheetRequest(`/timesheet-policies/${policyId}`, userEmail, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+
+export const deleteTimesheetPolicy = (policyId: string, userEmail: string): Promise<void> =>
+  timesheetRequest(`/timesheet-policies/${policyId}`, userEmail, {
+    method: "DELETE",
+  });
+
 export const createTimesheetSetup = (payload: unknown, userEmail: string): Promise<TimesheetSetup> =>
   timesheetRequest("/timesheet-setups", userEmail, {
     method: "POST",
