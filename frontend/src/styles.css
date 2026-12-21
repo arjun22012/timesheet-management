@@ -3644,9 +3644,9 @@ button.mapping-feature-button:hover,
   align-items: start;
   display: grid;
   gap: 0.45rem 1.15rem;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(min-content, 1fr);
-  grid-template-columns: none;
+  grid-auto-flow: row;
+  grid-auto-columns: unset;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .feature-dialog-panel.mapping-dialog .feature-record-meta-item {
   gap: 0.3rem;

@@ -1800,7 +1800,7 @@ export function MappingPage() {
       <div className="feature-onpage-list mapping-popout">
         <div className="mapping-popout-scroll">
         <section className="mapping-section">
-          <h3>Project</h3>
+          <h3>Project scope</h3>
           <div className="form-grid">
             <Field label="Project">
               <select
@@ -1822,6 +1822,13 @@ export function MappingPage() {
           <>
             <section className="mapping-section">
               <h3>Party links</h3>
+            {partyLinks.isLoading && <p className="muted">Loading party links…</p>}
+            {partyLinks.error && (
+              <p className="error" role="alert">
+                {partyLinks.error.message}
+              </p>
+            )}
+            {!partyLinks.isLoading && !partyLinks.error && (
             <FeatureManageableRecords
               label=""
               emptyMessage="No party links on this project yet."
@@ -1885,6 +1892,7 @@ export function MappingPage() {
                 ],
               }))}
             />
+            )}
             </section>
             <form
               id="mapping-party-form"
