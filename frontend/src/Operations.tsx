@@ -1710,6 +1710,22 @@ export function MappingPage() {
     if (!id) return "—";
     return vendors.data?.find((item) => item.id === id)?.legal_name ?? id.slice(0, 8);
   };
+  const edgeEntityLabel = (type: string, id: string) => {
+    if (type === "CLIENT") return clientName(id);
+    if (type === "IMPLEMENTATION") return implementationName(id);
+    if (type === "VENDOR") return vendorName(id);
+    if (type === "WORKER") return workerName(id);
+    if (type === "PROJECT") return projectName(id);
+    return id.slice(0, 8);
+  };
+  const partyTypeLabel = (type: string) => {
+    if (type === "CLIENT") return "Client";
+    if (type === "VENDOR") return "Vendor";
+    if (type === "IMPLEMENTATION") return "Implementation";
+    if (type === "WORKER") return "Consultant";
+    if (type === "PROJECT") return "Project";
+    return type;
+  };
   const projectName = (id: string) => {
     const project = projects.data?.find((item) => item.id === id);
     return project ? `${project.name} (${project.code})` : id.slice(0, 8);
@@ -1782,24 +1798,32 @@ export function MappingPage() {
         panelClassName="govern-dialog mapping-dialog"
       >
       <div className="feature-onpage-list mapping-popout">
-        <Field label="Project">
-          <select
-            value={partyProjectId}
-            onChange={(event) => setPartyProjectId(event.target.value)}
-            data-testid="party-project"
-          >
-            <option value="">Select project</option>
-            {(projects.data ?? []).map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name} ({item.code})
-              </option>
-            ))}
-          </select>
-        </Field>
+        <div className="mapping-popout-scroll">
+        <section className="mapping-section">
+          <h3>Project</h3>
+          <div className="form-grid">
+            <Field label="Project">
+              <select
+                value={partyProjectId}
+                onChange={(event) => setPartyProjectId(event.target.value)}
+                data-testid="party-project"
+              >
+                <option value="">Select project</option>
+                {(projects.data ?? []).map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name} ({item.code})
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+        </section>
         {partyProjectId && (
           <>
+            <section className="mapping-section">
+              <h3>Party links</h3>
             <FeatureManageableRecords
-              label="Party links"
+              label=""
               emptyMessage="No party links on this project yet."
               addLabel="Add party link"
               searchPlaceholder="Search party links"
@@ -1840,7 +1864,7 @@ export function MappingPage() {
                   )[row.pair_kind] ?? String(row.pair_kind).replaceAll("_", " "),
                 meta: [
                   {
-                    label: row.left_type,
+                    label: partyTypeLabel(row.left_type),
                     value:
                       row.left_type === "CLIENT"
                         ? clientName(row.left_id)
@@ -1849,7 +1873,7 @@ export function MappingPage() {
                           : vendorName(row.left_id),
                   },
                   {
-                    label: row.right_type,
+                    label: partyTypeLabel(row.right_type),
                     value:
                       row.right_type === "CLIENT"
                         ? clientName(row.right_id)
@@ -1861,13 +1885,17 @@ export function MappingPage() {
                 ],
               }))}
             />
+            </section>
             <form
-              className="form-grid"
+              id="mapping-party-form"
+              className="mapping-section"
               onSubmit={(event) => {
                 event.preventDefault();
                 partyMutation.mutate();
               }}
             >
+              <h3>{editingPartyLinkId ? "Edit party link" : "Party link details"}</h3>
+              <div className="form-grid">
               <Field label="Pair kind">
                 <select
                   value={partyForm.pair_kind}
@@ -1885,7 +1913,7 @@ export function MappingPage() {
                   <option value="VENDOR_IMPLEMENTATION">Vendor ↔ Implementation</option>
                 </select>
               </Field>
-              <Field label={partyPairTypes(partyForm.pair_kind)[0]}>
+              <Field label={partyTypeLabel(partyPairTypes(partyForm.pair_kind)[0])}>
                 <select
                   value={partyForm.a_id}
                   onChange={(event) =>
@@ -1901,7 +1929,7 @@ export function MappingPage() {
                   ))}
                 </select>
               </Field>
-              <Field label={partyPairTypes(partyForm.pair_kind)[1]}>
+              <Field label={partyTypeLabel(partyPairTypes(partyForm.pair_kind)[1])}>
                 <select
                   value={partyForm.b_id}
                   onChange={(event) =>
@@ -1931,6 +1959,7 @@ export function MappingPage() {
                   <option value="no">No</option>
                 </select>
               </Field>
+              <div className="form-span">
               <Field label="Notes">
                 <input
                   value={partyForm.notes}
@@ -1945,15 +1974,22 @@ export function MappingPage() {
                 </p>
               )}
               {partyMutation.isSuccess && <SuccessMessage text="Party link saved." />}
-              <button type="submit" disabled={partyMutation.isPending || !partyProjectId}>
-                {partyMutation.isPending
-                  ? "Saving…"
-                  : editingPartyLinkId
-                    ? "Save party link"
-                    : "Add party link"}
-              </button>
+              </div>
+              </div>
             </form>
           </>
+        )}
+        </div>
+        {partyProjectId && (
+          <div className="mapping-dialog-footer">
+            <button type="submit" form="mapping-party-form" disabled={partyMutation.isPending || !partyProjectId}>
+              {partyMutation.isPending
+                ? "Saving…"
+                : editingPartyLinkId
+                  ? "Save party link"
+                  : "Add party link"}
+            </button>
+          </div>
         )}
       </div>
       </FeatureDialog>
@@ -1967,9 +2003,7 @@ export function MappingPage() {
         panelClassName="govern-dialog mapping-dialog"
       >
       <div className="feature-onpage-list mapping-popout">
-        <p className="muted">
-          Primary client, implementation, and vendor saved on each project.
-        </p>
+        <div className="mapping-popout-scroll">
         {projects.isLoading && <p className="muted">Loading projects…</p>}
         {projects.error && (
           <p className="error" role="alert">
@@ -1977,8 +2011,10 @@ export function MappingPage() {
           </p>
         )}
         {!projects.isLoading && (
+          <section className="mapping-section">
+            <h3>Projects</h3>
           <FeatureManageableRecords
-            label="Project chains"
+            label=""
             emptyMessage="No projects yet. Add a project to build a chain."
             addLabel="Add project"
             searchPlaceholder="Search project chains"
@@ -2000,7 +2036,9 @@ export function MappingPage() {
               ],
             }))}
           />
+          </section>
         )}
+        </div>
       </div>
       </FeatureDialog>
 
@@ -2013,7 +2051,7 @@ export function MappingPage() {
         panelClassName="govern-dialog mapping-dialog"
       >
       <div className="feature-onpage-list mapping-popout">
-        <p className="feature-dialog-section-label">{`${PersonNoun} ↔ project ↔ client`}</p>
+        <div className="mapping-popout-scroll">
         {assignments.isLoading && <p className="muted">Loading assignments…</p>}
         {assignments.error && (
           <p className="error" role="alert">
@@ -2021,8 +2059,10 @@ export function MappingPage() {
           </p>
         )}
         {!assignments.isLoading && (
+          <section className="mapping-section">
+            <h3>Assignments</h3>
           <FeatureManageableRecords
-            label="Assignments"
+            label=""
             emptyMessage={`No ${personNoun} assignments yet. Assign a ${personNoun} to create one.`}
             addLabel={`Assign ${personNoun}`}
             searchPlaceholder="Search assignments"
@@ -2043,7 +2083,9 @@ export function MappingPage() {
               ],
             }))}
           />
+          </section>
         )}
+        </div>
       </div>
       </FeatureDialog>
 
@@ -2056,8 +2098,11 @@ export function MappingPage() {
         panelClassName="govern-dialog mapping-dialog"
       >
       <div className="feature-onpage-list mapping-popout">
+        <div className="mapping-popout-scroll">
+        <section className="mapping-section">
+          <h3>Client and implementation maps</h3>
         <FeatureManageableRecords
-          label="Client–implementation maps"
+          label=""
           emptyMessage="No implementations yet."
           addLabel="Add implementation"
           searchPlaceholder="Search client–implementation maps"
@@ -2077,12 +2122,8 @@ export function MappingPage() {
             ],
           }))}
         />
-        <p className="feature-dialog-section-label">Directed edges (optional)</p>
-        <p className="muted">
-          {(entityMappings.data ?? []).filter((e) => e.mapping_track === "CLIENT_IMPLEMENTATION")
-            .length || 0}{" "}
-          CLIENT_IMPLEMENTATION edges recorded.
-        </p>
+        </section>
+        </div>
       </div>
       </FeatureDialog>
 
@@ -2095,8 +2136,11 @@ export function MappingPage() {
         panelClassName="govern-dialog mapping-dialog"
       >
       <div className="feature-onpage-list mapping-popout">
+        <div className="mapping-popout-scroll">
+        <section className="mapping-section">
+          <h3>Client and vendor maps</h3>
         <FeatureManageableRecords
-          label="Client–vendor maps"
+          label=""
           emptyMessage="No vendors yet. Add one with or without an implementation."
           addLabel="Add vendor"
           searchPlaceholder="Search client–vendor maps"
@@ -2121,6 +2165,8 @@ export function MappingPage() {
             ],
           }))}
         />
+        </section>
+        </div>
       </div>
       </FeatureDialog>
 
@@ -2133,6 +2179,7 @@ export function MappingPage() {
         panelClassName="govern-dialog mapping-dialog"
       >
       <div className="feature-onpage-list mapping-popout">
+        <div className="mapping-popout-scroll">
         {associations.isLoading && <p className="muted">Loading consultant associations…</p>}
         {associations.error && (
           <p className="error" role="alert">
@@ -2140,8 +2187,10 @@ export function MappingPage() {
           </p>
         )}
         {!associations.isLoading && !associations.error && (
+          <section className="mapping-section">
+            <h3>Associations</h3>
           <FeatureManageableRecords
-            label={`${PersonNoun} associations`}
+            label=""
             emptyMessage={`No client–${personNoun} associations yet.`}
             addLabel={`Map ${personNoun}`}
             searchPlaceholder={`Search ${personNoun} associations`}
@@ -2186,14 +2235,18 @@ export function MappingPage() {
               ],
             }))}
           />
+          </section>
         )}
         <form
-          className="form-grid"
+          id="mapping-assoc-form"
+          className="mapping-section"
           onSubmit={(event) => {
             event.preventDefault();
             assocMutation.mutate();
           }}
         >
+          <h3>{editingAssocId ? "Edit association" : `Map a ${personNoun}`}</h3>
+          <div className="form-grid">
           <Field label="Client">
             <select
               value={assocForm.client_id}
@@ -2282,6 +2335,7 @@ export function MappingPage() {
               }
             />
           </Field>
+          <div className="form-span">
           <Field label="Notes">
             <input
               value={assocForm.notes}
@@ -2290,22 +2344,29 @@ export function MappingPage() {
               }
             />
           </Field>
+          </div>
           {assocMutation.error && (
-            <p className="error" role="alert">
+            <p className="error form-span" role="alert">
               {(assocMutation.error as Error).message}
             </p>
           )}
           {assocMutation.isSuccess && (
-            <SuccessMessage text={editingAssocId ? "Association updated." : "Association saved."} />
+            <div className="form-span">
+              <SuccessMessage text={editingAssocId ? "Association updated." : "Association saved."} />
+            </div>
           )}
-          <button type="submit" disabled={assocMutation.isPending}>
+          </div>
+        </form>
+        </div>
+        <div className="mapping-dialog-footer">
+          <button type="submit" form="mapping-assoc-form" disabled={assocMutation.isPending}>
             {assocMutation.isPending
               ? "Saving…"
               : editingAssocId
                 ? "Save association"
                 : `Save client→${personNoun} map`}
           </button>
-        </form>
+        </div>
       </div>
       </FeatureDialog>
 
@@ -2318,9 +2379,11 @@ export function MappingPage() {
         panelClassName="govern-dialog mapping-dialog"
       >
       <div className="feature-onpage-list mapping-popout">
-        <p className="feature-dialog-section-label">Project entity links</p>
+        <div className="mapping-popout-scroll">
+        <section className="mapping-section">
+          <h3>Entity links</h3>
         <FeatureManageableRecords
-          label="Entity edges"
+          label=""
           emptyMessage="No project entity links yet."
           addLabel="Add entity link"
           searchPlaceholder="Search entity links"
@@ -2354,25 +2417,40 @@ export function MappingPage() {
           busyId={deleteEdgeMutation.isPending ? pendingEdgeDeleteId : null}
           records={(entityMappings.data ?? []).map((row) => ({
             id: row.id,
-            title: `${row.source_type} → ${row.target_type}`,
+            title: `${partyTypeLabel(row.source_type)} → ${partyTypeLabel(row.target_type)}`,
             meta: [
-              { label: "Track", value: row.mapping_track },
+              {
+                label: "Track",
+                value:
+                  (
+                    {
+                      PROJECT_LINK: "Project link",
+                      CLIENT_IMPLEMENTATION: "Client → implementation",
+                      CLIENT_VENDOR: "Client → vendor",
+                      CLIENT_WORKER: "Client → consultant",
+                    } as Record<string, string>
+                  )[row.mapping_track] ?? row.mapping_track,
+              },
               {
                 label: "Project",
                 value: row.project_id ? projectName(row.project_id) : "—",
               },
-              { label: "Source", value: row.source_id.slice(0, 8) },
-              { label: "Target", value: row.target_id.slice(0, 8) },
+              { label: "Source", value: edgeEntityLabel(row.source_type, row.source_id) },
+              { label: "Target", value: edgeEntityLabel(row.target_type, row.target_id) },
             ],
           }))}
         />
+        </section>
         <form
-          className="form-grid"
+          id="mapping-edge-form"
+          className="mapping-section"
           onSubmit={(event) => {
             event.preventDefault();
             edgeMutation.mutate();
           }}
         >
+          <h3>{editingEdgeId ? "Edit entity link" : "Entity link details"}</h3>
+          <div className="form-grid">
           <Field label="Project (optional scope)">
             <select
               value={edgeForm.project_id}
@@ -2398,10 +2476,10 @@ export function MappingPage() {
                 }))
               }
             >
-              <option value="PROJECT_LINK">PROJECT_LINK</option>
-              <option value="CLIENT_IMPLEMENTATION">CLIENT_IMPLEMENTATION</option>
-              <option value="CLIENT_VENDOR">CLIENT_VENDOR</option>
-              <option value="CLIENT_WORKER">CLIENT_WORKER</option>
+              <option value="PROJECT_LINK">Project link</option>
+              <option value="CLIENT_IMPLEMENTATION">Client → implementation</option>
+              <option value="CLIENT_VENDOR">Client → vendor</option>
+              <option value="CLIENT_WORKER">Client → consultant</option>
             </select>
           </Field>
           <Field label="Source type">
@@ -2418,7 +2496,7 @@ export function MappingPage() {
               {(["CLIENT", "IMPLEMENTATION", "VENDOR", "WORKER", "PROJECT"] as const).map(
                 (type) => (
                   <option key={type} value={type}>
-                    {type}
+                    {partyTypeLabel(type)}
                   </option>
                 ),
               )}
@@ -2454,7 +2532,7 @@ export function MappingPage() {
               {(["CLIENT", "IMPLEMENTATION", "VENDOR", "WORKER", "PROJECT"] as const).map(
                 (type) => (
                   <option key={type} value={type}>
-                    {type}
+                    {partyTypeLabel(type)}
                   </option>
                 ),
               )}
@@ -2476,6 +2554,7 @@ export function MappingPage() {
               ))}
             </select>
           </Field>
+          <div className="form-span">
           <Field label="Notes">
             <input
               value={edgeForm.notes}
@@ -2484,26 +2563,36 @@ export function MappingPage() {
               }
             />
           </Field>
+          </div>
           {edgeMutation.error && (
-            <p className="error" role="alert">
+            <p className="error form-span" role="alert">
               {(edgeMutation.error as Error).message}
             </p>
           )}
-          {edgeMutation.isSuccess && <SuccessMessage text="Entity mapping edge saved." />}
-          <button type="submit" disabled={edgeMutation.isPending}>
+          {edgeMutation.isSuccess && (
+            <div className="form-span">
+              <SuccessMessage text="Entity mapping edge saved." />
+            </div>
+          )}
+          </div>
+        </form>
+        </div>
+        <div className="mapping-dialog-footer">
+          <button type="submit" form="mapping-edge-form" disabled={edgeMutation.isPending}>
             {edgeMutation.isPending
               ? "Saving…"
               : editingEdgeId
                 ? "Save directed edge"
                 : "Save directed edge"}
           </button>
-        </form>
+        </div>
       </div>
       </FeatureDialog>
 
       <FeatureDialog
         open={activeFeature === "project"}
         title={editingProjectId ? "Edit project" : "Add project"}
+        description="Set the project identity and optional primary parties."
         onClose={() => {
           setActiveFeature("chains");
           setEditingProjectId(null);
@@ -2512,16 +2601,18 @@ export function MappingPage() {
         panelClassName="govern-dialog mapping-dialog"
       >
       <form
-        className="onboarding-stack"
+        id="mapping-project-form"
+        className="mapping-popout"
         onSubmit={projectForm.handleSubmit((value) => projectMutation.mutate(value))}
       >
-        <FormSection
-          title="Project details"
-        >
-          <p className="muted form-span">
+        <div className="mapping-popout-scroll">
+        <section className="mapping-section">
+          <h3>Project details</h3>
+          <p className="muted">
             Parties are optional here — prefer Project party map after create. Selecting a
             primary trio still seeds party links for timesheets.
           </p>
+          <div className="form-grid">
           <Field label="Client (optional)">
             <select {...projectForm.register("client_id")}>
               <option value="">None — map later</option>
@@ -2566,12 +2657,16 @@ export function MappingPage() {
               <option value="COMPLETED">Completed</option>
             </select>
           </Field>
-          <Field label="Description">
-            <textarea {...projectForm.register("description")} rows={3} />
-          </Field>
-          <Field label="Technology stack (optional, comma-separated)">
-            <input {...projectForm.register("technology_stack_text")} />
-          </Field>
+          <div className="form-span">
+            <Field label="Description">
+              <textarea {...projectForm.register("description")} rows={3} />
+            </Field>
+          </div>
+          <div className="form-span">
+            <Field label="Technology stack (optional, comma-separated)">
+              <input {...projectForm.register("technology_stack_text")} />
+            </Field>
+          </div>
           <Field label="Start date">
             <input {...projectForm.register("start_date")} type="date" />
           </Field>
@@ -2606,18 +2701,20 @@ export function MappingPage() {
           <Field label="Project manager phone">
             <input {...projectForm.register("manager_phone")} />
           </Field>
-        </FormSection>
-        <div className="gft-surface card form-actions">
-          {projectMutation.error && (
-            <p className="error" role="alert">
-              {projectMutation.error.message}
-            </p>
-          )}
-          {projectMutation.isSuccess && (
-            <SuccessMessage
-              text={editingProjectId ? "Project updated." : "Project mapped and saved."}
-            />
-          )}
+          </div>
+        </section>
+        {projectMutation.error && (
+          <p className="error" role="alert">
+            {projectMutation.error.message}
+          </p>
+        )}
+        {projectMutation.isSuccess && (
+          <SuccessMessage
+            text={editingProjectId ? "Project updated." : "Project mapped and saved."}
+          />
+        )}
+        </div>
+        <div className="mapping-dialog-footer">
           <button type="submit" disabled={projectMutation.isPending}>
             {projectMutation.isPending
               ? "Saving project…"
@@ -2636,6 +2733,7 @@ export function MappingPage() {
             ? `Edit ${personNoun} assignment`
             : `Assign ${personNoun} to project`
         }
+        description={`Choose a ${personNoun}, project, and role.`}
         onClose={() => {
           setActiveFeature("links");
           setEditingAssignmentId(null);
@@ -2644,9 +2742,12 @@ export function MappingPage() {
         panelClassName="govern-dialog mapping-dialog"
       >
       <form
-        className="assignment-card"
+        className="mapping-popout"
         onSubmit={assignment.handleSubmit((value) => assignmentMutation.mutate(value))}
       >
+        <div className="mapping-popout-scroll">
+        <section className="mapping-section">
+          <h3>Assignment details</h3>
         <div className="form-grid">
           <Field label={PersonNoun}>
             <select {...assignment.register("worker_id")}>
@@ -2694,21 +2795,23 @@ export function MappingPage() {
             <input {...assignment.register("end_date")} type="date" />
           </Field>
         </div>
-        <div className="form-actions">
-          {assignmentMutation.error && (
-            <p className="error" role="alert">
-              {assignmentMutation.error.message}
-            </p>
-          )}
-          {assignmentMutation.isSuccess && (
-            <SuccessMessage
-              text={
-                editingAssignmentId
-                  ? "Assignment updated."
-                  : `${PersonNoun} mapped to project and client.`
-              }
-            />
-          )}
+        </section>
+        {assignmentMutation.error && (
+          <p className="error" role="alert">
+            {assignmentMutation.error.message}
+          </p>
+        )}
+        {assignmentMutation.isSuccess && (
+          <SuccessMessage
+            text={
+              editingAssignmentId
+                ? "Assignment updated."
+                : `${PersonNoun} mapped to project and client.`
+            }
+          />
+        )}
+        </div>
+        <div className="mapping-dialog-footer">
           <button type="submit" disabled={assignmentMutation.isPending}>
             {assignmentMutation.isPending
               ? "Saving…"
@@ -2728,9 +2831,7 @@ export function MappingPage() {
         extraWide
         panelClassName="govern-dialog mapping-dialog"
       >
-        <div className="mapping-popout">
-          <ProjectDocumentUpload projects={projects.data ?? []} />
-        </div>
+        <ProjectDocumentUpload projects={projects.data ?? []} />
       </FeatureDialog>
 
       <FeatureConfirmDialog
@@ -2897,36 +2998,47 @@ function ProjectDocumentUpload({
   };
 
   return (
-    <form className="form-grid" onSubmit={onSubmit}>
-      <Field label="Project">
-        <select value={ownerId} onChange={(event) => setOwnerId(event.target.value)}>
-          <option value="">Select project</option>
-          {projects.map((project) => (
-            <option key={project.id} value={project.id}>
-              {project.name} ({project.code})
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Field label="Document type">
-        <select value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
-          <option value="MSA">MSA — Master Service Agreement</option>
-          <option value="PO">PO — Purchase Order</option>
-          <option value="OTHER_CONTRACT">Other contract</option>
-        </select>
-      </Field>
-      <Field label="File">
-        <input type="file" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
-      </Field>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {message && <SuccessMessage text={message} />}
-      <button type="submit" disabled={pending}>
-        {pending ? "Uploading…" : "Upload document"}
-      </button>
+    <form className="mapping-popout" onSubmit={onSubmit}>
+      <div className="mapping-popout-scroll">
+        <section className="mapping-section">
+          <h3>Document details</h3>
+          <div className="form-grid">
+            <Field label="Project">
+              <select value={ownerId} onChange={(event) => setOwnerId(event.target.value)}>
+                <option value="">Select project</option>
+                {projects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name} ({project.code})
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Document type">
+              <select value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
+                <option value="MSA">MSA — Master Service Agreement</option>
+                <option value="PO">PO — Purchase Order</option>
+                <option value="OTHER_CONTRACT">Other contract</option>
+              </select>
+            </Field>
+            <div className="form-span">
+              <Field label="File">
+                <input type="file" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+              </Field>
+            </div>
+          </div>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          {message && <SuccessMessage text={message} />}
+        </section>
+      </div>
+      <div className="mapping-dialog-footer">
+        <button type="submit" disabled={pending}>
+          {pending ? "Uploading…" : "Upload document"}
+        </button>
+      </div>
     </form>
   );
 }

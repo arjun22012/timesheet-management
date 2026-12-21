@@ -3512,9 +3512,11 @@ button.mapping-feature-button:hover,
 }
 .feature-dialog-panel.mapping-dialog .feature-dialog-body,
 .feature-dialog-panel.mapping-dialog.is-xl .feature-dialog-body {
+  display: flex;
+  flex-direction: column;
   max-height: calc(min(92vh, calc(100vh - 1.5rem)) - 6.5rem);
-  overflow: auto;
-  padding: 1.5rem 1.8rem 1.8rem;
+  overflow: hidden;
+  padding: 0;
 }
 .feature-dialog-panel.mapping-dialog .feature-dialog-title,
 .feature-dialog-panel.mapping-dialog .feature-dialog-head h2,
@@ -3530,8 +3532,52 @@ button.mapping-feature-button:hover,
 }
 .feature-dialog-panel.mapping-dialog .feature-onpage-list,
 .feature-dialog-panel.mapping-dialog .mapping-popout {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0;
+  min-height: 0;
+}
+.feature-dialog-panel.mapping-dialog .mapping-popout-scroll {
   display: grid;
-  gap: 1.35rem;
+  align-content: start;
+  gap: 1rem;
+  min-height: 0;
+  overflow: auto;
+  padding: 1.25rem 1.6rem 1.4rem;
+}
+.feature-dialog-panel.mapping-dialog .mapping-section {
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.05rem 1.15rem 1.15rem;
+}
+.feature-dialog-panel.mapping-dialog .mapping-section h3 {
+  color: var(--ink);
+  font-size: 1.28rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  margin: 0;
+}
+.feature-dialog-panel.mapping-dialog .mapping-section .feature-record-block {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.feature-dialog-panel.mapping-dialog .mapping-dialog-footer {
+  align-items: center;
+  background: var(--surface-elevated);
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 0.75rem;
+  justify-content: flex-start;
+  padding: 0.95rem 1.6rem 1.1rem;
+}
+.feature-dialog-panel.mapping-dialog .form-grid > .error,
+.feature-dialog-panel.mapping-dialog .form-grid > .form-span {
+  grid-column: 1 / -1;
 }
 .feature-dialog-panel.mapping-dialog .field > span,
 .feature-dialog-panel.mapping-dialog label.field > span,
@@ -3591,7 +3637,7 @@ button.mapping-feature-button:hover,
   align-items: center;
   display: grid;
   gap: 0.65rem 1.15rem;
-  grid-template-columns: minmax(11.5rem, max-content) minmax(0, 1fr);
+  grid-template-columns: minmax(18.5rem, 22rem) minmax(0, 1fr);
 }
 .feature-dialog-panel.mapping-dialog .feature-record-list.is-stack .feature-record-meta,
 .feature-dialog-panel.mapping-dialog .feature-record-meta {
@@ -3599,7 +3645,7 @@ button.mapping-feature-button:hover,
   display: grid;
   gap: 0.45rem 1.15rem;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(10.5rem, 1fr);
+  grid-auto-columns: minmax(min-content, 1fr);
   grid-template-columns: none;
 }
 .feature-dialog-panel.mapping-dialog .feature-record-meta-item {
@@ -3657,6 +3703,10 @@ button.mapping-feature-button:hover,
 .feature-dialog-panel.mapping-dialog .form-grid {
   align-items: start;
   gap: 0.95rem 1.25rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.feature-dialog-panel.mapping-dialog .mapping-section .field:has(input[type="file"]) {
+  grid-column: 1 / -1;
 }
 @media (max-width: 900px) {
   .feature-dialog-panel.mapping-dialog .feature-record-list.is-stack .feature-record-copy {
@@ -3675,6 +3725,11 @@ button.mapping-feature-button:hover,
   .feature-dialog-panel.mapping-dialog .feature-dialog-body,
   .feature-dialog-panel.mapping-dialog.is-xl .feature-dialog-body {
     max-height: calc(min(94vh, 100%) - 6.5rem);
+  }
+  .feature-dialog-panel.mapping-dialog .mapping-popout-scroll,
+  .feature-dialog-panel.mapping-dialog .mapping-dialog-footer {
+    padding-left: 1.1rem;
+    padding-right: 1.1rem;
   }
   .feature-dialog-panel.mapping-dialog .feature-record-list.is-stack .feature-record-main,
   .feature-dialog-panel.mapping-dialog .feature-record-list.is-stack .feature-record-copy {
