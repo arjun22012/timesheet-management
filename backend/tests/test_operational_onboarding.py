@@ -490,3 +490,61 @@ def test_list_parties_with_historical_null_phone(client: TestClient, engine: Eng
         headers={**headers, "Idempotency-Key": "null-phone-missing"},
     )
     assert missing_phone.status_code == 422, missing_phone.text
+
+
+def test_vendor_contract_dates_are_optional(client: TestClient, engine: Engine) -> None:
+    """Vendor create and edit succeed when contract dates are left blank."""
+    seed_tenant(engine, "blank-contract", "owner@blank-contract.example")
+    headers = {
+        "X-User-Email": "owner@blank-contract.example",
+        "Idempotency-Key": "blank-contract-omit",
+    }
+    omitted = client.post(
+        "/api/v1/t/blank-contract/vendors",
+        json={"code": "NODATE", "legal_name": "No Date Vendor", **required_party_fields()},
+        headers=headers,
+    )
+    assert omitted.status_code == 201, omitted.text
+    assert omitted.json()["contract_start_date"] is None
+    assert omitted.json()["contract_end_date"] is None
+
+    nulled = client.post(
+        "/api/v1/t/blank-contract/vendors",
+        json={
+            "code": "NULLDT",
+            "legal_name": "Null Date Vendor",
+            "contract_start_date": None,
+            "contract_end_date": None,
+            **required_party_fields(),
+        },
+        headers={**headers, "Idempotency-Key": "blank-contract-null"},
+    )
+    assert nulled.status_code == 201, nulled.text
+    assert nulled.json()["contract_start_date"] is None
+    assert nulled.json()["contract_end_date"] is None
+
+    blank = client.post(
+        "/api/v1/t/blank-contract/vendors",
+        json={
+            "code": "BLANKDT",
+            "legal_name": "Blank Date Vendor",
+            "contract_start_date": "",
+            "contract_end_date": "",
+            **required_party_fields(),
+        },
+        headers={**headers, "Idempotency-Key": "blank-contract-empty"},
+    )
+    assert blank.status_code == 201, blank.text
+    vendor_id = blank.json()["id"]
+    assert blank.json()["contract_start_date"] is None
+    assert blank.json()["contract_end_date"] is None
+
+    patched = client.patch(
+        f"/api/v1/t/blank-contract/vendors/{vendor_id}",
+        json={"contract_start_date": "", "contract_end_date": "", "notes": "dates stay optional"},
+        headers={"X-User-Email": "owner@blank-contract.example"},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["contract_start_date"] is None
+    assert patched.json()["contract_end_date"] is None
+    assert patched.json()["notes"] == "dates stay optional"

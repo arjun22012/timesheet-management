@@ -165,8 +165,8 @@ const vendorSchema = z
     escalation_contact_name: z.string(),
     escalation_contact_email: optionalEmail,
     escalation_contact_phone: phone,
-    contract_start_date: z.string(),
-    contract_end_date: z.string(),
+    contract_start_date: z.string().optional().or(z.literal("")),
+    contract_end_date: z.string().optional().or(z.literal("")),
     notes: z.string().max(4000),
   })
   .refine(
@@ -1322,11 +1322,22 @@ export function VendorsPage() {
           <Field label="Escalation contact phone">
             <input {...form.register("escalation_contact_phone")} />
           </Field>
-          <Field label="Contract start">
-            <input {...form.register("contract_start_date")} type="date" />
+          <Field label="Contract start (optional)">
+            <input
+              {...form.register("contract_start_date")}
+              type="date"
+              data-testid="vendor-contract-start"
+            />
           </Field>
-          <Field label="Contract end" error={form.formState.errors.contract_end_date?.message}>
-            <input {...form.register("contract_end_date")} type="date" />
+          <Field
+            label="Contract end (optional)"
+            error={form.formState.errors.contract_end_date?.message}
+          >
+            <input
+              {...form.register("contract_end_date")}
+              type="date"
+              data-testid="vendor-contract-end"
+            />
           </Field>
           <Field label="Notes">
             <textarea {...form.register("notes")} />
