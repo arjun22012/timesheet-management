@@ -3765,3 +3765,108 @@ button.mapping-feature-button:hover,
 .feature-dialog-panel.mapping-dialog .form-section-heading h2:not(.feature-dialog-title) {
   font-size: 1.35rem;
 }
+
+.feature-dialog-panel.timesheet-generate-dialog {
+  max-width: min(52rem, calc(100vw - 1.5rem));
+}
+.feature-dialog-panel.timesheet-generate-dialog .feature-dialog-title,
+.feature-dialog-panel.timesheet-generate-dialog .feature-dialog-head h2 {
+  color: var(--ink);
+  font-size: 1.7rem;
+  font-weight: 700;
+}
+.feature-dialog-panel.timesheet-generate-dialog .feature-dialog-subtitle,
+.feature-dialog-panel.timesheet-generate-dialog .feature-dialog-head p {
+  color: var(--ink);
+  font-size: 1.05rem;
+  max-width: 40rem;
+}
+.feature-dialog-panel.timesheet-generate-dialog .feature-dialog-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.timesheet-generate {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.timesheet-generate-scroll {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  min-height: 0;
+  overflow: auto;
+  padding: 1.2rem 1.45rem 1.25rem;
+}
+.timesheet-generate-section {
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  display: grid;
+  gap: 0.85rem;
+  padding: 1rem 1.1rem 1.1rem;
+}
+.timesheet-generate-section h3 {
+  color: var(--ink);
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  margin: 0;
+}
+.feature-dialog-panel.timesheet-generate-dialog .form-grid {
+  align-items: start;
+  display: grid;
+  gap: 0.9rem 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.feature-dialog-panel.timesheet-generate-dialog .field > span,
+.feature-dialog-panel.timesheet-generate-dialog label.field > span {
+  color: var(--ink);
+  font-size: 0.98rem;
+  font-weight: 650;
+}
+.feature-dialog-panel.timesheet-generate-dialog input,
+.feature-dialog-panel.timesheet-generate-dialog select {
+  color: var(--ink);
+  font-size: 1.02rem;
+  min-height: 2.75rem;
+}
+.timesheet-generate-summary {
+  display: grid;
+  gap: 0.75rem 1.25rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+.timesheet-generate-summary dt {
+  color: var(--ink-muted);
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+.timesheet-generate-summary dd {
+  color: var(--ink);
+  font-size: 1.05rem;
+  margin: 0.2rem 0 0;
+}
+.timesheet-generate-footer {
+  align-items: center;
+  background: var(--surface-elevated);
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  padding: 0.95rem 1.45rem 1.1rem;
+}
+.timesheet-generate-footer .success-note,
+.timesheet-generate-footer .muted,
+.timesheet-generate-footer .error {
+  margin: 0;
+}
+@media (max-width: 720px) {
+  .feature-dialog-panel.timesheet-generate-dialog .form-grid,
+  .timesheet-generate-summary {
+    grid-template-columns: 1fr;
+  }
+}

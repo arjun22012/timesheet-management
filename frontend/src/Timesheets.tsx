@@ -7,23 +7,16 @@ import {
   correctTimesheet,
   createTimesheetPolicy,
   createTimesheetSetup,
-  ensureTimesheetPeriod,
   generateTimesheets,
   getTimesheet,
-  getTimesheetDashboard,
-  inviteTimesheetWorker,
   listStaff,
   listTimesheetAssignments,
   listTimesheetDocuments,
-  listTimesheetNotifications,
   listTimesheetPolicies,
-  listTimesheetReviews,
   listTimesheetSetups,
-  listTimesheetVersions,
   listTimesheets,
   listWorkers,
   reviewTimesheet,
-  runTimesheetReminders,
   saveTimesheetEntries,
   submitTimesheet,
   type GenerateTimesheetMode,
@@ -289,20 +282,12 @@ function Editor({
     <div className="timesheet-editor">
       <div className="panel-header">
         <div>
-          <h3>Version {sheet.version.version_number}</h3>
           <dl className="feature-record-meta timesheet-editor-meta">
-            <div className="feature-record-meta-item">
-              <dt>Status</dt>
-              <dd>{statusLabel(sheet.status)}</dd>
-            </div>
             <div className="feature-record-meta-item">
               <dt>Hours</dt>
               <dd>{hoursFromMinutes(liveTotal)}</dd>
             </div>
           </dl>
-          {defaultProjectCode ? (
-            <p className="muted">Project: {defaultProjectCode}</p>
-          ) : null}
         </div>
       </div>
 
@@ -485,7 +470,6 @@ export function Timesheets() {
   const featureFromUrl = searchParams.get("feature");
   const [selectedId, setSelectedId] = useState<string | null>(sheetFromUrl);
   const [reviewComment, setReviewComment] = useState("");
-  const [periodDate, setPeriodDate] = useState(() => new Date().toISOString().slice(0, 10));
   const now = new Date();
   const [generateMode, setGenerateMode] = useState<GenerateTimesheetMode>("MONTH");
   const [generateStart, setGenerateStart] = useState(() => {
@@ -519,7 +503,6 @@ export function Timesheets() {
   const [filterEnd, setFilterEnd] = useState("");
   const [generateNotice, setGenerateNotice] = useState<string | null>(null);
   const [generateConfirmOpen, setGenerateConfirmOpen] = useState(false);
-  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
   // BUG-OPEN-TS / MTWO-80: workers land on My timesheets (not an empty FeatureHub shell).
   // Staff deep-link from Employee 360: ?feature=manage&worker=<id>
   const [activeFeature, setActiveFeature] = useState<string | null>(() => {
@@ -572,13 +555,7 @@ export function Timesheets() {
 
   // PERF-01: load heavy lists only when the matching hub feature (or sheet) is open.
   // PERF-R1: idle hub must not prefetch overview/setups/sheets.
-  const needOverview = activeFeature === "overview";
-  const needSetups =
-    activeFeature === "setups" ||
-    activeFeature === "generate" ||
-    activeFeature === "invites" ||
-    activeFeature === "assignment" ||
-    activeFeature === "overview";
+  const needSetups = activeFeature === "generate" || activeFeature === "assignment";
   const needSheets = activeFeature === "manage" || activeFeature === "sheet" || Boolean(selectedId);
   const needGenerate = activeFeature === "generate" || activeFeature === "manage";
   const needPolicy =
@@ -586,11 +563,6 @@ export function Timesheets() {
     activeFeature === "assignment" ||
     activeFeature === "generate";
 
-  const dashboard = useQuery({
-    queryKey: ["timesheet-dashboard", userEmail, session?.tenantSlug],
-    queryFn: () => getTimesheetDashboard(userEmail),
-    enabled: enabled && needOverview,
-  });
   const sheets = useQuery({
     queryKey: [
       "timesheets",
@@ -654,42 +626,15 @@ export function Timesheets() {
     [policies.data],
   );
   const connectNeedsEmployer = Boolean(connectPolicyId);
-  const versions = useQuery({
-    queryKey: ["timesheet-versions", selectedId, userEmail],
-    queryFn: () => listTimesheetVersions(selectedId!, userEmail),
-    enabled: Boolean(selectedId && enabled),
-  });
-  const reviews = useQuery({
-    queryKey: ["timesheet-reviews", selectedId, userEmail],
-    queryFn: () => listTimesheetReviews(selectedId!, userEmail),
-    enabled: Boolean(selectedId && enabled),
-  });
-  const notifications = useQuery({
-    queryKey: ["timesheet-notifications", userEmail, session?.tenantSlug],
-    queryFn: () => listTimesheetNotifications(userEmail),
-    enabled: enabled && needOverview,
-  });
-
-  const mySetups = useMemo(() => setups.data ?? [], [setups.data]);
-
   const refresh = (detail?: TimesheetDetail) => {
     if (detail) {
       queryClient.setQueryData(["timesheet", detail.id, userEmail], detail);
       selectSheet(detail.id);
     }
     queryClient.invalidateQueries({ queryKey: ["timesheets"] });
-    queryClient.invalidateQueries({ queryKey: ["timesheet-dashboard"] });
-    queryClient.invalidateQueries({ queryKey: ["timesheet-versions"] });
-    queryClient.invalidateQueries({ queryKey: ["timesheet-reviews"] });
-    queryClient.invalidateQueries({ queryKey: ["timesheet-notifications"] });
     queryClient.invalidateQueries({ queryKey: ["timesheet-setups"] });
   };
 
-  const period = useMutation({
-    mutationFn: ({ setupId, anchor }: { setupId: string; anchor: string }) =>
-      ensureTimesheetPeriod(setupId, anchor, userEmail),
-    onSuccess: (detail) => refresh(detail),
-  });
   const policyMutation = useMutation({
     mutationFn: (payload: {
       name: string;
@@ -906,13 +851,6 @@ export function Timesheets() {
   const generateWho = allEmployees
     ? "all eligible employees"
     : `${selectedWorkerIds.length} selected employee(s)`;
-  const generateSheetHint =
-    generateMode === "MONTH"
-      ? "Monthly = 4 weekly sheets from start date (not one calendar-month sheet)."
-      : generateMode === "WEEKLY" || generateMode === "BIWEEKLY"
-        ? `Employees will receive one timesheet per ${generateModeLabel} period clipped to the selected range.`
-        : "Custom range: one sheet when the dates stay in a single policy week; if the range crosses a week boundary, one clipped weekly sheet per intersecting week.";
-
   function confirmGenerate() {
     if (eligibleGenerateCount === 0) {
       if (!allEmployees && selectedWorkerIds.length > 0) {
@@ -944,20 +882,6 @@ export function Timesheets() {
     if (isAdmin) {
       return [
         {
-          id: "overview",
-          title: "Overview",
-          description: "Status",
-          meta: dashboard.data
-            ? `${dashboard.data.pending_timesheets.length} pending`
-            : undefined,
-        },
-        {
-          id: "setups",
-          title: "Project setups",
-          description: "Setups",
-          meta: setups.data ? `${mySetups.length} active` : undefined,
-        },
-        {
           id: "generate",
           title: "Generate timesheets",
           description: "Add",
@@ -978,26 +902,10 @@ export function Timesheets() {
           title: "Connect assignment",
           description: "Connect",
         },
-        {
-          id: "invites",
-          title: "Invitations & reminders",
-          description: "Invite",
-        },
       ];
     }
     if (isEmployee) {
       return [
-        {
-          id: "overview",
-          title: "Overview",
-          description: "Status",
-        },
-        {
-          id: "setups",
-          title: "Open a period",
-          description: "Open",
-          meta: setups.data ? `${mySetups.length} setup(s)` : undefined,
-        },
         {
           id: "manage",
           title: "My timesheets",
@@ -1008,25 +916,13 @@ export function Timesheets() {
     }
     return [
       {
-        id: "overview",
-        title: "Overview",
-        description: "Status",
-      },
-      {
         id: "manage",
         title: "Review timesheets",
         description: "Review",
         meta: sheets.data ? `${sheets.data.length} listed` : undefined,
       },
     ];
-  }, [
-    dashboard.data,
-    isAdmin,
-    isEmployee,
-    mySetups.length,
-    setups.data,
-    sheets.data,
-  ]);
+  }, [isAdmin, isEmployee, sheets.data]);
 
   if (!session) {
     return (
@@ -1042,252 +938,157 @@ export function Timesheets() {
     <section className="page-stack">
       <div className="page-heading">
         <h1>{isEmployee ? "My timesheets" : "Timesheet workspace"}</h1>
-        <p className="session-inline">Signed in as {userEmail}</p>
       </div>
 
       <FeatureHub tiles={featureTiles} activeId={activeFeature} onSelect={setActiveFeature} />
-
-      <FeatureDialog
-        open={activeFeature === "overview"}
-        title="Overview"
-        onClose={closeFeature}
-      >
-        <div className="metric-grid compact-metrics">
-          <article className="metric-tile">
-            <p className="metric-label">Active setups</p>
-            <p className="metric-value">{dashboard.data?.active_setups.length ?? 0}</p>
-          </article>
-          <article className="metric-tile">
-            <p className="metric-label">Pending</p>
-            <p className="metric-value">{dashboard.data?.pending_timesheets.length ?? 0}</p>
-          </article>
-          <article className="metric-tile">
-            <p className="metric-label">Review queue</p>
-            <p className="metric-value">{dashboard.data?.review_queue.length ?? 0}</p>
-          </article>
-          <article className="metric-tile">
-            <p className="metric-label">Alerts</p>
-            <p className="metric-value">{notifications.data?.length ?? 0}</p>
-          </article>
-        </div>
-        {(dashboard.error || sheets.error || setups.error) && (
-          <p className="error" role="alert">
-            {(dashboard.error || sheets.error || setups.error)?.message}
-          </p>
-        )}
-      </FeatureDialog>
-
-      <FeatureDialog
-        open={activeFeature === "setups"}
-        title={isEmployee ? "Open a period" : "Project setups"}
-        onClose={closeFeature}
-      >
-        {mySetups.length === 0 && (
-          <p className="muted">
-            {isEmployee
-              ? "No timesheet setup is linked to your account yet. Ask your company administrator to assign you to a project and create a timesheet setup using your work email."
-              : "Create a timing policy and connect an employee–project assignment to begin."}
-          </p>
-        )}
-        {mySetups.length > 0 && (
-          <div className="stack-gap">
-            {(isEmployee || isAdmin) && (
-              <label className="field">
-                <span>Period date</span>
-                <input
-                  type="date"
-                  value={periodDate}
-                  onChange={(event) => setPeriodDate(event.target.value)}
-                />
-              </label>
-            )}
-            {mySetups.length > 0 ? (
-              <FeatureRecordList label="My setups">
-                {mySetups.map((setup) => (
-                  <FeatureRecordRow
-                    key={setup.id}
-                    title={`Setup ${setup.id.slice(0, 8)}`}
-                    meta={[
-                      {
-                        label: "Project",
-                        value: setup.project_id.slice(0, 8),
-                      },
-                      {
-                        label: "Effective",
-                        value: setup.effective_end
-                          ? `${setup.effective_start} → ${setup.effective_end}`
-                          : setup.effective_start,
-                      },
-                    ]}
-                    actions={
-                      (isEmployee || isAdmin) ? (
-                        <button
-                          type="button"
-                          disabled={period.isPending || !periodDate}
-                          onClick={() => period.mutate({ setupId: setup.id, anchor: periodDate })}
-                        >
-                          Open period
-                        </button>
-                      ) : undefined
-                    }
-                  />
-                ))}
-              </FeatureRecordList>
-            ) : null}
-            {period.error && (
-              <p className="error" role="alert">
-                {period.error.message}
-              </p>
-            )}
-          </div>
-        )}
-      </FeatureDialog>
 
       {isAdmin && (
         <FeatureDialog
           open={activeFeature === "generate"}
           title="Generate timesheets"
+          description="Create weekly or monthly timesheets for employees with an active setup."
           onClose={closeFeature}
           wide
+          panelClassName="timesheet-generate-dialog"
         >
-          <div className="form-grid">
-            <label className="field">
-              <span>Period type</span>
-              <select
-                value={generateMode}
-                onChange={(event) => setGenerateMode(event.target.value as GenerateTimesheetMode)}
-              >
-                <option value="WEEKLY">Weekly</option>
-                <option value="BIWEEKLY">Biweekly</option>
-                <option value="MONTH">Monthly (4 weeks from start)</option>
-                <option value="CUSTOM">Custom range (weekly split if needed)</option>
-              </select>
-            </label>
-            {generateMode === "MONTH" ? (
-              <>
-                <label className="field">
-                  <span>Start date</span>
-                  <input
-                    type="date"
-                    value={generateStart}
-                    onChange={(event) => setGenerateStart(event.target.value)}
-                  />
-                </label>
-                <label className="field">
-                  <span>Covers through</span>
-                  <input type="date" value={monthlyFourWeekEnd} disabled readOnly />
-                </label>
-              </>
-            ) : (
-              <>
-                <label className="field">
-                  <span>Start date</span>
-                  <input
-                    type="date"
-                    value={generateStart}
-                    onChange={(event) => setGenerateStart(event.target.value)}
-                  />
-                </label>
-                <label className="field">
-                  <span>End date</span>
-                  <input
-                    type="date"
-                    value={generateEnd}
-                    onChange={(event) => setGenerateEnd(event.target.value)}
-                  />
-                </label>
-              </>
-            )}
-            <label className="field form-span">
-              <span>Employees</span>
-              <select
-                value={allEmployees ? "ALL" : "SELECTED"}
-                onChange={(event) => {
-                  const all = event.target.value === "ALL";
-                  setAllEmployees(all);
-                  if (all) setSelectedWorkerIds([]);
-                }}
-              >
-                <option value="ALL">All employees with active timesheet setups</option>
-                <option value="SELECTED">Specific employees</option>
-              </select>
-            </label>
-          </div>
-          {!allEmployees && (
-            <>
-              {(workers.data ?? []).length > 0 ? (
-                <FeatureRecordList label="Select employees">
-                  {(workers.data ?? []).map((worker) => {
-                    const status = workerGenerateStatus.get(worker.id);
-                    return (
-                      <FeatureRecordRow
-                        key={worker.id}
-                        title={`${worker.legal_first_name} ${worker.legal_last_name}`}
-                        meta={[
-                          { label: "ID", value: worker.employee_number },
-                          {
-                            label: "Setup",
-                            value: status?.label ?? "Unknown",
-                          },
-                        ]}
-                        actions={
-                          <input
-                            type="checkbox"
-                            aria-label={`Select ${worker.legal_first_name} ${worker.legal_last_name}`}
-                            checked={selectedWorkerIds.includes(worker.id)}
-                            onChange={() => toggleWorker(worker.id)}
-                          />
-                        }
+          <div className="timesheet-generate">
+            <div className="timesheet-generate-scroll">
+              <section className="timesheet-generate-section">
+                <h3>Period</h3>
+                <div className="form-grid">
+                  <label className="field">
+                    <span>Period type</span>
+                    <select
+                      value={generateMode}
+                      onChange={(event) => setGenerateMode(event.target.value as GenerateTimesheetMode)}
+                    >
+                      <option value="WEEKLY">Weekly</option>
+                      <option value="BIWEEKLY">Biweekly</option>
+                      <option value="MONTH">Monthly (4 weeks from start)</option>
+                      <option value="CUSTOM">Custom range (weekly split if needed)</option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span>Start date</span>
+                    <input
+                      type="date"
+                      value={generateStart}
+                      onChange={(event) => setGenerateStart(event.target.value)}
+                    />
+                  </label>
+                  {generateMode === "MONTH" ? null : (
+                    <label className="field">
+                      <span>End date</span>
+                      <input
+                        type="date"
+                        value={generateEnd}
+                        onChange={(event) => setGenerateEnd(event.target.value)}
                       />
-                    );
-                  })}
-                </FeatureRecordList>
-              ) : (
-                <p className="muted">No employees found.</p>
+                    </label>
+                  )}
+                </div>
+              </section>
+              <section className="timesheet-generate-section">
+                <h3>Employees</h3>
+                <div className="form-grid">
+                  <label className="field form-span">
+                    <span>Who receives timesheets</span>
+                    <select
+                      value={allEmployees ? "ALL" : "SELECTED"}
+                      onChange={(event) => {
+                        const all = event.target.value === "ALL";
+                        setAllEmployees(all);
+                        if (all) setSelectedWorkerIds([]);
+                      }}
+                    >
+                      <option value="ALL">All employees with active timesheet setups</option>
+                      <option value="SELECTED">Specific employees</option>
+                    </select>
+                  </label>
+                </div>
+                {!allEmployees && (
+                  <>
+                    {(workers.data ?? []).length > 0 ? (
+                      <FeatureRecordList label="Select employees">
+                        {(workers.data ?? []).map((worker) => {
+                          const status = workerGenerateStatus.get(worker.id);
+                          return (
+                            <FeatureRecordRow
+                              key={worker.id}
+                              title={`${worker.legal_first_name} ${worker.legal_last_name}`}
+                              meta={[
+                                { label: "ID", value: worker.employee_number },
+                                {
+                                  label: "Setup",
+                                  value: status?.label ?? "Unknown",
+                                },
+                              ]}
+                              actions={
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Select ${worker.legal_first_name} ${worker.legal_last_name}`}
+                                  checked={selectedWorkerIds.includes(worker.id)}
+                                  onChange={() => toggleWorker(worker.id)}
+                                />
+                              }
+                            />
+                          );
+                        })}
+                      </FeatureRecordList>
+                    ) : (
+                      <p className="muted">No employees found.</p>
+                    )}
+                  </>
+                )}
+              </section>
+              <section className="timesheet-generate-section">
+                <h3>Summary</h3>
+                <dl className="timesheet-generate-summary">
+                  <div>
+                    <dt>Period</dt>
+                    <dd>{generatePeriodText}</dd>
+                  </div>
+                  <div>
+                    <dt>Employees</dt>
+                    <dd>
+                      {eligibleGenerateCount} with an active setup in this range
+                      {!allEmployees && selectedWorkerIds.length > eligibleGenerateCount
+                        ? ` (${selectedWorkerIds.length - eligibleGenerateCount} selected without a qualifying setup)`
+                        : ""}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+            </div>
+            <div className="timesheet-generate-footer">
+              <button
+                type="button"
+                onClick={confirmGenerate}
+                disabled={
+                  generate.isPending ||
+                  eligibleGenerateCount === 0 ||
+                  (!allEmployees && selectedWorkerIds.length === 0)
+                }
+              >
+                {generate.isPending ? "Generating…" : "Generate timesheets"}
+              </button>
+              {generateNotice && (
+                <p
+                  className={
+                    generateNotice.startsWith("Generated") ? "success-note" : "muted"
+                  }
+                  role="status"
+                >
+                  {generateNotice}
+                </p>
               )}
-            </>
-          )}
-          <p className="muted">
-            About <strong>{eligibleGenerateCount}</strong> employee(s) with active setups in this
-            range will receive timesheets
-            {!allEmployees && selectedWorkerIds.length > eligibleGenerateCount
-              ? ` (${selectedWorkerIds.length - eligibleGenerateCount} selected without a qualifying setup)`
-              : ""}
-            .
-          </p>
-          <div className="button-row">
-            <button
-              type="button"
-              onClick={confirmGenerate}
-              disabled={
-                generate.isPending ||
-                eligibleGenerateCount === 0 ||
-                (!allEmployees && selectedWorkerIds.length === 0)
-              }
-            >
-              {generate.isPending ? "Generating…" : "Generate timesheets"}
-            </button>
+              {generate.error && (
+                <p className="error" role="alert">
+                  {generate.error.message}
+                </p>
+              )}
+            </div>
           </div>
-          <p className="muted form-span">
-            {generateSheetHint} Week alignment uses policy week_start = {policyWeekStart} (0 =
-            Monday … 6 = Sunday). Weekly, biweekly, monthly (4-week), and cross-week custom
-            ranges are clipped to your selected dates and each setup’s effective dates.
-          </p>
-          {generateNotice && (
-            <p
-              className={
-                generateNotice.startsWith("Generated") ? "success-note" : "muted"
-              }
-              role="status"
-            >
-              {generateNotice}
-            </p>
-          )}
-          {generate.error && (
-            <p className="error" role="alert">
-              {generate.error.message}
-            </p>
-          )}
         </FeatureDialog>
       )}
 
@@ -1368,7 +1169,7 @@ export function Timesheets() {
         {sheets.data?.length === 0 && (
           <p className="muted">
             {isEmployee
-              ? "No timesheets yet. Ask your admin to generate your period, or open a period from an active setup."
+              ? "No timesheets yet. Ask your admin to generate your period."
               : "No timesheets match these filters. Generate timesheets to create employee periods."}
           </p>
         )}
@@ -1585,29 +1386,6 @@ export function Timesheets() {
                 </div>
               </div>
             )}
-            <div className="feature-record-block">
-              <p className="feature-dialog-section-label">Version history</p>
-              {versions.data?.length ? (
-                <FeatureRecordList>
-                  {versions.data.map((item) => (
-                    <FeatureRecordRow
-                      key={item.id}
-                      title={`Version ${item.version_number}`}
-                      meta={[
-                        { label: "State", value: statusLabel(item.state) },
-                        { label: "Hours", value: String(item.total_minutes / 60) },
-                      ]}
-                    />
-                  ))}
-                </FeatureRecordList>
-              ) : (
-                <p className="muted">No versions yet.</p>
-              )}
-            </div>
-            <div className="feature-record-block">
-              <p className="feature-dialog-section-label">Review history</p>
-              <p className="muted">{reviews.data?.length ?? 0} recorded decision(s)</p>
-            </div>
             {(review.error || adminDecision.error || withdraw.error || correction.error) && (
               <p className="error" role="alert">
                 {(review.error || adminDecision.error || withdraw.error || correction.error)?.message}
@@ -1686,11 +1464,7 @@ export function Timesheets() {
                   ))}
                 </select>
               </label>
-              <p className="muted form-span">
-                Use Employer only. Client-only and dual routes are disabled — they required the
-                deprecated Client reviewer role. Employer reviewers can be company admins or
-                staff with timesheets.approve.
-              </p>
+              <p className="muted form-span">Employer only is the available approval route.</p>
               {policyFormError || policyMutation.isError ? (
                 <p className="error form-span" role="alert">
                   {policyFormError || (policyMutation.error as Error).message}
@@ -1882,8 +1656,7 @@ export function Timesheets() {
               ) : null}
               {setupMutation.isSuccess ? (
                 <p className="muted form-span" role="status">
-                  Setup created. Generate timesheets next, or invite the employee from Invitations
-                  & reminders.
+                  Setup created. Generate timesheets next.
                 </p>
               ) : null}
               <button
@@ -1897,66 +1670,6 @@ export function Timesheets() {
                 {setupMutation.isPending ? "Adding setup…" : "Add setup"}
               </button>
             </form>
-          </FeatureDialog>
-
-          <FeatureDialog
-            open={activeFeature === "invites"}
-            title="Invitations & reminders"
-            onClose={closeFeature}
-          >
-            <div className="stack-gap">
-              {setups.data && setups.data.length > 0 ? (
-                <FeatureRecordList label="Setups">
-                  {setups.data.map((setup) => (
-                    <FeatureRecordRow
-                      key={setup.id}
-                      title={`Setup ${setup.id.slice(0, 8)}`}
-                      meta={[
-                        {
-                          label: "Effective",
-                          value: setup.effective_end
-                            ? `${setup.effective_start} → ${setup.effective_end}`
-                            : setup.effective_start,
-                        },
-                      ]}
-                      actions={
-                        <button
-                          type="button"
-                          onClick={() =>
-                            inviteTimesheetWorker(setup.id, "Employee", userEmail).then(
-                              (result) =>
-                                setInviteNotice(
-                                  result.email_sent
-                                    ? `Invitation sent to ${result.email}`
-                                    : result.invite_url
-                                      ? `Share link: ${result.invite_url}`
-                                      : `Invitation created for ${result.email}`,
-                                ),
-                            )
-                          }
-                        >
-                          Invite portal user
-                        </button>
-                      }
-                    />
-                  ))}
-                </FeatureRecordList>
-              ) : (
-                <p className="muted">No timesheet setups yet.</p>
-              )}
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => runTimesheetReminders(userEmail)}
-              >
-                Run due / overdue reminders
-              </button>
-              {inviteNotice && (
-                <p className="success-note" role="status">
-                  {inviteNotice}
-                </p>
-              )}
-            </div>
           </FeatureDialog>
         </>
       )}
