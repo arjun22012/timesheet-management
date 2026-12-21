@@ -3646,10 +3646,14 @@ button.mapping-feature-button:hover,
   gap: 0.45rem 1.15rem;
   grid-auto-flow: row;
   grid-auto-columns: unset;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.feature-dialog-panel.mapping-dialog .feature-record-meta:has(.feature-record-meta-item:nth-child(4)) {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .feature-dialog-panel.mapping-dialog .feature-record-meta-item {
   gap: 0.3rem;
+  min-width: 0;
 }
 .feature-dialog-panel.mapping-dialog .feature-record-meta-item dt {
   color: var(--ink);
@@ -3662,8 +3666,8 @@ button.mapping-feature-button:hover,
   font-size: 1.28rem;
   font-weight: 600;
   line-height: 1.4;
-  overflow-wrap: break-word;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .feature-dialog-panel.mapping-dialog .feature-grid-toolbar {
   align-items: center;
