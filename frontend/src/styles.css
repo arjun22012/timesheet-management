@@ -1363,6 +1363,12 @@ input.field-locked[type="date"] {
 .sidebar-customer.is-open .sidebar-customer-menu {
   display: grid;
 }
+.sidebar-customer.is-dismissed .sidebar-customer-menu,
+.sidebar-customer.is-dismissed:hover .sidebar-customer-menu,
+.sidebar-customer.is-dismissed:focus-within .sidebar-customer-menu,
+.sidebar-customer.is-dismissed.is-open .sidebar-customer-menu {
+  display: none;
+}
 .sidebar-collapsed .sidebar-customer-menu {
   background: #fff;
   border: 1px solid var(--line);

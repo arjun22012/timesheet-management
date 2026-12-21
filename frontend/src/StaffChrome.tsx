@@ -162,12 +162,15 @@ function CustomerHoverMenu({
   homeTarget: string;
   resolvedActive: (to: string) => boolean;
 }) {
+  const location = useLocation();
   const [open, setOpen] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const closeTimerRef = useRef<number | null>(null);
   const hoveringRef = useRef(false);
+  const pathRef = useRef(location.pathname);
   const childActive = childrenItems.some((child) => resolvedActive(child.to));
-  const menuOpen = open || childActive;
+  const menuOpen = open && !dismissed;
 
   const cancelClose = () => {
     if (closeTimerRef.current !== null) {
@@ -178,20 +181,37 @@ function CustomerHoverMenu({
 
   const openMenu = () => {
     cancelClose();
+    setDismissed(false);
     setOpen(true);
+  };
+
+  const closeAfterSelect = () => {
+    cancelClose();
+    setOpen(false);
+    setDismissed(true);
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && rootRef.current?.contains(active)) {
+      active.blur();
+    }
   };
 
   const scheduleClose = () => {
     cancelClose();
     closeTimerRef.current = window.setTimeout(() => {
       closeTimerRef.current = null;
-      if (!hoveringRef.current) setOpen(false);
+      if (!hoveringRef.current) {
+        setOpen(false);
+        setDismissed(false);
+      }
     }, 180);
   };
 
   useEffect(() => {
     const onDoc = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+        setDismissed(false);
+      }
     };
     document.addEventListener("mousedown", onDoc);
     return () => {
@@ -200,15 +220,21 @@ function CustomerHoverMenu({
     };
   }, []);
 
+  useEffect(() => {
+    if (pathRef.current === location.pathname) return;
+    pathRef.current = location.pathname;
+    closeAfterSelect();
+  }, [location.pathname]);
+
   return (
     <div
       ref={rootRef}
       className={`sidebar-customer${menuOpen ? " is-open" : ""}${
-        childActive ? " is-active-child" : ""
-      }`}
+        dismissed ? " is-dismissed" : ""
+      }${childActive ? " is-active-child" : ""}`}
       onMouseEnter={() => {
         hoveringRef.current = true;
-        openMenu();
+        if (!dismissed) openMenu();
       }}
       onMouseLeave={() => {
         hoveringRef.current = false;
@@ -224,6 +250,10 @@ function CustomerHoverMenu({
         onClick={() => {
           // Hover already opened the menu; a follow-up click must keep it open.
           // Touch / click-without-hover toggles so a second tap can close.
+          if (dismissed) {
+            openMenu();
+            return;
+          }
           if (hoveringRef.current) {
             openMenu();
             return;
@@ -238,7 +268,12 @@ function CustomerHoverMenu({
         </span>
         <span className="sidebar-link-label">Customer</span>
       </button>
-      <div id="sidebar-customer-menu" className="sidebar-customer-menu" role="menu">
+      <div
+        id="sidebar-customer-menu"
+        className="sidebar-customer-menu"
+        role="menu"
+        onClick={closeAfterSelect}
+      >
         {childrenItems.map((child) => (
           <div key={child.to} role="none">
             <SidebarNavLink
