@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 
@@ -80,11 +80,6 @@ function EmptyIllustration({ label }: { label: string }) {
 export function Home() {
   const { session } = useAuth();
   const email = session?.email ?? "";
-  const [leaveOpen, setLeaveOpen] = useState(false);
-  const [leaveFrom, setLeaveFrom] = useState("");
-  const [leaveTo, setLeaveTo] = useState("");
-  const [leaveReason, setLeaveReason] = useState("");
-  const [leaveSent, setLeaveSent] = useState<string | null>(null);
 
   const today = useMemo(() => {
     const d = new Date();
@@ -195,74 +190,13 @@ export function Home() {
     );
   }
 
-  function submitLeave(event: FormEvent) {
-    event.preventDefault();
-    if (!leaveFrom || !leaveTo) return;
-    const subject = encodeURIComponent(`Vacation request · ${displayName}`);
-    const body = encodeURIComponent(
-      [
-        `Employee: ${displayName} <${email}>`,
-        `From: ${leaveFrom}`,
-        `To: ${leaveTo}`,
-        `Reason: ${leaveReason.trim() || "(none)"}`,
-        "",
-        "Sent from GFT Connect home.",
-      ].join("\n"),
-    );
-    window.location.href = `mailto:hr@gftconnect.com?subject=${subject}&body=${body}`;
-    setLeaveSent(`Drafted leave request ${leaveFrom} → ${leaveTo}`);
-    setLeaveOpen(false);
-  }
-
   return (
     <section className="staff-home">
       <div className="staff-home-toolbar">
         <nav className="staff-breadcrumb" aria-label="Breadcrumb">
           <Link to="/home">Home</Link>
         </nav>
-        <button type="button" className="staff-cta" onClick={() => setLeaveOpen((v) => !v)}>
-          Vacation Request
-        </button>
       </div>
-
-      {leaveSent && (
-        <p className="staff-inline-note" role="status">
-          {leaveSent}
-        </p>
-      )}
-
-      {leaveOpen && (
-        <form className="staff-inline-form" onSubmit={submitLeave}>
-          <h3>Vacation request</h3>
-          <div className="staff-inline-grid">
-            <label>
-              From
-              <input type="date" required value={leaveFrom} onChange={(e) => setLeaveFrom(e.target.value)} />
-            </label>
-            <label>
-              To
-              <input type="date" required value={leaveTo} onChange={(e) => setLeaveTo(e.target.value)} />
-            </label>
-          </div>
-          <label>
-            Reason
-            <textarea
-              rows={2}
-              value={leaveReason}
-              onChange={(e) => setLeaveReason(e.target.value)}
-              placeholder="Optional notes for your manager"
-            />
-          </label>
-          <div className="staff-inline-actions">
-            <button type="submit" className="staff-cta">
-              Email request
-            </button>
-            <button type="button" className="staff-cta ghost-cta" onClick={() => setLeaveOpen(false)}>
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
 
       <header className="staff-welcome">
         <h1>Welcome {displayName},</h1>

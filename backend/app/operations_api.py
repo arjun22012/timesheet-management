@@ -44,6 +44,8 @@ IMPLEMENTATION_NULLABLE = {
     "project_manager_phone",
     "support_phone",
     "escalation_contact_phone",
+    "address_line2",
+    "primary_contact_title",
 }
 VENDOR_NULLABLE = {
     "client_id",

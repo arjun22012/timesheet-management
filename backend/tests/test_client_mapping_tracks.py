@@ -85,6 +85,14 @@ def implementation_payload(client_id: str, code: str = "IMPL-MAP") -> dict[str, 
         "escalation_contact_name": "Casey Escalation",
         "escalation_contact_email": "casey@client.example.com",
         "escalation_contact_phone": "+12125550103",
+        "address_line1": "3 Implementation Way",
+        "city": "Austin",
+        "region": "TX",
+        "postal_code": "78701",
+        "country": "US",
+        "primary_contact_name": "Morgan Manager",
+        "primary_contact_email": "morgan@client.example.com",
+        "primary_contact_phone": "+12125550101",
     }
 
 

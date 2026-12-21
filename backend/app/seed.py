@@ -188,6 +188,14 @@ def seed() -> None:
                     escalation_contact_name="Casey Escalation",
                     escalation_contact_email="casey.escalation@example.com",
                     escalation_contact_phone="+442071234570",
+                    address_line1="1 Demo Street",
+                    city="London",
+                    region="London",
+                    postal_code="EC1A 1AA",
+                    country="GB",
+                    primary_contact_name="Morgan Manager",
+                    primary_contact_email="morgan.manager@example.com",
+                    primary_contact_phone="+442071234568",
                     created_by=admin.id,
                 )
                 db.add(demo_implementation)

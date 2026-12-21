@@ -5,7 +5,16 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from app.models import Client, Membership, MembershipStatus, Tenant, TenantStatus, User, Vendor
+from app.models import (
+    Client,
+    Implementation,
+    Membership,
+    MembershipStatus,
+    Tenant,
+    TenantStatus,
+    User,
+    Vendor,
+)
 
 
 def seed_tenant(engine: Engine, slug: str, email: str) -> None:
@@ -82,6 +91,14 @@ def implementation_payload(client_id: str) -> dict[str, object]:
         "escalation_contact_name": "Casey Escalation",
         "escalation_contact_email": "casey@client.co.uk",
         "escalation_contact_phone": "+442071234570",
+        "address_line1": "3 Implementation Way",
+        "city": "Austin",
+        "region": "TX",
+        "postal_code": "78701",
+        "country": "US",
+        "primary_contact_name": "Morgan Manager",
+        "primary_contact_email": "morgan@client.co.uk",
+        "primary_contact_phone": "+442071234568",
     }
 
 
@@ -263,9 +280,24 @@ def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -
     )
     assert blank_zip.status_code == 422, blank_zip.text
 
-    impl = client.post(
+    missing_impl = client.post(
         "/api/v1/t/phase-c/implementations",
         json={"client_id": client_id, "code": "IMPL1", "name": "Core rollout"},
+        headers={
+            "X-User-Email": "owner@phase-c.example",
+            "Idempotency-Key": "phase-c-impl-miss",
+        },
+    )
+    assert missing_impl.status_code == 422, missing_impl.text
+
+    impl = client.post(
+        "/api/v1/t/phase-c/implementations",
+        json={
+            "client_id": client_id,
+            "code": "IMPL1",
+            "name": "Core rollout",
+            **required_party_fields(),
+        },
         headers={
             "X-User-Email": "owner@phase-c.example",
             "Idempotency-Key": "phase-c-impl-min",
@@ -276,6 +308,8 @@ def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -
     assert impl_body["technology_stack"] == ["TBD"]
     assert impl_body["support_timezone"] == "America/New_York"
     assert impl_body["hosting_model"] == "CLOUD"
+    assert impl_body["city"] == "Austin"
+    assert impl_body["primary_contact_email"] == "jamie@example.com"
     impl_id = impl_body["id"]
 
     impl_patch = client.patch(
@@ -338,7 +372,7 @@ def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -
     # Independent entity create: no client on impl or vendor.
     free_impl = client.post(
         "/api/v1/t/phase-c/implementations",
-        json={"code": "IMPL-FREE", "name": "Independent partner"},
+        json={"code": "IMPL-FREE", "name": "Independent partner", **required_party_fields()},
         headers={
             "X-User-Email": "owner@phase-c.example",
             "Idempotency-Key": "phase-c-impl-free",
@@ -346,6 +380,7 @@ def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -
     )
     assert free_impl.status_code == 201, free_impl.text
     assert free_impl.json()["client_id"] is None
+    assert free_impl.json()["country"] == "US"
 
     missing_vendor = client.post(
         "/api/v1/t/phase-c/vendors",
@@ -453,14 +488,30 @@ def test_list_parties_with_historical_null_phone(client: TestClient, engine: Eng
         headers={**headers, "Idempotency-Key": "null-phone-vendor"},
     )
     assert created_vendor.status_code == 201, created_vendor.text
+    created_impl = client.post(
+        "/api/v1/t/null-phone/implementations",
+        json={"code": "NULLI", "name": "Null Phone Impl", **required_party_fields()},
+        headers={**headers, "Idempotency-Key": "null-phone-impl"},
+    )
+    assert created_impl.status_code == 201, created_impl.text
 
     with Session(engine) as db:
         stored_client = db.get(Client, UUID(created_client.json()["id"]))
         stored_vendor = db.get(Vendor, UUID(created_vendor.json()["id"]))
+        stored_impl = db.get(Implementation, UUID(created_impl.json()["id"]))
         assert stored_client is not None
         assert stored_vendor is not None
+        assert stored_impl is not None
         stored_client.primary_contact_phone = None
         stored_vendor.primary_contact_phone = None
+        stored_impl.primary_contact_phone = None
+        stored_impl.address_line1 = None
+        stored_impl.city = None
+        stored_impl.region = None
+        stored_impl.postal_code = None
+        stored_impl.country = None
+        stored_impl.primary_contact_name = None
+        stored_impl.primary_contact_email = None
         db.commit()
 
     listed_clients = client.get(
@@ -471,10 +522,17 @@ def test_list_parties_with_historical_null_phone(client: TestClient, engine: Eng
         "/api/v1/t/null-phone/vendors",
         headers={"X-User-Email": "owner@null-phone.example"},
     )
+    listed_impls = client.get(
+        "/api/v1/t/null-phone/implementations",
+        headers={"X-User-Email": "owner@null-phone.example"},
+    )
     assert listed_clients.status_code == 200, listed_clients.text
     assert listed_vendors.status_code == 200, listed_vendors.text
+    assert listed_impls.status_code == 200, listed_impls.text
     assert listed_clients.json()[0]["primary_contact_phone"] is None
     assert listed_vendors.json()[0]["primary_contact_phone"] is None
+    assert listed_impls.json()[0]["primary_contact_phone"] is None
+    assert listed_impls.json()[0]["address_line1"] is None
 
     missing_phone = client.post(
         "/api/v1/t/null-phone/vendors",

@@ -345,6 +345,16 @@ export interface Implementation {
   escalation_contact_name?: string;
   escalation_contact_email?: string;
   escalation_contact_phone?: string | null;
+  address_line1?: string | null;
+  address_line2?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postal_code?: string | null;
+  country?: string | null;
+  primary_contact_name?: string | null;
+  primary_contact_title?: string | null;
+  primary_contact_email?: string | null;
+  primary_contact_phone?: string | null;
   version?: number;
 }
 

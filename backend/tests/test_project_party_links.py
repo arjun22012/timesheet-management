@@ -90,7 +90,18 @@ def test_party_links_dual_write_and_multi_vendor(
 
     impl = client.post(
         "/api/v1/t/party-a/implementations",
-        json={"code": "PARTIMP", "name": "Independent Impl"},
+        json={
+            "code": "PARTIMP",
+            "name": "Independent Impl",
+            "address_line1": "3 Implementation Way",
+            "city": "Austin",
+            "region": "TX",
+            "postal_code": "78701",
+            "country": "US",
+            "primary_contact_name": "Morgan Manager",
+            "primary_contact_email": "morgan@impl.example.com",
+            "primary_contact_phone": "+15125550121",
+        },
         headers={**headers, "Idempotency-Key": "party-a-impl"},
     )
     assert impl.status_code == 201, impl.text

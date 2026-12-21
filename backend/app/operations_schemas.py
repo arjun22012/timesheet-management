@@ -230,7 +230,7 @@ class ClientUpdate(OperationalBase):
         return self
 
 
-class ImplementationCreate(OperationalBase):
+class ImplementationCreate(AddressFields, ContactFields):
     # Optional: omit for independent implementation-partner create.
     client_id: uuid.UUID | None = None
     code: str = Field(min_length=2, max_length=30)
@@ -313,9 +313,11 @@ class ImplementationCreate(OperationalBase):
         if not self.data_classification:
             self.data_classification = "INTERNAL"
         if not self.project_manager_name:
-            self.project_manager_name = "To be assigned"
+            self.project_manager_name = self.primary_contact_name or "To be assigned"
         if not self.project_manager_email:
-            self.project_manager_email = DRAFT_CONTACT_EMAIL
+            self.project_manager_email = self.primary_contact_email or DRAFT_CONTACT_EMAIL
+        if not self.project_manager_phone and self.primary_contact_phone:
+            self.project_manager_phone = self.primary_contact_phone
         if not self.support_model:
             self.support_model = "BUSINESS_HOURS"
         if not self.support_timezone:
@@ -323,11 +325,11 @@ class ImplementationCreate(OperationalBase):
         if not self.support_hours:
             self.support_hours = DRAFT_SUPPORT_HOURS
         if not self.support_email:
-            self.support_email = DRAFT_CONTACT_EMAIL
+            self.support_email = self.primary_contact_email or DRAFT_CONTACT_EMAIL
         if not self.escalation_contact_name:
-            self.escalation_contact_name = "To be assigned"
+            self.escalation_contact_name = self.primary_contact_name or "To be assigned"
         if not self.escalation_contact_email:
-            self.escalation_contact_email = DRAFT_CONTACT_EMAIL
+            self.escalation_contact_email = self.primary_contact_email or DRAFT_CONTACT_EMAIL
         if (
             self.planned_start_date
             and self.target_go_live_date
@@ -345,6 +347,26 @@ class ImplementationRead(ImplementationCreate):
     version: int
     created_at: datetime
     updated_at: datetime
+    address_line1: str | None = Field(default=None, max_length=200)
+    city: str | None = Field(default=None, max_length=120)
+    region: str | None = Field(default=None, max_length=120)
+    postal_code: str | None = Field(default=None, max_length=30)
+    country: str | None = Field(default=None, max_length=2)
+    primary_contact_name: str | None = Field(default=None, max_length=160)
+    primary_contact_email: str | None = Field(default=None, max_length=320)
+    primary_contact_phone: str | None = Field(default=None, max_length=20)
+
+    @field_validator("country")
+    @classmethod
+    def uppercase_country(cls, value: str | None) -> str | None:
+        return value.upper() if value else value
+
+    @field_validator("primary_contact_phone")
+    @classmethod
+    def validate_primary_phone(cls, value: str | None) -> str | None:
+        if value and not PHONE_PATTERN.fullmatch(value):
+            raise ValueError("phone must use E.164 format, for example +12025550100")
+        return value
 
 
 class ImplementationUpdate(OperationalBase):
@@ -357,7 +379,7 @@ class ImplementationUpdate(OperationalBase):
     status: str | None = Field(
         default=None, pattern=r"^(PLANNED|IN_PROGRESS|LIVE|ON_HOLD|CLOSED)$"
     )
-    technology_stack: list[str] | None = Field(default=None, min_length=1, max_length=50)
+    technology_stack: list[str] | None = Field(default=None, max_length=50)
     hosting_model: str | None = Field(default=None, min_length=2, max_length=30)
     source_control_url: str | None = Field(default=None, max_length=500)
     data_classification: str | None = Field(default=None, min_length=2, max_length=30)
@@ -374,6 +396,16 @@ class ImplementationUpdate(OperationalBase):
     escalation_contact_name: str | None = Field(default=None, min_length=2, max_length=160)
     escalation_contact_email: EmailStr | None = None
     escalation_contact_phone: str | None = Field(default=None, max_length=20)
+    address_line1: str | None = Field(default=None, min_length=3, max_length=200)
+    address_line2: str | None = Field(default=None, max_length=200)
+    city: str | None = Field(default=None, min_length=2, max_length=120)
+    region: str | None = Field(default=None, max_length=120)
+    postal_code: str | None = Field(default=None, min_length=2, max_length=30)
+    country: str | None = Field(default=None, pattern=r"^[A-Za-z]{2}$")
+    primary_contact_name: str | None = Field(default=None, min_length=2, max_length=160)
+    primary_contact_title: str | None = Field(default=None, max_length=120)
+    primary_contact_email: EmailStr | None = None
+    primary_contact_phone: str | None = Field(default=None, max_length=20)
 
     @field_validator("code")
     @classmethod
@@ -384,6 +416,23 @@ class ImplementationUpdate(OperationalBase):
         if not CODE_PATTERN.fullmatch(normalized):
             raise ValueError("invalid implementation code")
         return normalized
+
+    @field_validator("country")
+    @classmethod
+    def uppercase_country(cls, value: str | None) -> str | None:
+        return value.upper() if value else value
+
+    @field_validator("primary_contact_phone")
+    @classmethod
+    def validate_primary_phone(cls, value: str | None) -> str | None:
+        if value and not PHONE_PATTERN.fullmatch(value):
+            raise ValueError("phone must use E.164 format, for example +12025550100")
+        return value
+
+    @model_validator(mode="after")
+    def require_sent_party_fields(self) -> "ImplementationUpdate":
+        reject_blank_required_party_fields(self)
+        return self
 
     @field_validator("technology_stack")
     @classmethod

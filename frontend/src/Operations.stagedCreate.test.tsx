@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { AuthProvider } from "./auth";
 import { clearAuthSession, setAuthSession } from "./authSession";
-import { ClientsPage } from "./Operations";
+import { ClientsPage, ImplementationsPage } from "./Operations";
 
 function testAccessToken(hoursValid = 12): string {
   const payload = btoa(
@@ -35,10 +35,21 @@ vi.mock("./api", async () => {
     }),
     updateClient: vi.fn(),
     deleteClient: vi.fn(),
+    listImplementations: vi.fn().mockResolvedValue([]),
+    createImplementation: vi.fn().mockResolvedValue({
+      id: "i1",
+      code: "IMPL1",
+      name: "Core rollout",
+      status: "PLANNED",
+      technology_stack: [],
+      client_id: null,
+    }),
+    updateImplementation: vi.fn(),
+    deleteImplementation: vi.fn(),
   };
 });
 
-function renderClients() {
+function renderPage(page: "clients" | "implementations") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -46,17 +57,22 @@ function renderClients() {
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
         <AuthProvider>
-          <ClientsPage />
+          {page === "clients" ? <ClientsPage /> : <ImplementationsPage />}
         </AuthProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
+function renderClients() {
+  return renderPage("clients");
+}
+
 describe("Operations Phase C staged create", () => {
   beforeEach(() => {
     clearAuthSession();
     vi.mocked(api.createClient).mockClear();
+    vi.mocked(api.createImplementation).mockClear();
     setAuthSession({
       email: "ops@example.com",
       displayName: "Ops",
@@ -130,6 +146,74 @@ describe("Operations Phase C staged create", () => {
     expect(payload.city).toBe("Austin");
     expect(payload.region).toBe("TX");
     expect(payload.postal_code).toBe("78701");
-    expect(payload.industry).toBe("Professional Services");
+    expect(payload.industry).toBe("");
+    expect(screen.queryByPlaceholderText("Defaults to legal name")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("XX-XXXXXXX")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("+12025550100")).not.toBeInTheDocument();
+  });
+
+  it("requires implementation address and contact, defaults country to US, and leaves samples blank", async () => {
+    renderPage("implementations");
+    const addImplementation = await screen.findByRole("button", { name: /Add implementation/i });
+    fireEvent.click(addImplementation);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("impl-code")).toBeVisible();
+    });
+    expect(screen.getByTestId("impl-address-line1")).toHaveValue("");
+    expect(screen.getByTestId("impl-city")).toHaveValue("");
+    expect(screen.getByTestId("impl-region")).toHaveValue("");
+    expect(screen.getByTestId("impl-postal-code")).toHaveValue("");
+    expect(screen.getByTestId("impl-country")).toHaveValue("US");
+    expect(screen.getByTestId("impl-primary-name")).toHaveValue("");
+    expect(screen.getByTestId("impl-primary-email")).toHaveValue("");
+    expect(screen.getByTestId("impl-primary-phone")).toHaveValue("");
+    expect(screen.getByDisplayValue("America/New_York")).toBeVisible();
+    expect(screen.queryByDisplayValue("Draft — enrich later")).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue("TBD")).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue("CLOUD")).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue("INTERNAL")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId("impl-code"), { target: { value: "IMPL1" } });
+    fireEvent.change(screen.getByTestId("impl-name"), { target: { value: "Core rollout" } });
+    fireEvent.click(screen.getByTestId("impl-submit"));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Fix the highlighted fields before saving the implementation/i),
+      ).toBeVisible();
+    });
+    expect(api.createImplementation).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("impl-address-line1"), {
+      target: { value: "10 Market Street" },
+    });
+    fireEvent.change(screen.getByTestId("impl-city"), { target: { value: "Austin" } });
+    fireEvent.change(screen.getByTestId("impl-region"), { target: { value: "TX" } });
+    fireEvent.change(screen.getByTestId("impl-postal-code"), { target: { value: "78701" } });
+    fireEvent.change(screen.getByTestId("impl-primary-name"), { target: { value: "Jamie Ops" } });
+    fireEvent.change(screen.getByTestId("impl-primary-email"), {
+      target: { value: "jamie@example.com" },
+    });
+    fireEvent.change(screen.getByTestId("impl-primary-phone"), {
+      target: { value: "+15125550100" },
+    });
+    fireEvent.click(screen.getByTestId("impl-submit"));
+
+    await waitFor(() => {
+      expect(api.createImplementation).toHaveBeenCalled();
+    });
+    const payload = vi.mocked(api.createImplementation).mock.calls[0][0] as Record<string, unknown>;
+    expect(payload.code).toBe("IMPL1");
+    expect(payload.name).toBe("Core rollout");
+    expect(payload.client_id).toBeNull();
+    expect(payload.country).toBe("US");
+    expect(payload.city).toBe("Austin");
+    expect(payload.region).toBe("TX");
+    expect(payload.postal_code).toBe("78701");
+    expect(payload.description).toBe("");
+    expect(payload.hosting_model).toBe("");
+    expect(payload.data_classification).toBe("");
+    expect(payload.technology_stack).toEqual([]);
   });
 });
