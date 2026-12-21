@@ -38,6 +38,7 @@ import {
   FeatureHub,
   FeatureRecordList,
   FeatureRecordRow,
+  formatFeatureCode,
   type FeatureTile,
 } from "./FeatureWorkspace";
 import { APP_LOCALE, formatIsoDateLabel } from "./format";
@@ -1593,6 +1594,8 @@ export function Timesheets() {
             open={activeFeature === "policy-list"}
             title="Existing policies"
             description="Edit or delete timing policies already in this workspace."
+            wide
+            panelClassName="policy-list-dialog"
             onClose={() => {
               if (policySavePending || deletePolicyMutation.isPending) return;
               updatePolicyMutation.reset();
@@ -1705,27 +1708,35 @@ export function Timesheets() {
             <div className="feature-record-block">
               {policies.isLoading ? <p className="muted">Loading policies…</p> : null}
               {policies.data?.length ? (
-                <FeatureRecordList>
-                  {policies.data.map((item) => (
-                    <FeatureRecordRow
-                      key={item.id}
-                      title={item.name}
-                      meta={[
-                        { label: "Cadence", value: item.cadence },
-                        {
-                          label: "Approval",
-                          value: item.approval_route.replaceAll("_", " ").toLowerCase(),
-                        },
-                        {
-                          label: "Connect",
-                          value:
-                            item.approval_route === "EMPLOYER_ONLY"
-                              ? "Usable"
-                              : "Unusable — create Employer only",
-                        },
-                      ]}
-                      actions={
-                        <>
+                <div className="policy-list-grid" role="table" aria-label="Existing policies">
+                  <div className="policy-list-grid-head" role="row">
+                    <span role="columnheader">Name</span>
+                    <span role="columnheader">Cadence</span>
+                    <span role="columnheader">Approval</span>
+                    <span role="columnheader">Edit</span>
+                    <span role="columnheader">Delete</span>
+                  </div>
+                  <ul className="policy-list-grid-body">
+                    {policies.data.map((item) => (
+                      <li key={item.id} className="policy-list-grid-row feature-record-row" role="row">
+                        <span className="feature-record-title policy-list-grid-name" role="cell">
+                          {item.name}
+                        </span>
+                        <span
+                          className="policy-list-grid-cell policy-list-grid-cadence"
+                          data-label="Cadence"
+                          role="cell"
+                        >
+                          {item.cadence}
+                        </span>
+                        <span
+                          className="policy-list-grid-cell policy-list-grid-approval"
+                          data-label="Approval"
+                          role="cell"
+                        >
+                          {formatFeatureCode(item.approval_route)}
+                        </span>
+                        <span className="policy-list-grid-action policy-list-grid-edit" role="cell">
                           <button
                             type="button"
                             className="ghost-ink"
@@ -1738,6 +1749,8 @@ export function Timesheets() {
                           >
                             {editingPolicyId === item.id ? "Editing" : "Edit"}
                           </button>
+                        </span>
+                        <span className="policy-list-grid-action policy-list-grid-delete" role="cell">
                           <button
                             type="button"
                             className="ghost-ink"
@@ -1753,11 +1766,11 @@ export function Timesheets() {
                           >
                             Delete
                           </button>
-                        </>
-                      }
-                    />
-                  ))}
-                </FeatureRecordList>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ) : (
                 !policies.isLoading && (
                   <p className="muted">No policies yet. Open Create policy to add one.</p>

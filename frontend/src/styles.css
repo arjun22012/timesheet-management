@@ -3870,3 +3870,119 @@ button.mapping-feature-button:hover,
     grid-template-columns: 1fr;
   }
 }
+
+/* Existing policies: enlarged dialog with one aligned grid row per policy. */
+.feature-dialog-panel.policy-list-dialog {
+  max-height: min(90vh, 56rem);
+  max-width: min(72rem, calc(100vw - 1.25rem));
+}
+.feature-dialog-panel.policy-list-dialog .feature-dialog-body {
+  max-height: calc(min(90vh, 56rem) - 5.5rem);
+  padding: 1.35rem 1.6rem 1.6rem;
+}
+.feature-dialog-panel.policy-list-dialog .feature-dialog-head {
+  padding: 1.35rem 1.6rem 1.1rem;
+}
+.feature-dialog-panel.policy-list-dialog .feature-dialog-title {
+  font-size: 1.45rem;
+}
+.policy-list-grid {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm, 0.45rem);
+  overflow: hidden;
+  width: 100%;
+}
+.policy-list-grid-head,
+.policy-list-grid-row {
+  align-items: center;
+  column-gap: 1rem;
+  display: grid;
+  grid-template-columns:
+    minmax(14rem, 2.4fr)
+    minmax(7.5rem, 0.85fr)
+    minmax(10rem, 1.15fr)
+    5.5rem
+    5.75rem;
+  padding: 0.95rem 1.2rem;
+}
+.policy-list-grid-head {
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold, 600);
+  letter-spacing: 0.01em;
+}
+.policy-list-grid-body {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.policy-list-grid-row {
+  background: transparent;
+  border-bottom: 1px solid var(--line);
+  margin: 0;
+  min-height: 3.35rem;
+  transition: background 140ms ease;
+}
+.policy-list-grid-row:last-child {
+  border-bottom: 0;
+}
+.policy-list-grid-row:hover {
+  background: var(--surface-muted);
+}
+.policy-list-grid-row .feature-record-title {
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+.policy-list-grid-cell {
+  color: var(--ink);
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  line-height: 1.35;
+  min-width: 0;
+}
+.policy-list-grid-action {
+  justify-self: start;
+}
+.policy-list-grid-action .ghost-ink {
+  min-width: 4.25rem;
+  padding-inline: 0.55rem;
+}
+@media (max-width: 820px) {
+  .policy-list-grid-head {
+    display: none;
+  }
+  .policy-list-grid-row {
+    align-items: start;
+    gap: 0.55rem 0.85rem;
+    grid-template-columns: 1fr auto auto;
+    grid-template-areas:
+      "name edit delete"
+      "cadence cadence cadence"
+      "approval approval approval";
+  }
+  .policy-list-grid-name {
+    grid-area: name;
+  }
+  .policy-list-grid-cadence {
+    grid-area: cadence;
+  }
+  .policy-list-grid-approval {
+    grid-area: approval;
+  }
+  .policy-list-grid-edit {
+    grid-area: edit;
+    justify-self: end;
+  }
+  .policy-list-grid-delete {
+    grid-area: delete;
+    justify-self: end;
+  }
+  .policy-list-grid-cell::before {
+    color: var(--ink-muted);
+    content: attr(data-label) ": ";
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+  }
+}
