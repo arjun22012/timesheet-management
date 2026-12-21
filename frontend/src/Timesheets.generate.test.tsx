@@ -90,7 +90,8 @@ describe("Timesheets generate dialog", () => {
     expect(screen.queryByText(/Signed in as/i)).not.toBeInTheDocument();
     expect(screen.getByRole("listitem", { name: "Generate timesheets" })).toBeInTheDocument();
     expect(screen.getByRole("listitem", { name: "Manage timesheets" })).toBeInTheDocument();
-    expect(screen.getByRole("listitem", { name: "Timing policy" })).toBeInTheDocument();
+    expect(screen.getByRole("listitem", { name: "Create policy" })).toBeInTheDocument();
+    expect(screen.getByRole("listitem", { name: "Existing policies" })).toBeInTheDocument();
     expect(screen.getByRole("listitem", { name: "Connect assignment" })).toBeInTheDocument();
     expect(screen.queryByRole("listitem", { name: "Overview" })).not.toBeInTheDocument();
     expect(screen.queryByRole("listitem", { name: "Project setups" })).not.toBeInTheDocument();

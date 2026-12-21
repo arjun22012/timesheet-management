@@ -82,7 +82,7 @@ function renderAt(path: string) {
   );
 }
 
-describe("Timesheets timing policy edit and delete", () => {
+describe("Timesheets timing policy split pop-outs", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.listTimesheets.mockResolvedValue([]);
@@ -101,10 +101,27 @@ describe("Timesheets timing policy edit and delete", () => {
     api.deleteTimesheetPolicy.mockResolvedValue(undefined);
   });
 
-  it("edits an existing policy through the same fields", async () => {
+  it("keeps create and existing policies in separate hub actions", async () => {
     renderAt("/timesheets");
-    fireEvent.click(await screen.findByRole("listitem", { name: "Timing policy" }));
+    expect(await screen.findByRole("listitem", { name: "Create policy" })).toBeInTheDocument();
+    expect(screen.getByRole("listitem", { name: "Existing policies" })).toBeInTheDocument();
+    expect(screen.queryByRole("listitem", { name: "Timing policy" })).not.toBeInTheDocument();
+  });
+
+  it("opens Create policy with only the create form", async () => {
+    renderAt("/timesheets");
+    fireEvent.click(await screen.findByRole("listitem", { name: "Create policy" }));
+    expect(await screen.findByRole("heading", { name: "Create policy" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Add policy/i })).toBeInTheDocument();
+    expect(screen.queryByText("Hover rows employer policy")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+  });
+
+  it("edits an existing policy inside Existing policies", async () => {
+    renderAt("/timesheets");
+    fireEvent.click(await screen.findByRole("listitem", { name: "Existing policies" }));
     expect(await screen.findByText("Hover rows employer policy")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add policy/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(await screen.findByRole("button", { name: "Save changes" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Updated policy" } });
@@ -123,20 +140,14 @@ describe("Timesheets timing policy edit and delete", () => {
     );
   });
 
-  it("confirms delete and calls the delete API", async () => {
+  it("confirms delete from Existing policies", async () => {
     renderAt("/timesheets");
-    fireEvent.click(await screen.findByRole("listitem", { name: "Timing policy" }));
+    fireEvent.click(await screen.findByRole("listitem", { name: "Existing policies" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     expect(await screen.findByRole("heading", { name: "Delete timing policy" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Delete policy" }));
     await waitFor(() =>
       expect(api.deleteTimesheetPolicy).toHaveBeenCalledWith("policy-1", "admin@example.com"),
     );
-  });
-
-  it("keeps Add policy available", async () => {
-    renderAt("/timesheets");
-    fireEvent.click(await screen.findByRole("listitem", { name: "Timing policy" }));
-    expect(await screen.findByRole("button", { name: /Add policy/i })).toBeInTheDocument();
   });
 });

@@ -563,7 +563,8 @@ export function Timesheets() {
   const needSheets = activeFeature === "manage" || activeFeature === "sheet" || Boolean(selectedId);
   const needGenerate = activeFeature === "generate" || activeFeature === "manage";
   const needPolicy =
-    activeFeature === "policy" ||
+    activeFeature === "policy-create" ||
+    activeFeature === "policy-list" ||
     activeFeature === "assignment" ||
     activeFeature === "generate";
 
@@ -983,9 +984,15 @@ export function Timesheets() {
           meta: sheets.data ? `${sheets.data.length} listed` : undefined,
         },
         {
-          id: "policy",
-          title: "Timing policy",
-          description: "Configure",
+          id: "policy-create",
+          title: "Create policy",
+          description: "Add",
+        },
+        {
+          id: "policy-list",
+          title: "Existing policies",
+          description: "Manage",
+          meta: policies.data ? `${policies.data.length} listed` : undefined,
         },
         {
           id: "assignment",
@@ -1012,7 +1019,7 @@ export function Timesheets() {
         meta: sheets.data ? `${sheets.data.length} listed` : undefined,
       },
     ];
-  }, [isAdmin, isEmployee, sheets.data]);
+  }, [isAdmin, isEmployee, policies.data, sheets.data]);
 
   if (!session) {
     return (
@@ -1488,14 +1495,12 @@ export function Timesheets() {
       {isAdmin && (
         <>
           <FeatureDialog
-            open={activeFeature === "policy"}
-            title="Timing policy"
-            description="Add a timing policy, or edit and delete existing ones."
+            open={activeFeature === "policy-create"}
+            title="Create policy"
+            description="Add a timing policy for Connect assignment and timesheet generation."
             onClose={() => {
-              if (policySavePending || deletePolicyMutation.isPending) return;
+              if (policyMutation.isPending) return;
               policyMutation.reset();
-              updatePolicyMutation.reset();
-              deletePolicyMutation.reset();
               resetPolicyForm();
               closeFeature();
             }}
@@ -1506,7 +1511,6 @@ export function Timesheets() {
                 event.preventDefault();
                 setPolicyFormError(null);
                 policyMutation.reset();
-                updatePolicyMutation.reset();
                 if (policyApprovalRoute !== "EMPLOYER_ONLY") {
                   setPolicyFormError(
                     "Client-only and dual approval routes are unavailable. Choose Employer only.",
@@ -1516,21 +1520,6 @@ export function Timesheets() {
                 const name = policyName.trim();
                 if (name.length < 2) {
                   setPolicyFormError("Enter a policy name (at least 2 characters).");
-                  return;
-                }
-                if (editingPolicyId) {
-                  const source = (policies.data ?? []).find((item) => item.id === editingPolicyId);
-                  if (!source) {
-                    setPolicyFormError("That policy is no longer available. Refresh and try again.");
-                    return;
-                  }
-                  updatePolicyMutation.mutate({
-                    id: editingPolicyId,
-                    name,
-                    cadence: policyCadence,
-                    approval_route: "EMPLOYER_ONLY",
-                    source,
-                  });
                   return;
                 }
                 policyMutation.mutate({
@@ -1581,52 +1570,139 @@ export function Timesheets() {
                 </select>
               </label>
               <p className="muted form-span">Employer only is the available approval route.</p>
-              {policyFormError || policyMutation.isError || updatePolicyMutation.isError ? (
+              {policyFormError || policyMutation.isError ? (
                 <p className="error form-span" role="alert">
-                  {policyFormError ||
-                    (updatePolicyMutation.error as Error | null)?.message ||
-                    (policyMutation.error as Error | null)?.message}
+                  {policyFormError || (policyMutation.error as Error | null)?.message}
                 </p>
               ) : null}
-              {policyMutation.isSuccess && !editingPolicyId ? (
+              {policyMutation.isSuccess ? (
                 <p className="muted form-span" role="status">
-                  Policy created. It appears under existing policies below and in Connect
+                  Policy created. Open Existing policies to review it, or continue in Connect
                   assignment.
                 </p>
               ) : null}
-              {updatePolicyMutation.isSuccess ? (
-                <p className="muted form-span" role="status">
-                  Policy updated.
-                </p>
-              ) : null}
-              <div className="button-row form-span">
-                <button type="submit" disabled={policySavePending}>
-                  {policySavePending
-                    ? editingPolicyId
-                      ? "Saving…"
-                      : "Adding policy…"
-                    : editingPolicyId
-                      ? "Save changes"
-                      : "Add policy (40h / 5d defaults)"}
-                </button>
-                {editingPolicyId ? (
+              <button type="submit" disabled={policyMutation.isPending}>
+                {policyMutation.isPending
+                  ? "Adding policy…"
+                  : "Add policy (40h / 5d defaults)"}
+              </button>
+            </form>
+          </FeatureDialog>
+
+          <FeatureDialog
+            open={activeFeature === "policy-list"}
+            title="Existing policies"
+            description="Edit or delete timing policies already in this workspace."
+            onClose={() => {
+              if (policySavePending || deletePolicyMutation.isPending) return;
+              updatePolicyMutation.reset();
+              deletePolicyMutation.reset();
+              resetPolicyForm();
+              closeFeature();
+            }}
+          >
+            {editingPolicyId ? (
+              <form
+                className="form-grid"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setPolicyFormError(null);
+                  updatePolicyMutation.reset();
+                  if (policyApprovalRoute !== "EMPLOYER_ONLY") {
+                    setPolicyFormError(
+                      "Client-only and dual approval routes are unavailable. Choose Employer only.",
+                    );
+                    return;
+                  }
+                  const name = policyName.trim();
+                  if (name.length < 2) {
+                    setPolicyFormError("Enter a policy name (at least 2 characters).");
+                    return;
+                  }
+                  const source = (policies.data ?? []).find((item) => item.id === editingPolicyId);
+                  if (!source) {
+                    setPolicyFormError("That policy is no longer available. Refresh and try again.");
+                    return;
+                  }
+                  updatePolicyMutation.mutate({
+                    id: editingPolicyId,
+                    name,
+                    cadence: policyCadence,
+                    approval_route: "EMPLOYER_ONLY",
+                    source,
+                  });
+                }}
+              >
+                <label className="field">
+                  <span>Name</span>
+                  <input
+                    name="name"
+                    required
+                    minLength={2}
+                    value={policyName}
+                    onChange={(event) => setPolicyName(event.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>Cadence</span>
+                  <select
+                    name="cadence"
+                    value={policyCadence}
+                    onChange={(event) => setPolicyCadence(event.target.value)}
+                  >
+                    <option value="WEEKLY">WEEKLY</option>
+                    <option value="BIWEEKLY">BIWEEKLY</option>
+                    <option value="MONTHLY">MONTHLY</option>
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Approval route</span>
+                  <select
+                    name="approval_route"
+                    value={policyApprovalRoute}
+                    onChange={(event) => setPolicyApprovalRoute(event.target.value)}
+                  >
+                    {APPROVAL_ROUTE_OPTIONS.map((option) => (
+                      <option
+                        key={option.value}
+                        value={option.value}
+                        disabled={option.disabled}
+                      >
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="muted form-span">Employer only is the available approval route.</p>
+                {policyFormError || updatePolicyMutation.isError ? (
+                  <p className="error form-span" role="alert">
+                    {policyFormError || (updatePolicyMutation.error as Error | null)?.message}
+                  </p>
+                ) : null}
+                {updatePolicyMutation.isSuccess ? (
+                  <p className="muted form-span" role="status">
+                    Policy updated.
+                  </p>
+                ) : null}
+                <div className="button-row form-span">
+                  <button type="submit" disabled={updatePolicyMutation.isPending}>
+                    {updatePolicyMutation.isPending ? "Saving…" : "Save changes"}
+                  </button>
                   <button
                     type="button"
                     className="secondary"
-                    disabled={policySavePending}
+                    disabled={updatePolicyMutation.isPending}
                     onClick={() => {
-                      policyMutation.reset();
                       updatePolicyMutation.reset();
                       resetPolicyForm();
                     }}
                   >
                     Cancel edit
                   </button>
-                ) : null}
-              </div>
-            </form>
-            <div className="feature-record-block" style={{ marginTop: "1.25rem" }}>
-              <p className="feature-dialog-section-label">Existing policies</p>
+                </div>
+              </form>
+            ) : null}
+            <div className="feature-record-block">
               {policies.isLoading ? <p className="muted">Loading policies…</p> : null}
               {policies.data?.length ? (
                 <FeatureRecordList>
@@ -1683,7 +1759,9 @@ export function Timesheets() {
                   ))}
                 </FeatureRecordList>
               ) : (
-                !policies.isLoading && <p className="muted">No policies yet.</p>
+                !policies.isLoading && (
+                  <p className="muted">No policies yet. Open Create policy to add one.</p>
+                )
               )}
             </div>
             <FeatureConfirmDialog
@@ -1732,7 +1810,7 @@ export function Timesheets() {
                 const selected = usablePolicies.find((item) => item.id === policyId);
                 if (!selected) {
                   setConnectFormError(
-                    "Choose an Employer only policy. Client-only policies are unusable (deprecated Client reviewer role). Create one under Timing policy.",
+                    "Choose an Employer only policy. Client-only policies are unusable (deprecated Client reviewer role). Create one under Create policy.",
                   );
                   return;
                 }
@@ -1804,12 +1882,12 @@ export function Timesheets() {
                     .slice(0, 2)
                     .map((item) => item.name)
                     .join(", ")}
-                  ). Create an Employer only policy under Timing policy, then connect.
+                  ). Create an Employer only policy under Create policy, then connect.
                 </p>
               ) : null}
               {!usablePolicies.length && !policies.isLoading ? (
                 <p className="error form-span" role="alert">
-                  No Employer only policies yet. Open Timing policy, create one with Approval
+                  No Employer only policies yet. Open Create policy, create one with Approval
                   route Employer only, then return here.
                 </p>
               ) : null}
