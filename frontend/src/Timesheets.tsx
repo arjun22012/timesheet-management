@@ -1498,7 +1498,9 @@ export function Timesheets() {
           <FeatureDialog
             open={activeFeature === "policy-create"}
             title="Create policy"
-            description="Add a timing policy for Connect assignment and timesheet generation."
+            description="Define how timesheets are scheduled and who approves them. Use this policy in Connect assignment, then generate timesheets."
+            wide
+            panelClassName="policy-create-dialog"
             onClose={() => {
               if (policyMutation.isPending) return;
               policyMutation.reset();
@@ -1507,7 +1509,7 @@ export function Timesheets() {
             }}
           >
             <form
-              className="form-grid"
+              className="policy-create"
               onSubmit={(event) => {
                 event.preventDefault();
                 setPolicyFormError(null);
@@ -1530,63 +1532,111 @@ export function Timesheets() {
                 });
               }}
             >
-              <label className="field">
-                <span>Name</span>
-                <input
-                  name="name"
-                  required
-                  minLength={2}
-                  value={policyName}
-                  onChange={(event) => setPolicyName(event.target.value)}
-                />
-              </label>
-              <label className="field">
-                <span>Cadence</span>
-                <select
-                  name="cadence"
-                  value={policyCadence}
-                  onChange={(event) => setPolicyCadence(event.target.value)}
-                >
-                  <option value="WEEKLY">WEEKLY</option>
-                  <option value="BIWEEKLY">BIWEEKLY</option>
-                  <option value="MONTHLY">MONTHLY</option>
-                </select>
-              </label>
-              <label className="field">
-                <span>Approval route</span>
-                <select
-                  name="approval_route"
-                  value={policyApprovalRoute}
-                  onChange={(event) => setPolicyApprovalRoute(event.target.value)}
-                >
-                  {APPROVAL_ROUTE_OPTIONS.map((option) => (
-                    <option
-                      key={option.value}
-                      value={option.value}
-                      disabled={option.disabled}
+              <div className="policy-create-scroll">
+                <section className="policy-create-section">
+                  <div className="policy-create-section-head">
+                    <h3>Identity</h3>
+                    <p>Give this policy a clear name so Connect assignment and Existing policies stay readable.</p>
+                  </div>
+                  <label className="policy-create-row">
+                    <span className="policy-create-label">Name</span>
+                    <input
+                      name="name"
+                      required
+                      minLength={2}
+                      placeholder="Example: Weekly employer policy"
+                      value={policyName}
+                      onChange={(event) => setPolicyName(event.target.value)}
+                    />
+                  </label>
+                </section>
+
+                <section className="policy-create-section">
+                  <div className="policy-create-section-head">
+                    <h3>Schedule</h3>
+                    <p>Choose how often employee timesheets are generated for this policy.</p>
+                  </div>
+                  <label className="policy-create-row">
+                    <span className="policy-create-label">Cadence</span>
+                    <select
+                      name="cadence"
+                      value={policyCadence}
+                      onChange={(event) => setPolicyCadence(event.target.value)}
                     >
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p className="muted form-span">Employer only is the available approval route.</p>
-              {policyFormError || policyMutation.isError ? (
-                <p className="error form-span" role="alert">
-                  {policyFormError || (policyMutation.error as Error | null)?.message}
-                </p>
-              ) : null}
-              {policyMutation.isSuccess ? (
-                <p className="muted form-span" role="status">
-                  Policy created. Open Existing policies to review it, or continue in Connect
-                  assignment.
-                </p>
-              ) : null}
-              <button type="submit" disabled={policyMutation.isPending}>
-                {policyMutation.isPending
-                  ? "Adding policy…"
-                  : "Add policy (40h / 5d defaults)"}
-              </button>
+                      <option value="WEEKLY">Weekly</option>
+                      <option value="BIWEEKLY">Biweekly</option>
+                      <option value="MONTHLY">Monthly</option>
+                    </select>
+                  </label>
+                </section>
+
+                <section className="policy-create-section">
+                  <div className="policy-create-section-head">
+                    <h3>Approval</h3>
+                    <p>Employer only is the available approval route for Connect assignment.</p>
+                  </div>
+                  <label className="policy-create-row">
+                    <span className="policy-create-label">Approval route</span>
+                    <select
+                      name="approval_route"
+                      value={policyApprovalRoute}
+                      onChange={(event) => setPolicyApprovalRoute(event.target.value)}
+                    >
+                      {APPROVAL_ROUTE_OPTIONS.map((option) => (
+                        <option
+                          key={option.value}
+                          value={option.value}
+                          disabled={option.disabled}
+                        >
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </section>
+
+                <section className="policy-create-section">
+                  <div className="policy-create-section-head">
+                    <h3>Defaults applied</h3>
+                    <p>New policies start with standard full-time defaults. You can refine later from Existing policies.</p>
+                  </div>
+                  <dl className="policy-create-summary">
+                    <div>
+                      <dt>Standard week</dt>
+                      <dd>40 hours / 5 days</dd>
+                    </div>
+                    <div>
+                      <dt>Time zone</dt>
+                      <dd>America/New_York</dd>
+                    </div>
+                    <div>
+                      <dt>Week starts</dt>
+                      <dd>Sunday</dd>
+                    </div>
+                    <div>
+                      <dt>Increment</dt>
+                      <dd>15 minutes</dd>
+                    </div>
+                  </dl>
+                </section>
+              </div>
+
+              <div className="policy-create-footer">
+                <button type="submit" disabled={policyMutation.isPending}>
+                  {policyMutation.isPending ? "Adding policy…" : "Add policy"}
+                </button>
+                {policyFormError || policyMutation.isError ? (
+                  <p className="error" role="alert">
+                    {policyFormError || (policyMutation.error as Error | null)?.message}
+                  </p>
+                ) : null}
+                {policyMutation.isSuccess ? (
+                  <p className="success-note" role="status">
+                    Policy created. Open Existing policies to review it, or continue in Connect
+                    assignment.
+                  </p>
+                ) : null}
+              </div>
             </form>
           </FeatureDialog>
 

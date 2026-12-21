@@ -112,7 +112,11 @@ describe("Timesheets timing policy split pop-outs", () => {
     renderAt("/timesheets");
     fireEvent.click(await screen.findByRole("listitem", { name: "Create policy" }));
     expect(await screen.findByRole("heading", { name: "Create policy" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Add policy/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Identity" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Schedule" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Approval" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Defaults applied" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add policy" })).toBeInTheDocument();
     expect(screen.queryByText("Hover rows employer policy")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   });

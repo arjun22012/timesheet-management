@@ -3871,6 +3871,132 @@ button.mapping-feature-button:hover,
   }
 }
 
+/* Create policy: organised enterprise form with aligned label/field rows. */
+.feature-dialog-panel.policy-create-dialog {
+  max-height: min(90vh, 56rem);
+  max-width: min(52rem, calc(100vw - 1.5rem));
+}
+.feature-dialog-panel.policy-create-dialog .feature-dialog-title,
+.feature-dialog-panel.policy-create-dialog .feature-dialog-head h2 {
+  color: var(--ink);
+  font-size: 1.7rem;
+  font-weight: 700;
+}
+.feature-dialog-panel.policy-create-dialog .feature-dialog-subtitle,
+.feature-dialog-panel.policy-create-dialog .feature-dialog-head p {
+  color: var(--ink);
+  font-size: 1.05rem;
+  line-height: 1.45;
+  max-width: 42rem;
+}
+.feature-dialog-panel.policy-create-dialog .feature-dialog-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.policy-create {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.policy-create-scroll {
+  align-content: start;
+  display: grid;
+  gap: 1rem;
+  min-height: 0;
+  overflow: auto;
+  padding: 1.2rem 1.45rem 1.25rem;
+}
+.policy-create-section {
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  display: grid;
+  gap: 0.95rem;
+  padding: 1.05rem 1.15rem 1.15rem;
+}
+.policy-create-section-head {
+  display: grid;
+  gap: 0.3rem;
+}
+.policy-create-section-head h3 {
+  color: var(--ink);
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  margin: 0;
+}
+.policy-create-section-head p {
+  color: var(--ink-muted);
+  font-size: 0.98rem;
+  line-height: 1.45;
+  margin: 0;
+  max-width: 40rem;
+}
+.policy-create-row {
+  align-items: center;
+  column-gap: 1.25rem;
+  display: grid;
+  grid-template-columns: minmax(9.5rem, 11.5rem) minmax(0, 1fr);
+  margin: 0;
+  row-gap: 0.45rem;
+}
+.policy-create-label {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1.35;
+}
+.feature-dialog-panel.policy-create-dialog .policy-create-row input,
+.feature-dialog-panel.policy-create-dialog .policy-create-row select {
+  color: var(--ink);
+  font-size: 1.02rem;
+  min-height: 2.75rem;
+  width: 100%;
+}
+.policy-create-summary {
+  display: grid;
+  gap: 0.85rem 1.25rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+.policy-create-summary dt {
+  color: var(--ink-muted);
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+.policy-create-summary dd {
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin: 0.2rem 0 0;
+}
+.policy-create-footer {
+  align-items: center;
+  background: var(--surface-elevated);
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  padding: 0.95rem 1.45rem 1.1rem;
+}
+.policy-create-footer .success-note,
+.policy-create-footer .muted,
+.policy-create-footer .error {
+  margin: 0;
+}
+@media (max-width: 720px) {
+  .policy-create-row {
+    grid-template-columns: 1fr;
+  }
+  .policy-create-summary {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Existing policies: enlarged dialog with one aligned grid row per policy. */
 .feature-dialog-panel.policy-list-dialog {
   max-height: min(90vh, 56rem);
