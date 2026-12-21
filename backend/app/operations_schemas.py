@@ -50,7 +50,10 @@ class ContactFields(OperationalBase):
 
     @field_validator("primary_contact_phone")
     @classmethod
-    def validate_primary_phone(cls, value: str) -> str:
+    def validate_primary_phone(cls, value: str | None) -> str | None:
+        # Reads may see a historical null phone. Create still requires a value.
+        if value is None:
+            return value
         if not PHONE_PATTERN.fullmatch(value):
             raise ValueError("phone must use E.164 format, for example +12025550100")
         return value
@@ -149,7 +152,7 @@ class ClientRead(ClientCreate):
 
     @field_validator("primary_contact_phone")
     @classmethod
-    def keep_stored_phone(cls, value: str | None) -> str | None:
+    def validate_primary_phone(cls, value: str | None) -> str | None:
         if value and not PHONE_PATTERN.fullmatch(value):
             raise ValueError("phone must use E.164 format, for example +12025550100")
         return value
@@ -552,7 +555,7 @@ class VendorRead(VendorCreate):
 
     @field_validator("primary_contact_phone")
     @classmethod
-    def keep_stored_phone(cls, value: str | None) -> str | None:
+    def validate_primary_phone(cls, value: str | None) -> str | None:
         if value and not PHONE_PATTERN.fullmatch(value):
             raise ValueError("phone must use E.164 format, for example +12025550100")
         return value

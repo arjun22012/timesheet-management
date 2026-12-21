@@ -1,10 +1,11 @@
 from pathlib import Path
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from app.models import Membership, MembershipStatus, Tenant, TenantStatus, User
+from app.models import Client, Membership, MembershipStatus, Tenant, TenantStatus, User, Vendor
 
 
 def seed_tenant(engine: Engine, slug: str, email: str) -> None:
@@ -431,3 +432,61 @@ def test_optional_ein_and_empty_project_stack(client: TestClient, engine: Engine
     )
     assert project.status_code == 201, project.text
     assert project.json()["technology_stack"] == []
+
+
+def test_list_parties_with_historical_null_phone(client: TestClient, engine: Engine) -> None:
+    """Listing must accept stored null phones left from earlier drafts."""
+    seed_tenant(engine, "null-phone", "owner@null-phone.example")
+    headers = {
+        "X-User-Email": "owner@null-phone.example",
+        "Idempotency-Key": "null-phone-client",
+    }
+    created_client = client.post(
+        "/api/v1/t/null-phone/clients",
+        json={"code": "NULLC", "legal_name": "Null Phone Client", **required_party_fields()},
+        headers=headers,
+    )
+    assert created_client.status_code == 201, created_client.text
+    created_vendor = client.post(
+        "/api/v1/t/null-phone/vendors",
+        json={"code": "NULLV", "legal_name": "Null Phone Vendor", **required_party_fields()},
+        headers={**headers, "Idempotency-Key": "null-phone-vendor"},
+    )
+    assert created_vendor.status_code == 201, created_vendor.text
+
+    with Session(engine) as db:
+        stored_client = db.get(Client, UUID(created_client.json()["id"]))
+        stored_vendor = db.get(Vendor, UUID(created_vendor.json()["id"]))
+        assert stored_client is not None
+        assert stored_vendor is not None
+        stored_client.primary_contact_phone = None
+        stored_vendor.primary_contact_phone = None
+        db.commit()
+
+    listed_clients = client.get(
+        "/api/v1/t/null-phone/clients",
+        headers={"X-User-Email": "owner@null-phone.example"},
+    )
+    listed_vendors = client.get(
+        "/api/v1/t/null-phone/vendors",
+        headers={"X-User-Email": "owner@null-phone.example"},
+    )
+    assert listed_clients.status_code == 200, listed_clients.text
+    assert listed_vendors.status_code == 200, listed_vendors.text
+    assert listed_clients.json()[0]["primary_contact_phone"] is None
+    assert listed_vendors.json()[0]["primary_contact_phone"] is None
+
+    missing_phone = client.post(
+        "/api/v1/t/null-phone/vendors",
+        json={
+            "code": "NEEDPH",
+            "legal_name": "Needs Phone Vendor",
+            **{
+                key: value
+                for key, value in required_party_fields().items()
+                if key != "primary_contact_phone"
+            },
+        },
+        headers={**headers, "Idempotency-Key": "null-phone-missing"},
+    )
+    assert missing_phone.status_code == 422, missing_phone.text
