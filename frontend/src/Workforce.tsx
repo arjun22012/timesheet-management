@@ -10,7 +10,6 @@ import {
   attachIdentityDocument,
   confirmDocumentExpiry,
   createProject,
-  createWorker,
   deleteProject,
   deleteWorker,
   getProjectDeleteImpact,
@@ -72,27 +71,6 @@ function isFormFillableKey(key: string): key is (typeof FORM_FILLABLE_KEYS)[numb
 }
 
 const phone = z.string().regex(/^\+[1-9]\d{7,14}$/, "Use E.164 format").or(z.literal(""));
-const workerSchema = z.object({
-  employee_number: z.string().min(2),
-  legal_first_name: z.string().min(1),
-  legal_last_name: z.string().min(1),
-  preferred_name: z.string(),
-  work_email: z.email(),
-  phone,
-  technology_skills_text: z.string().min(1),
-  university: z.string(),
-  status: z.enum(["DRAFT", "ACTIVE", "INACTIVE"]),
-  address_line1: z.string().min(3),
-  address_line2: z.string(),
-  city: z.string().min(2),
-  region: z.string(),
-  postal_code: z.string().min(2),
-  country: z.string().regex(/^[A-Za-z]{2}$/),
-  passport_number: z.string().min(4),
-  passport_expiry_date: z.string(),
-  visa_status: z.string().min(2),
-  visa_expiry_date: z.string(),
-});
 const projectSchema = z
   .object({
     client_id: z.uuid().or(z.literal("")),
@@ -133,7 +111,6 @@ const assignmentSchema = z
     path: ["end_date"],
   });
 
-type WorkerForm = z.infer<typeof workerSchema>;
 type ProjectForm = z.infer<typeof projectSchema>;
 type AssignmentForm = z.infer<typeof assignmentSchema>;
 
@@ -175,129 +152,6 @@ function FormSection({
       {beforeGrid}
       <div className="form-grid">{children}</div>
     </section>
-  );
-}
-
-const PASSPORT_PHOTO_KEYS = ["passport_number", "passport_expiry_date"] as const;
-const VISA_PHOTO_KEYS = ["visa_status", "visa_expiry_date"] as const;
-
-type PhotoEntryMode = "locked" | "filled" | "manual";
-
-function TravelDocPhotoScan({
-  documentType,
-  entryMode,
-  onFilled,
-  onFetchFailed,
-  onUnlockManual,
-  getCurrentFieldValue,
-}: {
-  documentType: "PASSPORT" | "VISA";
-  entryMode: PhotoEntryMode;
-  onFilled: (fields: IdentityProposedFields, coreFilled: boolean) => void;
-  onFetchFailed: (reason: string) => void;
-  onUnlockManual: () => void;
-  getCurrentFieldValue: (key: string) => string | undefined;
-}) {
-  const [fileName, setFileName] = useState<string | null>(null);
-  const [filledLabels, setFilledLabels] = useState<string[]>([]);
-  const coreKeys = documentType === "PASSPORT" ? PASSPORT_PHOTO_KEYS : VISA_PHOTO_KEYS;
-  const mutation = useMutation({
-    mutationFn: (file: File) => scanIdentityDocument(documentType, file),
-    onSuccess: (result) => {
-      const fields = result.extraction?.proposed_fields ?? {};
-      const applied: IdentityProposedFields = {};
-      const labels: string[] = [];
-      for (const [key, value] of Object.entries(fields)) {
-        if (!value) continue;
-        if (!isFormFillableKey(key)) continue;
-        const current = getCurrentFieldValue(key)?.trim() ?? "";
-        if (current) continue;
-        applied[key] = value;
-        labels.push(FIELD_LABELS[key] ?? key);
-      }
-      const coreFilled = coreKeys.some((key) => Boolean(applied[key] || fields[key]));
-      // Prefer applying extracted core values even when we tracked them via fields.
-      for (const key of coreKeys) {
-        const value = fields[key];
-        if (!value) continue;
-        const current = getCurrentFieldValue(key)?.trim() ?? "";
-        if (current) continue;
-        applied[key] = value;
-        if (!labels.includes(FIELD_LABELS[key] ?? key)) {
-          labels.push(FIELD_LABELS[key] ?? key);
-        }
-      }
-      setFilledLabels(labels);
-      if (!coreFilled) {
-        onFetchFailed("Could not read passport/visa details from this image.");
-        onFilled(applied, false);
-        return;
-      }
-      onFilled(applied, true);
-    },
-    onError: (error) => {
-      setFilledLabels([]);
-      onFetchFailed(error.message || "Photo extraction failed.");
-    },
-  });
-
-  const title = documentType === "PASSPORT" ? "Passport photo" : "Visa photo";
-  const hint =
-    documentType === "PASSPORT"
-      ? "Required: upload a passport photo to fill number and expiry (names/country when present)."
-      : "Required: upload a visa photo to fill status and expiry.";
-
-  return (
-    <div className="photo-scan-card">
-      <div className="photo-scan-heading">
-        <strong>{title}</strong>
-        <p className="muted">{hint}</p>
-      </div>
-      <label className="photo-scan-input">
-        <span>{mutation.isPending ? "Reading document…" : `Choose ${title.toLowerCase()}`}</span>
-        <input
-          type="file"
-          accept=".pdf,.jpg,.jpeg,.png,image/*"
-          capture="environment"
-          disabled={mutation.isPending}
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (!file) return;
-            setFileName(file.name);
-            setFilledLabels([]);
-            mutation.mutate(file);
-            // Allow re-selecting the same file later.
-            event.target.value = "";
-          }}
-        />
-      </label>
-      {fileName && <p className="muted">Selected: {fileName}</p>}
-      {mutation.isPending && <p className="muted">Extracting fields from image…</p>}
-      {entryMode === "filled" && filledLabels.length > 0 && (
-        <p className="success-note" role="status">
-          Filled from photo: {filledLabels.join(", ")}. Those fields stay locked — re-scan to replace.
-        </p>
-      )}
-      {(entryMode === "manual" || (mutation.isSuccess && filledLabels.length === 0) || mutation.isError) && (
-        <div className="photo-scan-fallback">
-          {(mutation.isError || (mutation.isSuccess && entryMode !== "filled")) && (
-            <p className="error" role="alert">
-              {mutation.error?.message ||
-                "Could not fetch details from this photo. Enter them manually or try another image."}
-            </p>
-          )}
-          {entryMode !== "manual" ? (
-            <button type="button" className="ghost-ink" onClick={onUnlockManual}>
-              Enter {documentType === "PASSPORT" ? "passport" : "visa"} details manually
-            </button>
-          ) : (
-            <p className="success-note" role="status">
-              Manual entry unlocked for {documentType === "PASSPORT" ? "passport" : "visa"} fields.
-            </p>
-          )}
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -632,50 +486,6 @@ function EmployeeOnboarding() {
     queryFn: listProjects,
     enabled: canManageWorkers && needProjects,
   });
-  const [passportEntry, setPassportEntry] = useState<PhotoEntryMode>("locked");
-  const [visaEntry, setVisaEntry] = useState<PhotoEntryMode>("locked");
-  const form = useForm<WorkerForm>({
-    resolver: zodResolver(workerSchema),
-    defaultValues: {
-      status: "DRAFT",
-      preferred_name: "",
-      phone: "",
-      university: "",
-      technology_skills_text: "General",
-      address_line1: "1 Main Street",
-      address_line2: "",
-      city: "New York",
-      region: "NY",
-      postal_code: "10001",
-      country: "US",
-      passport_number: "PENDING",
-      passport_expiry_date: "",
-      visa_status: "PENDING",
-      visa_expiry_date: "",
-    },
-  });
-  const passportLocked = passportEntry !== "manual";
-  const visaLocked = visaEntry !== "manual";
-  const createMutation = useMutation({
-    mutationFn: (value: WorkerForm) =>
-      createWorker({
-        ...value,
-        technology_skills: value.technology_skills_text
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean),
-        technology_skills_text: undefined,
-        passport_expiry_date: value.passport_expiry_date || null,
-        visa_expiry_date: value.visa_expiry_date || null,
-      }),
-    onSuccess: () => {
-      form.reset();
-      setPassportEntry("locked");
-      setVisaEntry("locked");
-      queryClient.invalidateQueries({ queryKey: ["acme-demo", "workers"] });
-      setActiveFeature("list");
-    },
-  });
   const editForm = useForm<{
     employee_number: string;
     legal_first_name: string;
@@ -730,10 +540,6 @@ function EmployeeOnboarding() {
     },
   });
   const pendingDeleteWorker = workers.data?.find((item) => item.id === pendingDeleteWorkerId);
-  const openCreateEmployee = () => {
-    setEditingWorkerId(null);
-    setActiveFeature("profile");
-  };
   const openEditEmployee = (id: string) => {
     const item = workers.data?.find((row: Worker) => row.id === id);
     if (!item) return;
@@ -846,8 +652,6 @@ function EmployeeOnboarding() {
         {!workers.isLoading && (
           <FeatureManageableRecords
             label="Current employees"
-            addLabel="Add employee"
-            onAdd={openCreateEmployee}
             onEdit={openEditEmployee}
             onDelete={setPendingDeleteWorkerId}
             busyId={deleteWorkerMutation.isPending ? pendingDeleteWorkerId : null}
@@ -942,201 +746,6 @@ function EmployeeOnboarding() {
           }
         }}
       />
-
-      <FeatureDialog
-        open={activeFeature === "profile"}
-        title="Add employee"
-        onClose={() => setActiveFeature("list")}
-        wide
-      >
-      <form
-        className="onboarding-stack"
-        onSubmit={form.handleSubmit((value) => createMutation.mutate(value))}
-      >
-        <FormSection
-          title="Add employee"
-        >
-          <Field label="Employee number">
-            <input {...form.register("employee_number")} data-testid="worker-employee-number" />
-          </Field>
-          <Field label="Status">
-            <select {...form.register("status")}>
-              <option value="DRAFT">Draft</option>
-              <option value="ACTIVE">Active</option>
-              <option value="INACTIVE">Inactive</option>
-            </select>
-          </Field>
-          <Field label="Legal first name">
-            <input {...form.register("legal_first_name")} data-testid="worker-first-name" />
-          </Field>
-          <Field label="Legal last name">
-            <input {...form.register("legal_last_name")} data-testid="worker-last-name" />
-          </Field>
-          <Field label="Preferred name">
-            <input {...form.register("preferred_name")} />
-          </Field>
-          <Field label="Work email">
-            <input {...form.register("work_email")} type="email" data-testid="worker-email" />
-          </Field>
-          <Field label="Phone (E.164)" error={form.formState.errors.phone?.message}>
-            <input {...form.register("phone")} placeholder="+12025550100" />
-          </Field>
-          <Field label="Technology skills (comma-separated)">
-            <input {...form.register("technology_skills_text")} />
-          </Field>
-          <Field label="University">
-            <input {...form.register("university")} />
-          </Field>
-        </FormSection>
-
-        <details className="enrich-details gft-surface card form-section">
-          <summary>More details (address and travel documents)</summary>
-          <p className="muted enrich-details-hint">
-            Optional for draft. Passport and visa stay locked until a photo fills them — unlock
-            manual entry if extraction fails. Defaults are PENDING until enriched.
-          </p>
-          <div className="photo-scan-row" role="group" aria-label="Travel document photos">
-            <TravelDocPhotoScan
-              documentType="PASSPORT"
-              entryMode={passportEntry}
-              getCurrentFieldValue={(key) =>
-                isFormFillableKey(key) ? form.getValues(key) : undefined
-              }
-              onFilled={(fields, coreFilled) => {
-                for (const [key, value] of Object.entries(fields)) {
-                  if (!isFormFillableKey(key) || !value) continue;
-                  form.setValue(key, value, { shouldDirty: true, shouldValidate: true });
-                }
-                if (coreFilled) setPassportEntry("filled");
-              }}
-              onFetchFailed={() => {
-                if (passportEntry !== "manual") setPassportEntry("locked");
-              }}
-              onUnlockManual={() => setPassportEntry("manual")}
-            />
-            <TravelDocPhotoScan
-              documentType="VISA"
-              entryMode={visaEntry}
-              getCurrentFieldValue={(key) =>
-                isFormFillableKey(key) ? form.getValues(key) : undefined
-              }
-              onFilled={(fields, coreFilled) => {
-                for (const [key, value] of Object.entries(fields)) {
-                  if (!isFormFillableKey(key) || !value) continue;
-                  form.setValue(key, value, { shouldDirty: true, shouldValidate: true });
-                }
-                if (coreFilled) setVisaEntry("filled");
-              }}
-              onFetchFailed={() => {
-                if (visaEntry !== "manual") setVisaEntry("locked");
-              }}
-              onUnlockManual={() => setVisaEntry("manual")}
-            />
-          </div>
-          <div className="form-grid">
-            <Field label="Address line 1">
-              <input {...form.register("address_line1")} />
-            </Field>
-            <Field label="Address line 2">
-              <input {...form.register("address_line2")} />
-            </Field>
-            <Field label="City">
-              <input {...form.register("city")} />
-            </Field>
-            <Field label="State">
-              <input {...form.register("region")} placeholder="NY" maxLength={2} />
-            </Field>
-            <Field label="ZIP code">
-              <input {...form.register("postal_code")} />
-            </Field>
-            <Field label="Country (ISO-2)">
-              <input {...form.register("country")} maxLength={2} />
-            </Field>
-            <Field
-              label={
-                passportLocked
-                  ? passportEntry === "filled"
-                    ? "Passport number (from photo · locked)"
-                    : "Passport number (upload photo or PENDING)"
-                  : "Passport number (manual)"
-              }
-            >
-              <input
-                {...form.register("passport_number")}
-                autoComplete="off"
-                readOnly={passportLocked}
-                className={passportLocked ? "field-locked" : undefined}
-                placeholder={passportLocked ? "PENDING until photo or unlock" : undefined}
-              />
-            </Field>
-            <Field
-              label={
-                passportLocked
-                  ? passportEntry === "filled"
-                    ? "Passport expiry (from photo · locked)"
-                    : "Passport expiry (upload photo)"
-                  : "Passport expiry (manual)"
-              }
-            >
-              <input
-                {...form.register("passport_expiry_date")}
-                type="date"
-                readOnly={passportLocked}
-                className={passportLocked ? "field-locked" : undefined}
-              />
-            </Field>
-            <Field
-              label={
-                visaLocked
-                  ? visaEntry === "filled"
-                    ? "Visa status (from photo · locked)"
-                    : "Visa status (upload photo or PENDING)"
-                  : "Visa status (manual)"
-              }
-            >
-              <input
-                {...form.register("visa_status")}
-                readOnly={visaLocked}
-                className={visaLocked ? "field-locked" : undefined}
-                placeholder={visaLocked ? "PENDING until photo or unlock" : undefined}
-              />
-            </Field>
-            <Field
-              label={
-                visaLocked
-                  ? visaEntry === "filled"
-                    ? "Visa expiry (from photo · locked)"
-                    : "Visa expiry (upload photo)"
-                  : "Visa expiry (manual)"
-              }
-            >
-              <input
-                {...form.register("visa_expiry_date")}
-                type="date"
-                readOnly={visaLocked}
-                className={visaLocked ? "field-locked" : undefined}
-              />
-            </Field>
-          </div>
-        </details>
-
-        <div className="gft-surface card form-actions">
-          {createMutation.error && (
-            <p className="error" role="alert">
-              {createMutation.error.message}
-            </p>
-          )}
-          {createMutation.isSuccess && (
-            <p className="success-note" role="status">
-              Employee created. Continue with document upload and allocation below.
-            </p>
-          )}
-          <button type="submit" disabled={createMutation.isPending} data-testid="worker-submit">
-            {createMutation.isPending ? "Saving employee…" : "Save employee profile"}
-          </button>
-        </div>
-      </form>
-      </FeatureDialog>
 
       <FeatureDialog
         open={activeFeature === "allocate"}

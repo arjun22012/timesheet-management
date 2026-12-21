@@ -17,6 +17,7 @@ import {
   type StaffMember,
   type Worker,
 } from "./api";
+import { AddEmployeeDialog } from "./AddEmployeeDialog";
 import { useAuth } from "./auth";
 import { permissionsForSession } from "./authSession";
 import {
@@ -279,6 +280,7 @@ export function Employee360() {
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [lastInviteEmail, setLastInviteEmail] = useState<string | null>(null);
   const [hrNotice, setHrNotice] = useState<string | null>(null);
+  const [addEmployeeOpen, setAddEmployeeOpen] = useState(false);
 
   const staff = useQuery({
     queryKey: ["employee-360", "staff", email, session?.tenantSlug],
@@ -601,6 +603,20 @@ export function Employee360() {
         <div className="form-section-heading">
           <h2>Directory</h2>
         </div>
+        {canManageHr && (
+          <div className="feature-dialog-toolbar feature-grid-toolbar">
+            <button
+              type="button"
+              className="ghost-ink"
+              onClick={() => {
+                setSelected(null);
+                setAddEmployeeOpen(true);
+              }}
+            >
+              Add employee
+            </button>
+          </div>
+        )}
         <div className="form-grid" style={{ marginBottom: "0.75rem" }}>
           <label className="field form-span">
             <span>Search</span>
@@ -617,7 +633,11 @@ export function Employee360() {
         {!listLoading && filteredPeople.length === 0 && (
           <p className="muted">
             No people yet.{" "}
-            {canInvite ? "Use Invite person to create the first membership." : "Ask an admin to invite users."}
+            {canManageHr
+              ? "Use Add employee to create a workforce profile, or Invite person to create a login."
+              : canInvite
+                ? "Use Invite person to create the first membership."
+                : "Ask an admin to invite users."}
           </p>
         )}
         {filteredPeople.length > 0 && (
@@ -640,6 +660,16 @@ export function Employee360() {
           </p>
         )}
       </div>
+
+      <AddEmployeeDialog
+        open={addEmployeeOpen && canManageHr}
+        onClose={() => setAddEmployeeOpen(false)}
+        onCreated={() => {
+          setNotice("Employee created. Assign them to a project in Workforce.");
+          void queryClient.invalidateQueries({ queryKey: ["employee-360", "workers"] });
+          void queryClient.invalidateQueries({ queryKey: ["employee-360", "staff"] });
+        }}
+      />
 
       <FeatureDialog
         open={activeFeature === "invite" && canInvite}
