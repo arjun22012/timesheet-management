@@ -548,3 +548,55 @@ def test_vendor_contract_dates_are_optional(client: TestClient, engine: Engine) 
     assert patched.json()["contract_start_date"] is None
     assert patched.json()["contract_end_date"] is None
     assert patched.json()["notes"] == "dates stay optional"
+
+
+def test_vendor_support_portal_url_is_optional(client: TestClient, engine: Engine) -> None:
+    """Vendor create and edit succeed when Support portal URL is left blank."""
+    seed_tenant(engine, "blank-portal", "owner@blank-portal.example")
+    headers = {
+        "X-User-Email": "owner@blank-portal.example",
+        "Idempotency-Key": "blank-portal-omit",
+    }
+    omitted = client.post(
+        "/api/v1/t/blank-portal/vendors",
+        json={"code": "NOPORT", "legal_name": "No Portal Vendor", **required_party_fields()},
+        headers=headers,
+    )
+    assert omitted.status_code == 201, omitted.text
+    assert omitted.json()["support_portal_url"] is None
+
+    nulled = client.post(
+        "/api/v1/t/blank-portal/vendors",
+        json={
+            "code": "NULLPT",
+            "legal_name": "Null Portal Vendor",
+            "support_portal_url": None,
+            **required_party_fields(),
+        },
+        headers={**headers, "Idempotency-Key": "blank-portal-null"},
+    )
+    assert nulled.status_code == 201, nulled.text
+    assert nulled.json()["support_portal_url"] is None
+
+    blank = client.post(
+        "/api/v1/t/blank-portal/vendors",
+        json={
+            "code": "BLANKPT",
+            "legal_name": "Blank Portal Vendor",
+            "support_portal_url": "",
+            **required_party_fields(),
+        },
+        headers={**headers, "Idempotency-Key": "blank-portal-empty"},
+    )
+    assert blank.status_code == 201, blank.text
+    vendor_id = blank.json()["id"]
+    assert blank.json()["support_portal_url"] is None
+
+    patched = client.patch(
+        f"/api/v1/t/blank-portal/vendors/{vendor_id}",
+        json={"support_portal_url": "", "notes": "portal stays optional"},
+        headers={"X-User-Email": "owner@blank-portal.example"},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["support_portal_url"] is None
+    assert patched.json()["notes"] == "portal stays optional"

@@ -1310,8 +1310,15 @@ export function VendorsPage() {
           <Field label="Support phone">
             <input {...form.register("support_phone")} />
           </Field>
-          <Field label="Support portal URL">
-            <input {...form.register("support_portal_url")} type="url" />
+          <Field
+            label="Support portal URL (optional)"
+            error={form.formState.errors.support_portal_url?.message}
+          >
+            <input
+              {...form.register("support_portal_url")}
+              type="url"
+              data-testid="vendor-support-portal"
+            />
           </Field>
           <Field label="Escalation contact name">
             <input {...form.register("escalation_contact_name")} />
