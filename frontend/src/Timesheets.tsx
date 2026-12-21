@@ -284,36 +284,66 @@ function Editor({
   );
 
   return (
-    <div className="timesheet-editor">
-      <div className="panel-header">
-        <div>
-          <dl className="feature-record-meta timesheet-editor-meta">
-            <div className="feature-record-meta-item">
-              <dt>Hours</dt>
+    <div className="timesheet-entry">
+      <div className="timesheet-entry-scroll">
+        <section className="timesheet-entry-section">
+          <div className="timesheet-entry-section-head">
+            <h3>Timesheet details</h3>
+            <p>Period, employee, and current status for this sheet.</p>
+          </div>
+          <dl className="timesheet-entry-meta">
+            <div>
+              <dt>Period</dt>
+              <dd>
+                {sheet.period_start} – {sheet.period_end}
+              </dd>
+            </div>
+            <div>
+              <dt>Employee</dt>
+              <dd>{sheet.employee_name || "—"}</dd>
+            </div>
+            <div>
+              <dt>Status</dt>
+              <dd>{statusLabel(sheet.status)}</dd>
+            </div>
+            {sheet.employee_number ? (
+              <div>
+                <dt>Employee ID</dt>
+                <dd>{sheet.employee_number}</dd>
+              </div>
+            ) : null}
+            {sheet.department ? (
+              <div>
+                <dt>Department</dt>
+                <dd>{sheet.department}</dd>
+              </div>
+            ) : null}
+            <div>
+              <dt>Total hours</dt>
               <dd>{hoursFromMinutes(liveTotal)}</dd>
             </div>
           </dl>
-        </div>
-      </div>
+        </section>
 
-      <div className="entry-fill-wrap">
-        <table className="entry-fill-grid entry-fill-grid-hours">
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Hours</th>
-            </tr>
-          </thead>
-          <tbody>
-            {displayRows.map((entry, index) => (
-              <tr key={entry.work_date}>
-                <td>
-                  <div className="entry-date-cell">
-                    <strong>{weekdayLabel(entry.work_date)}</strong>
-                    <span className="muted">{entry.work_date}</span>
-                  </div>
-                </td>
-                <td>
+        <section className="timesheet-entry-section">
+          <div className="timesheet-entry-section-head">
+            <h3>Daily hours</h3>
+            <p>
+              {editable
+                ? "Enter hours for each weekday in this period, then save a draft."
+                : "Hours recorded for each weekday in this period."}
+            </p>
+          </div>
+          {displayRows.length === 0 ? (
+            <p className="muted" role="status">
+              No day rows yet for this period. Enter hours for weekdays below, then save draft.
+            </p>
+          ) : (
+            <div className="timesheet-hours-grid" role="group" aria-label="Daily hours">
+              {displayRows.map((entry, index) => (
+                <div className="timesheet-hours-day" key={entry.work_date}>
+                  <span className="timesheet-hours-weekday">{weekdayLabel(entry.work_date)}</span>
+                  <span className="timesheet-hours-date">{entry.work_date}</span>
                   {editable ? (
                     <input
                       type="number"
@@ -325,103 +355,115 @@ function Editor({
                       onChange={(event) => updateHours(index, event.target.value)}
                     />
                   ) : (
-                    hoursFromMinutes(
-                      entry.regular_minutes + entry.overtime_minutes + entry.other_minutes,
-                    )
+                    <span className="timesheet-hours-value">
+                      {hoursFromMinutes(
+                        entry.regular_minutes + entry.overtime_minutes + entry.other_minutes,
+                      )}
+                    </span>
                   )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
-      <div className="feature-record-block">
-        <p className="feature-dialog-section-label">PDF attachment (optional)</p>
-        {documents.data && documents.data.length > 0 ? (
-          <ul className="timesheet-attachment-list">
-            {documents.data.map((doc) => (
-              <li key={doc.id}>
-                {doc.filename}{" "}
-                <span className="muted">({Math.max(1, Math.round(doc.byte_size / 1024))} KB)</span>
-                {editable ? (
-                  <label className="field timesheet-replace-file">
-                    <span>Replace PDF</span>
-                    <input
-                      type="file"
-                      accept=".pdf,application/pdf"
-                      aria-label={`Replace ${doc.filename}`}
-                      onChange={(event) => {
-                        const input = event.target;
-                        const file = input.files?.[0];
-                        setUploadNotice(null);
-                        setClientUploadError(null);
-                        if (!file) return;
-                        if (!isPdfFile(file)) {
-                          setClientUploadError("Only PDF files are accepted for timesheet attachments");
-                          input.value = "";
-                          return;
-                        }
-                        const sizeError = uploadSizeError(file);
-                        if (sizeError) {
-                          setClientUploadError(sizeError);
-                          input.value = "";
-                          return;
-                        }
-                        replaceDoc.mutate(
-                          { documentId: doc.id, file },
-                          {
-                            onSettled: () => {
-                              input.value = "";
+        <section className="timesheet-entry-section">
+          <div className="timesheet-entry-section-head">
+            <h3>PDF attachment</h3>
+            <p>Optional supporting PDF, under 5 MB.</p>
+          </div>
+          {documents.data && documents.data.length > 0 ? (
+            <ul className="timesheet-attachment-list">
+              {documents.data.map((doc) => (
+                <li key={doc.id}>
+                  <div className="timesheet-attachment-copy">
+                    <strong>{doc.filename}</strong>
+                    <span className="muted">
+                      {Math.max(1, Math.round(doc.byte_size / 1024))} KB
+                    </span>
+                  </div>
+                  {editable ? (
+                    <label className="timesheet-replace-file">
+                      <span>Replace PDF</span>
+                      <input
+                        type="file"
+                        accept=".pdf,application/pdf"
+                        aria-label={`Replace ${doc.filename}`}
+                        onChange={(event) => {
+                          const input = event.target;
+                          const file = input.files?.[0];
+                          setUploadNotice(null);
+                          setClientUploadError(null);
+                          if (!file) return;
+                          if (!isPdfFile(file)) {
+                            setClientUploadError(
+                              "Only PDF files are accepted for timesheet attachments",
+                            );
+                            input.value = "";
+                            return;
+                          }
+                          const sizeError = uploadSizeError(file);
+                          if (sizeError) {
+                            setClientUploadError(sizeError);
+                            input.value = "";
+                            return;
+                          }
+                          replaceDoc.mutate(
+                            { documentId: doc.id, file },
+                            {
+                              onSettled: () => {
+                                input.value = "";
+                              },
                             },
-                          },
-                        );
-                      }}
-                    />
-                  </label>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="muted">No PDF attached yet.</p>
-        )}
-        {editable ? (
-          <label className="field">
-            <span>Attach PDF (under 5 MB)</span>
-            <input
-              type="file"
-              accept=".pdf,application/pdf"
-              onChange={(event) => {
-                const input = event.target;
-                const file = input.files?.[0];
-                setUploadNotice(null);
-                setClientUploadError(null);
-                if (!file) return;
-                if (!isPdfFile(file)) {
-                  setClientUploadError("Only PDF files are accepted for timesheet attachments");
-                  input.value = "";
-                  return;
-                }
-                const sizeError = uploadSizeError(file);
-                if (sizeError) {
-                  setClientUploadError(sizeError);
-                  input.value = "";
-                  return;
-                }
-                upload.mutate(file, {
-                  onSettled: () => {
+                          );
+                        }}
+                      />
+                    </label>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">No PDF attached yet.</p>
+          )}
+          {editable ? (
+            <label className="timesheet-attach-file">
+              <span>Attach PDF</span>
+              <input
+                type="file"
+                accept=".pdf,application/pdf"
+                aria-label="Attach PDF (under 5 MB)"
+                onChange={(event) => {
+                  const input = event.target;
+                  const file = input.files?.[0];
+                  setUploadNotice(null);
+                  setClientUploadError(null);
+                  if (!file) return;
+                  if (!isPdfFile(file)) {
+                    setClientUploadError("Only PDF files are accepted for timesheet attachments");
                     input.value = "";
-                  },
-                });
-              }}
-            />
-          </label>
-        ) : null}
+                    return;
+                  }
+                  const sizeError = uploadSizeError(file);
+                  if (sizeError) {
+                    setClientUploadError(sizeError);
+                    input.value = "";
+                    return;
+                  }
+                  upload.mutate(file, {
+                    onSettled: () => {
+                      input.value = "";
+                    },
+                  });
+                }}
+              />
+            </label>
+          ) : null}
+        </section>
       </div>
 
-      {editable && (
-        <div className="button-row">
+      {editable ? (
+        <div className="timesheet-entry-footer">
           <button type="button" onClick={() => save.mutate()} disabled={save.isPending}>
             {save.isPending ? "Saving…" : "Save draft"}
           </button>
@@ -431,16 +473,25 @@ function Editor({
             disabled={submit.isPending || !draftReady}
             title={!draftReady ? "Save a populated draft before submitting" : undefined}
           >
-            {submit.isPending ? "Submitting…" : "Submit timesheet"}
+            {submit.isPending ? "Submitting…" : "Submit"}
           </button>
+          {uploadNotice ? <p className="success-note">{uploadNotice}</p> : null}
+          {(save.error || submit.error || upload.error || replaceDoc.error || clientUploadError) && (
+            <p className="error" role="alert">
+              {clientUploadError ||
+                (save.error || submit.error || upload.error || replaceDoc.error)?.message}
+            </p>
+          )}
         </div>
-      )}
-      {uploadNotice && <p className="success-note">{uploadNotice}</p>}
-
-      {(save.error || submit.error || upload.error || replaceDoc.error || clientUploadError) && (
-        <p className="error" role="alert">
-          {clientUploadError || (save.error || submit.error || upload.error || replaceDoc.error)?.message}
-        </p>
+      ) : (
+        <>
+          {uploadNotice ? <p className="success-note">{uploadNotice}</p> : null}
+          {(upload.error || replaceDoc.error || clientUploadError) && (
+            <p className="error" role="alert">
+              {clientUploadError || (upload.error || replaceDoc.error)?.message}
+            </p>
+          )}
+        </>
       )}
     </div>
   );
@@ -1350,7 +1401,7 @@ export function Timesheets() {
         }
         description={
           selected.data
-            ? `${selected.data.employee_name} — ${statusLabel(selected.data.status)}`
+            ? `${selected.data.employee_name} — ${statusLabel(selected.data.status)}. Enter weekday hours, attach an optional PDF, then save or submit.`
             : selected.isLoading
               ? "Loading timesheet…"
               : selected.isError
@@ -1359,6 +1410,7 @@ export function Timesheets() {
         }
         onClose={closeFeature}
         wide
+        panelClassName="timesheet-entry-dialog"
       >
         {selected.isLoading && !selected.data ? (
           <p className="muted">Loading timesheet…</p>
@@ -1371,29 +1423,6 @@ export function Timesheets() {
         ) : null}
         {selected.data && (
           <>
-            <dl className="feature-record-meta">
-              {selected.data.employee_number ? (
-                <div className="feature-record-meta-item">
-                  <dt>Employee ID</dt>
-                  <dd>{selected.data.employee_number}</dd>
-                </div>
-              ) : null}
-              {selected.data.department ? (
-                <div className="feature-record-meta-item">
-                  <dt>Department</dt>
-                  <dd>{selected.data.department}</dd>
-                </div>
-              ) : null}
-              <div className="feature-record-meta-item">
-                <dt>Status</dt>
-                <dd>{statusLabel(selected.data.status)}</dd>
-              </div>
-            </dl>
-            {selected.data.entries.length === 0 ? (
-              <p className="muted" role="status">
-                No day rows yet for this period. Enter hours for weekdays below, then save draft.
-              </p>
-            ) : null}
             <Editor
               key={selected.data.version.id}
               sheet={selected.data}

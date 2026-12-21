@@ -176,12 +176,17 @@ describe("Timesheets worker open path (BUG-OPEN-TS)", () => {
       default_project_code: "DEMO",
     });
     await waitFor(() => expect(api.getTimesheet).toHaveBeenCalledWith("sheet-1", "padma@example.com"));
-    expect(await screen.findByText(/Enter hours for weekdays below/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Daily hours" })).toBeInTheDocument();
+    expect(screen.getByText(/Enter hours for each weekday/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Save draft/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Submit$/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/Hours for 2026-12-01/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/Check-in/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/PDF attachment \(optional\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/Attach PDF \(under 5 MB\)/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "PDF attachment" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Attach PDF \(under 5 MB\)/i)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Daily hours" }).className).toContain(
+      "timesheet-hours-grid",
+    );
   });
 
   it("surfaces an error when sheet open fails", async () => {
