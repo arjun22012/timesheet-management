@@ -725,7 +725,7 @@ export function ImplementationsPage() {
   const clients = useQuery({
     queryKey: ["acme-demo", "clients"],
     queryFn: listClients,
-    enabled: activeFeature === "create",
+    enabled: activeFeature === "create" && Boolean(editingId),
   });
   const implementations = useQuery({
     queryKey: ["acme-demo", "implementations"],
@@ -738,6 +738,10 @@ export function ImplementationsPage() {
   const mutation = useMutation({
     mutationFn: (value: ImplementationForm) => {
       const payload = buildImplementationPayload(value);
+      if (!editingId) {
+        // R1: add always saves with no parent. Mapping happens later.
+        payload.client_id = null;
+      }
       return editingId
         ? updateImplementation(editingId, payload)
         : createImplementation(payload);
@@ -795,16 +799,18 @@ export function ImplementationsPage() {
         <div className="form-section-heading form-span">
           <h2>{editingId ? "Edit implementation" : "Add implementation"}</h2>
         </div>
-        <Field label="Client (optional)" error={form.formState.errors.client_id?.message}>
-          <select {...form.register("client_id")} data-testid="impl-client">
-            <option value="">None — independent</option>
-            {clients.data?.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.display_name}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {editingId && (
+          <Field label="Client (optional)" error={form.formState.errors.client_id?.message}>
+            <select {...form.register("client_id")} data-testid="impl-client">
+              <option value="">None — independent</option>
+              {clients.data?.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.display_name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="Implementation code" error={form.formState.errors.code?.message}>
           <input {...form.register("code")} data-testid="impl-code" />
         </Field>
@@ -1008,7 +1014,7 @@ export function VendorsPage() {
   const clients = useQuery({
     queryKey: ["acme-demo", "clients"],
     queryFn: listClients,
-    enabled: activeFeature === "create",
+    enabled: activeFeature === "create" && Boolean(editingId),
   });
   const form = useForm<VendorForm>({
     resolver: zodResolver(vendorSchema),
@@ -1018,7 +1024,7 @@ export function VendorsPage() {
   const implementations = useQuery({
     queryKey: ["acme-demo", "implementations", selectedClient || "all"],
     queryFn: () => listImplementations(selectedClient || undefined),
-    enabled: activeFeature === "create" && Boolean(selectedClient),
+    enabled: activeFeature === "create" && Boolean(editingId) && Boolean(selectedClient),
   });
   const vendors = useQuery({
     queryKey: ["acme-demo", "vendors"],
@@ -1027,6 +1033,11 @@ export function VendorsPage() {
   const mutation = useMutation({
     mutationFn: (value: VendorForm) => {
       const payload = buildVendorPayload(value);
+      if (!editingId) {
+        // R2: add always saves with no parent. Mapping happens later.
+        payload.client_id = null;
+        payload.implementation_id = null;
+      }
       return editingId ? updateVendor(editingId, payload) : createVendor(payload);
     },
     onSuccess: () => {
@@ -1082,40 +1093,44 @@ export function VendorsPage() {
         <div className="form-section-heading form-span">
           <h2>{editingId ? "Edit vendor" : "Add vendor"}</h2>
         </div>
-        <Field label="Client (optional)" error={form.formState.errors.client_id?.message}>
-          <select
-            {...form.register("client_id", {
-              onChange: (event) => {
-                if (!event.target.value) {
-                  form.setValue("implementation_id", "");
-                }
-              },
-            })}
-            data-testid="vendor-client"
-          >
-            <option value="">None — independent</option>
-            {clients.data?.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.display_name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field
-          label="Implementation (optional)"
-          error={form.formState.errors.implementation_id?.message}
-        >
-          <select {...form.register("implementation_id")} disabled={!selectedClient}>
-            <option value="">
-              {selectedClient ? "None — no implementation" : "Select a client first (or leave none)"}
-            </option>
-            {implementations.data?.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {editingId && (
+          <>
+            <Field label="Client (optional)" error={form.formState.errors.client_id?.message}>
+              <select
+                {...form.register("client_id", {
+                  onChange: (event) => {
+                    if (!event.target.value) {
+                      form.setValue("implementation_id", "");
+                    }
+                  },
+                })}
+                data-testid="vendor-client"
+              >
+                <option value="">None — independent</option>
+                {clients.data?.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.display_name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field
+              label="Implementation (optional)"
+              error={form.formState.errors.implementation_id?.message}
+            >
+              <select {...form.register("implementation_id")} disabled={!selectedClient}>
+                <option value="">
+                  {selectedClient ? "None — no implementation" : "Select a client first (or leave none)"}
+                </option>
+                {implementations.data?.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </>
+        )}
         <Field label="Vendor code" error={form.formState.errors.code?.message}>
           <input {...form.register("code")} data-testid="vendor-code" />
         </Field>
