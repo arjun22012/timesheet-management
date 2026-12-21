@@ -200,28 +200,48 @@ def test_onboarding_validation_and_audit_migration(client: TestClient, engine: E
     assert "audit_events_no_truncate" in migration
 
 
+def required_party_fields() -> dict[str, object]:
+    return {
+        "address_line1": "10 Market Street",
+        "city": "Austin",
+        "region": "TX",
+        "postal_code": "78701",
+        "country": "US",
+        "primary_contact_name": "Jamie Ops",
+        "primary_contact_email": "jamie@example.com",
+        "primary_contact_phone": "+15125550100",
+    }
+
+
 def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -> None:
-    """Phase C: staged creates with USA defaults + partial PATCH (F-P1-2 / F-P1-3)."""
+    """Create requires address/contact; omitted optional details still fill drafts."""
     seed_tenant(engine, "phase-c", "owner@phase-c.example")
     headers = {
         "X-User-Email": "owner@phase-c.example",
         "Idempotency-Key": "phase-c-client-min",
     }
 
-    created = client.post(
+    missing = client.post(
         "/api/v1/t/phase-c/clients",
         json={"code": "ACME", "legal_name": "Acme Corp"},
         headers=headers,
+    )
+    assert missing.status_code == 422, missing.text
+
+    created = client.post(
+        "/api/v1/t/phase-c/clients",
+        json={"code": "ACME", "legal_name": "Acme Corp", **required_party_fields()},
+        headers={**headers, "Idempotency-Key": "phase-c-client-required"},
     )
     assert created.status_code == 201, created.text
     body = created.json()
     assert body["display_name"] == "Acme Corp"
     assert body["country"] == "US"
-    assert body["city"] == "New York"
-    assert body["region"] == "NY"
-    assert body["postal_code"] == "10001"
+    assert body["city"] == "Austin"
+    assert body["region"] == "TX"
+    assert body["postal_code"] == "78701"
     assert body["industry"] == "Professional Services"
-    assert body["primary_contact_email"] == "pending@example.com"
+    assert body["primary_contact_email"] == "jamie@example.com"
     client_id = body["id"]
 
     patched = client.patch(
@@ -233,7 +253,14 @@ def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -
     assert patched.json()["primary_contact_name"] == "Jamie Ops"
     assert patched.json()["industry"] == "Healthcare"
     assert patched.json()["legal_name"] == "Acme Corp"
-    assert patched.json()["city"] == "New York"
+    assert patched.json()["city"] == "Austin"
+
+    blank_zip = client.patch(
+        f"/api/v1/t/phase-c/clients/{client_id}",
+        json={"postal_code": ""},
+        headers={"X-User-Email": "owner@phase-c.example"},
+    )
+    assert blank_zip.status_code == 422, blank_zip.text
 
     impl = client.post(
         "/api/v1/t/phase-c/implementations",
@@ -266,6 +293,7 @@ def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -
             "implementation_id": impl_id,
             "code": "VND1",
             "legal_name": "Vendor LLC",
+            **required_party_fields(),
         },
         headers={
             "X-User-Email": "owner@phase-c.example",
@@ -292,7 +320,12 @@ def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -
 
     independent = client.post(
         "/api/v1/t/phase-c/vendors",
-        json={"client_id": client_id, "code": "VND2", "legal_name": "Direct Vendor"},
+        json={
+            "client_id": client_id,
+            "code": "VND2",
+            "legal_name": "Direct Vendor",
+            **required_party_fields(),
+        },
         headers={
             "X-User-Email": "owner@phase-c.example",
             "Idempotency-Key": "phase-c-vendor-indep",
@@ -313,9 +346,23 @@ def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -
     assert free_impl.status_code == 201, free_impl.text
     assert free_impl.json()["client_id"] is None
 
+    missing_vendor = client.post(
+        "/api/v1/t/phase-c/vendors",
+        json={"code": "VND-MISS", "legal_name": "Missing Address Vendor"},
+        headers={
+            "X-User-Email": "owner@phase-c.example",
+            "Idempotency-Key": "phase-c-vendor-miss",
+        },
+    )
+    assert missing_vendor.status_code == 422, missing_vendor.text
+
     free_vendor = client.post(
         "/api/v1/t/phase-c/vendors",
-        json={"code": "VND-FREE", "legal_name": "Independent Vendor LLC"},
+        json={
+            "code": "VND-FREE",
+            "legal_name": "Independent Vendor LLC",
+            **required_party_fields(),
+        },
         headers={
             "X-User-Email": "owner@phase-c.example",
             "Idempotency-Key": "phase-c-vendor-free",
@@ -335,7 +382,7 @@ def test_optional_ein_and_empty_project_stack(client: TestClient, engine: Engine
     }
     empty_ein = client.post(
         "/api/v1/t/ein-stack/clients",
-        json={"code": "NOEIN", "legal_name": "No EIN Client"},
+        json={"code": "NOEIN", "legal_name": "No EIN Client", **required_party_fields()},
         headers=headers,
     )
     assert empty_ein.status_code == 201, empty_ein.text
@@ -343,14 +390,24 @@ def test_optional_ein_and_empty_project_stack(client: TestClient, engine: Engine
 
     bad_ein = client.post(
         "/api/v1/t/ein-stack/clients",
-        json={"code": "BADEIN", "legal_name": "Bad EIN Client", "tax_identifier": "12-34"},
+        json={
+            "code": "BADEIN",
+            "legal_name": "Bad EIN Client",
+            "tax_identifier": "12-34",
+            **required_party_fields(),
+        },
         headers={**headers, "Idempotency-Key": "ein-stack-bad"},
     )
     assert bad_ein.status_code == 422
 
     digits = client.post(
         "/api/v1/t/ein-stack/clients",
-        json={"code": "DIGEIN", "legal_name": "Digit EIN Client", "tax_identifier": "123456789"},
+        json={
+            "code": "DIGEIN",
+            "legal_name": "Digit EIN Client",
+            "tax_identifier": "123456789",
+            **required_party_fields(),
+        },
         headers={**headers, "Idempotency-Key": "ein-stack-digits"},
     )
     assert digits.status_code == 201, digits.text

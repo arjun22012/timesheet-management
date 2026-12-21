@@ -11,11 +11,7 @@ PHONE_PATTERN = re.compile(r"^\+[1-9]\d{7,14}$")
 CODE_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9_-]{1,29}$")
 URL_PATTERN = re.compile(r"^https?://[^\s]+$")
 
-# USA draft defaults for staged creates (enrich later via PATCH / edit).
-USA_ADDRESS_LINE1 = "1 Main Street"
-USA_CITY = "New York"
-USA_REGION = "NY"
-USA_POSTAL_CODE = "10001"
+# Country may default to US. Address and primary contact are required on create.
 USA_COUNTRY = "US"
 USA_TIMEZONE = "America/New_York"
 DRAFT_CONTACT_NAME = "Primary contact"
@@ -24,6 +20,16 @@ DRAFT_INDUSTRY = "Professional Services"
 DRAFT_DESCRIPTION = "Draft — enrich later"
 DRAFT_TECH = ["TBD"]
 DRAFT_SUPPORT_HOURS = "Monday-Friday 09:00-17:00 ET"
+REQUIRED_PARTY_FIELDS = (
+    "address_line1",
+    "city",
+    "region",
+    "postal_code",
+    "country",
+    "primary_contact_name",
+    "primary_contact_email",
+    "primary_contact_phone",
+)
 
 
 class OperationalBase(BaseModel):
@@ -37,25 +43,25 @@ class OperationalBase(BaseModel):
 
 
 class ContactFields(OperationalBase):
-    primary_contact_name: str = Field(default=DRAFT_CONTACT_NAME, min_length=2, max_length=160)
+    primary_contact_name: str = Field(min_length=2, max_length=160)
     primary_contact_title: str | None = Field(default=None, max_length=120)
-    primary_contact_email: EmailStr = Field(default=DRAFT_CONTACT_EMAIL)
-    primary_contact_phone: str | None = Field(default=None, max_length=20)
+    primary_contact_email: EmailStr
+    primary_contact_phone: str = Field(min_length=8, max_length=20)
 
     @field_validator("primary_contact_phone")
     @classmethod
-    def validate_primary_phone(cls, value: str | None) -> str | None:
-        if value and not PHONE_PATTERN.fullmatch(value):
+    def validate_primary_phone(cls, value: str) -> str:
+        if not PHONE_PATTERN.fullmatch(value):
             raise ValueError("phone must use E.164 format, for example +12025550100")
         return value
 
 
 class AddressFields(OperationalBase):
-    address_line1: str = Field(default=USA_ADDRESS_LINE1, min_length=3, max_length=200)
+    address_line1: str = Field(min_length=3, max_length=200)
     address_line2: str | None = Field(default=None, max_length=200)
-    city: str = Field(default=USA_CITY, min_length=2, max_length=120)
-    region: str | None = Field(default=USA_REGION, max_length=120)
-    postal_code: str = Field(default=USA_POSTAL_CODE, min_length=2, max_length=30)
+    city: str = Field(min_length=2, max_length=120)
+    region: str = Field(min_length=1, max_length=120)
+    postal_code: str = Field(min_length=2, max_length=30)
     country: str = Field(default=USA_COUNTRY, pattern=r"^[A-Za-z]{2}$")
 
     @field_validator("country")
@@ -64,12 +70,18 @@ class AddressFields(OperationalBase):
         return value.upper()
 
 
+def reject_blank_required_party_fields(model: BaseModel) -> None:
+    for name in REQUIRED_PARTY_FIELDS:
+        if name in model.model_fields_set and not getattr(model, name):
+            raise ValueError(f"{name} is required")
+
+
 class ClientCreate(AddressFields, ContactFields):
     code: str = Field(min_length=2, max_length=30)
     legal_name: str = Field(min_length=2, max_length=200)
     display_name: str | None = Field(default=None, min_length=2, max_length=200)
     status: str = Field(default="ACTIVE", pattern=r"^(ACTIVE|INACTIVE)$")
-    industry: str = Field(default=DRAFT_INDUSTRY, min_length=2, max_length=100)
+    industry: str | None = Field(default=DRAFT_INDUSTRY, min_length=2, max_length=100)
     website: str | None = Field(default=None, max_length=500)
     tax_identifier: str | None = Field(default=None, max_length=100)
     billing_contact_name: str | None = Field(default=None, max_length=160)
@@ -108,6 +120,8 @@ class ClientCreate(AddressFields, ContactFields):
     def default_display_name(self) -> "ClientCreate":
         if not self.display_name:
             self.display_name = self.legal_name
+        if not self.industry:
+            self.industry = DRAFT_INDUSTRY
         return self
 
 
@@ -121,6 +135,8 @@ class ClientRead(ClientCreate):
     updated_at: datetime
     display_name: str = Field(min_length=2, max_length=200)
     tax_identifier: str | None = Field(default=None, max_length=100)
+    region: str | None = Field(default=None, max_length=120)
+    primary_contact_phone: str | None = Field(default=None, max_length=20)
 
     @field_validator("tax_identifier", mode="before")
     @classmethod
@@ -130,6 +146,13 @@ class ClientRead(ClientCreate):
             return None
         text = str(value).strip()
         return text or None
+
+    @field_validator("primary_contact_phone")
+    @classmethod
+    def keep_stored_phone(cls, value: str | None) -> str | None:
+        if value and not PHONE_PATTERN.fullmatch(value):
+            raise ValueError("phone must use E.164 format, for example +12025550100")
+        return value
 
 
 class ClientUpdate(OperationalBase):
@@ -198,30 +221,35 @@ class ClientUpdate(OperationalBase):
     def uppercase_country(cls, value: str | None) -> str | None:
         return value.upper() if value else value
 
+    @model_validator(mode="after")
+    def require_sent_party_fields(self) -> "ClientUpdate":
+        reject_blank_required_party_fields(self)
+        return self
+
 
 class ImplementationCreate(OperationalBase):
     # Optional: omit for independent implementation-partner create.
     client_id: uuid.UUID | None = None
     code: str = Field(min_length=2, max_length=30)
     name: str = Field(min_length=2, max_length=200)
-    description: str = Field(default=DRAFT_DESCRIPTION, min_length=5, max_length=4000)
+    description: str | None = Field(default=DRAFT_DESCRIPTION, min_length=5, max_length=4000)
     status: str = Field(default="PLANNED", pattern=r"^(PLANNED|IN_PROGRESS|LIVE|ON_HOLD|CLOSED)$")
-    technology_stack: list[str] = Field(default_factory=lambda: list(DRAFT_TECH), min_length=1, max_length=50)
-    hosting_model: str = Field(default="CLOUD", min_length=2, max_length=30)
+    technology_stack: list[str] | None = Field(default_factory=lambda: list(DRAFT_TECH), max_length=50)
+    hosting_model: str | None = Field(default="CLOUD", min_length=2, max_length=30)
     source_control_url: str | None = Field(default=None, max_length=500)
-    data_classification: str = Field(default="INTERNAL", min_length=2, max_length=30)
+    data_classification: str | None = Field(default="INTERNAL", min_length=2, max_length=30)
     planned_start_date: date | None = None
     target_go_live_date: date | None = None
-    project_manager_name: str = Field(default="To be assigned", min_length=2, max_length=160)
-    project_manager_email: EmailStr = Field(default=DRAFT_CONTACT_EMAIL)
+    project_manager_name: str | None = Field(default="To be assigned", min_length=2, max_length=160)
+    project_manager_email: EmailStr | None = Field(default=DRAFT_CONTACT_EMAIL)
     project_manager_phone: str | None = Field(default=None, max_length=20)
-    support_model: str = Field(default="BUSINESS_HOURS", min_length=2, max_length=40)
-    support_timezone: str = Field(default=USA_TIMEZONE, min_length=3, max_length=64)
-    support_hours: str = Field(default=DRAFT_SUPPORT_HOURS, min_length=2, max_length=120)
-    support_email: EmailStr = Field(default=DRAFT_CONTACT_EMAIL)
+    support_model: str | None = Field(default="BUSINESS_HOURS", min_length=2, max_length=40)
+    support_timezone: str | None = Field(default=USA_TIMEZONE, min_length=3, max_length=64)
+    support_hours: str | None = Field(default=DRAFT_SUPPORT_HOURS, min_length=2, max_length=120)
+    support_email: EmailStr | None = Field(default=DRAFT_CONTACT_EMAIL)
     support_phone: str | None = Field(default=None, max_length=20)
-    escalation_contact_name: str = Field(default="To be assigned", min_length=2, max_length=160)
-    escalation_contact_email: EmailStr = Field(default=DRAFT_CONTACT_EMAIL)
+    escalation_contact_name: str | None = Field(default="To be assigned", min_length=2, max_length=160)
+    escalation_contact_email: EmailStr | None = Field(default=DRAFT_CONTACT_EMAIL)
     escalation_contact_phone: str | None = Field(default=None, max_length=20)
 
     @field_validator("code")
@@ -234,9 +262,11 @@ class ImplementationCreate(OperationalBase):
 
     @field_validator("technology_stack")
     @classmethod
-    def normalize_technologies(cls, values: list[str]) -> list[str]:
-        cleaned = [clean_text(value) for value in values]
-        if any(not value or len(value) > 100 for value in cleaned):
+    def normalize_technologies(cls, values: list[str] | None) -> list[str] | None:
+        if values is None:
+            return values
+        cleaned = [clean_text(value) for value in values if clean_text(value)]
+        if any(len(value) > 100 for value in cleaned):
             raise ValueError("technology names must contain 1 to 100 characters")
         return list(dict.fromkeys(cleaned))
 
@@ -260,7 +290,9 @@ class ImplementationCreate(OperationalBase):
 
     @field_validator("support_timezone")
     @classmethod
-    def validate_timezone(cls, value: str) -> str:
+    def validate_timezone(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
         try:
             ZoneInfo(value)
         except ZoneInfoNotFoundError as error:
@@ -268,7 +300,31 @@ class ImplementationCreate(OperationalBase):
         return value
 
     @model_validator(mode="after")
-    def validate_dates(self) -> "ImplementationCreate":
+    def fill_optional_db_fields(self) -> "ImplementationCreate":
+        if not self.description:
+            self.description = DRAFT_DESCRIPTION
+        if not self.technology_stack:
+            self.technology_stack = list(DRAFT_TECH)
+        if not self.hosting_model:
+            self.hosting_model = "CLOUD"
+        if not self.data_classification:
+            self.data_classification = "INTERNAL"
+        if not self.project_manager_name:
+            self.project_manager_name = "To be assigned"
+        if not self.project_manager_email:
+            self.project_manager_email = DRAFT_CONTACT_EMAIL
+        if not self.support_model:
+            self.support_model = "BUSINESS_HOURS"
+        if not self.support_timezone:
+            self.support_timezone = USA_TIMEZONE
+        if not self.support_hours:
+            self.support_hours = DRAFT_SUPPORT_HOURS
+        if not self.support_email:
+            self.support_email = DRAFT_CONTACT_EMAIL
+        if not self.escalation_contact_name:
+            self.escalation_contact_name = "To be assigned"
+        if not self.escalation_contact_email:
+            self.escalation_contact_email = DRAFT_CONTACT_EMAIL
         if (
             self.planned_start_date
             and self.target_go_live_date
@@ -374,26 +430,26 @@ class VendorCreate(AddressFields, ContactFields):
     code: str = Field(min_length=2, max_length=30)
     legal_name: str = Field(min_length=2, max_length=200)
     trading_name: str | None = Field(default=None, max_length=200)
-    vendor_type: str = Field(default="Staffing", min_length=2, max_length=80)
+    vendor_type: str | None = Field(default="Staffing", min_length=2, max_length=80)
     status: str = Field(default="ACTIVE", pattern=r"^(ACTIVE|INACTIVE)$")
     website: str | None = Field(default=None, max_length=500)
-    technical_contact_name: str = Field(default=DRAFT_CONTACT_NAME, min_length=2, max_length=160)
-    technical_contact_email: EmailStr = Field(default=DRAFT_CONTACT_EMAIL)
+    technical_contact_name: str | None = Field(default=None, min_length=2, max_length=160)
+    technical_contact_email: EmailStr | None = None
     technical_contact_phone: str | None = Field(default=None, max_length=20)
-    technology_products: list[str] = Field(
-        default_factory=lambda: list(DRAFT_TECH), min_length=1, max_length=50
+    technology_products: list[str] | None = Field(
+        default_factory=lambda: list(DRAFT_TECH), max_length=50
     )
-    service_description: str = Field(default=DRAFT_DESCRIPTION, min_length=5, max_length=4000)
-    integration_method: str = Field(default="REST API", min_length=2, max_length=80)
-    data_access_level: str = Field(default="LIMITED", min_length=2, max_length=30)
-    support_tier: str = Field(default="STANDARD", min_length=2, max_length=40)
-    support_timezone: str = Field(default=USA_TIMEZONE, min_length=3, max_length=64)
-    support_hours: str = Field(default=DRAFT_SUPPORT_HOURS, min_length=2, max_length=120)
-    support_email: EmailStr = Field(default=DRAFT_CONTACT_EMAIL)
+    service_description: str | None = Field(default=DRAFT_DESCRIPTION, min_length=5, max_length=4000)
+    integration_method: str | None = Field(default="REST API", min_length=2, max_length=80)
+    data_access_level: str | None = Field(default="LIMITED", min_length=2, max_length=30)
+    support_tier: str | None = Field(default="STANDARD", min_length=2, max_length=40)
+    support_timezone: str | None = Field(default=USA_TIMEZONE, min_length=3, max_length=64)
+    support_hours: str | None = Field(default=DRAFT_SUPPORT_HOURS, min_length=2, max_length=120)
+    support_email: EmailStr | None = Field(default=None)
     support_phone: str | None = Field(default=None, max_length=20)
     support_portal_url: str | None = Field(default=None, max_length=500)
-    escalation_contact_name: str = Field(default="To be assigned", min_length=2, max_length=160)
-    escalation_contact_email: EmailStr = Field(default=DRAFT_CONTACT_EMAIL)
+    escalation_contact_name: str | None = Field(default=None, min_length=2, max_length=160)
+    escalation_contact_email: EmailStr | None = None
     escalation_contact_phone: str | None = Field(default=None, max_length=20)
     contract_start_date: date | None = None
     contract_end_date: date | None = None
@@ -409,9 +465,11 @@ class VendorCreate(AddressFields, ContactFields):
 
     @field_validator("technology_products")
     @classmethod
-    def normalize_products(cls, values: list[str]) -> list[str]:
-        cleaned = [clean_text(value) for value in values]
-        if any(not value or len(value) > 100 for value in cleaned):
+    def normalize_products(cls, values: list[str] | None) -> list[str] | None:
+        if values is None:
+            return values
+        cleaned = [clean_text(value) for value in values if clean_text(value)]
+        if any(len(value) > 100 for value in cleaned):
             raise ValueError("technology products must contain 1 to 100 characters")
         return list(dict.fromkeys(cleaned))
 
@@ -435,7 +493,9 @@ class VendorCreate(AddressFields, ContactFields):
 
     @field_validator("support_timezone")
     @classmethod
-    def validate_timezone(cls, value: str) -> str:
+    def validate_timezone(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
         try:
             ZoneInfo(value)
         except ZoneInfoNotFoundError as error:
@@ -443,7 +503,33 @@ class VendorCreate(AddressFields, ContactFields):
         return value
 
     @model_validator(mode="after")
-    def validate_contract_dates(self) -> "VendorCreate":
+    def fill_optional_db_fields(self) -> "VendorCreate":
+        if not self.vendor_type:
+            self.vendor_type = "Staffing"
+        if not self.technical_contact_name:
+            self.technical_contact_name = self.primary_contact_name
+        if not self.technical_contact_email:
+            self.technical_contact_email = self.primary_contact_email
+        if not self.technology_products:
+            self.technology_products = list(DRAFT_TECH)
+        if not self.service_description:
+            self.service_description = DRAFT_DESCRIPTION
+        if not self.integration_method:
+            self.integration_method = "REST API"
+        if not self.data_access_level:
+            self.data_access_level = "LIMITED"
+        if not self.support_tier:
+            self.support_tier = "STANDARD"
+        if not self.support_timezone:
+            self.support_timezone = USA_TIMEZONE
+        if not self.support_hours:
+            self.support_hours = DRAFT_SUPPORT_HOURS
+        if not self.support_email:
+            self.support_email = self.primary_contact_email
+        if not self.escalation_contact_name:
+            self.escalation_contact_name = self.primary_contact_name
+        if not self.escalation_contact_email:
+            self.escalation_contact_email = self.primary_contact_email
         if (
             self.contract_start_date
             and self.contract_end_date
@@ -461,6 +547,15 @@ class VendorRead(VendorCreate):
     version: int
     created_at: datetime
     updated_at: datetime
+    region: str | None = Field(default=None, max_length=120)
+    primary_contact_phone: str | None = Field(default=None, max_length=20)
+
+    @field_validator("primary_contact_phone")
+    @classmethod
+    def keep_stored_phone(cls, value: str | None) -> str | None:
+        if value and not PHONE_PATTERN.fullmatch(value):
+            raise ValueError("phone must use E.164 format, for example +12025550100")
+        return value
 
 
 class VendorUpdate(OperationalBase):
@@ -558,3 +653,8 @@ class VendorUpdate(OperationalBase):
     @classmethod
     def uppercase_country(cls, value: str | None) -> str | None:
         return value.upper() if value else value
+
+    @model_validator(mode="after")
+    def require_sent_party_fields(self) -> "VendorUpdate":
+        reject_blank_required_party_fields(self)
+        return self

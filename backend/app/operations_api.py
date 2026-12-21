@@ -27,6 +27,41 @@ router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["operational onboardi
 from app.permissions import require_permission
 
 
+CLIENT_NULLABLE = {
+    "website",
+    "tax_identifier",
+    "address_line2",
+    "primary_contact_title",
+    "billing_contact_name",
+    "billing_contact_email",
+    "notes",
+}
+IMPLEMENTATION_NULLABLE = {
+    "client_id",
+    "source_control_url",
+    "planned_start_date",
+    "target_go_live_date",
+    "project_manager_phone",
+    "support_phone",
+    "escalation_contact_phone",
+}
+VENDOR_NULLABLE = {
+    "client_id",
+    "implementation_id",
+    "trading_name",
+    "website",
+    "address_line2",
+    "primary_contact_title",
+    "technical_contact_phone",
+    "support_phone",
+    "support_portal_url",
+    "escalation_contact_phone",
+    "contract_start_date",
+    "contract_end_date",
+    "notes",
+}
+
+
 def require_manager(db, membership, permission: str = "operations.clients") -> None:
     require_permission(
         db,
@@ -168,6 +203,8 @@ def update_client(
     require_manager(db, context.membership, "operations.clients")
     client = get_tenant_client(db, context.tenant.id, client_id)
     for name, value in payload.model_dump(exclude_unset=True).items():
+        if value is None and name not in CLIENT_NULLABLE:
+            continue
         setattr(client, name, value)
     client.version += 1
     client.updated_at = datetime.now(UTC)
@@ -341,6 +378,8 @@ def update_implementation(
         if client is None:
             raise HTTPException(status_code=404, detail="Active client not found")
     for name, value in data.items():
+        if value is None and name not in IMPLEMENTATION_NULLABLE:
+            continue
         setattr(implementation, name, value)
     implementation.version += 1
     implementation.updated_at = datetime.now(UTC)
@@ -554,6 +593,8 @@ def update_vendor(
                     detail="Implementation was not found for the selected client",
                 )
     for name, value in data.items():
+        if value is None and name not in VENDOR_NULLABLE:
+            continue
         setattr(vendor, name, value)
     vendor.version += 1
     vendor.updated_at = datetime.now(UTC)

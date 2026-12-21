@@ -59,27 +59,34 @@ import {
   formatFeatureCode,
 } from "./FeatureWorkspace";
 import { formatEin, isValidEin } from "./passwordPolicy";
+import { COUNTRY_OPTIONS, US_STATE_OPTIONS } from "./localeOptions";
 import { uploadSizeError } from "./uploadLimits";
 import { workerLabel } from "./workerLabel";
 
 const phone = z.string().regex(/^\+[1-9]\d{7,14}$/, "Use E.164 format").or(z.literal(""));
+const requiredPhone = z.string().regex(/^\+[1-9]\d{7,14}$/, "Use E.164 format");
+const optionalEmail = z.email().or(z.literal(""));
 const optionalUrl = z.url("Enter a complete URL").or(z.literal(""));
 const code = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{1,29}$/, "Use 2–30 letters, numbers, _ or -");
+const COUNTRY_DROPDOWN = [
+  ...COUNTRY_OPTIONS.filter((option) => option.value === "US"),
+  ...COUNTRY_OPTIONS.filter((option) => option.value !== "US"),
+];
 
 const addressShape = {
-  address_line1: z.string().min(3),
+  address_line1: z.string().min(3, "Address line 1 is required"),
   address_line2: z.string(),
-  city: z.string().min(2),
-  region: z.string(),
-  postal_code: z.string().min(2),
-  country: z.string().regex(/^[A-Za-z]{2}$/, "Use a two-letter country code"),
+  city: z.string().min(2, "City is required"),
+  region: z.string().min(1, "State is required"),
+  postal_code: z.string().min(2, "ZIP code is required"),
+  country: z.string().regex(/^[A-Za-z]{2}$/, "Country is required"),
 };
 
 const contactShape = {
-  primary_contact_name: z.string().min(2),
+  primary_contact_name: z.string().min(2, "Primary contact name is required"),
   primary_contact_title: z.string(),
-  primary_contact_email: z.email(),
-  primary_contact_phone: phone,
+  primary_contact_email: z.email("Primary contact email is required"),
+  primary_contact_phone: requiredPhone,
 };
 
 const clientSchema = z.object({
@@ -87,7 +94,7 @@ const clientSchema = z.object({
   legal_name: z.string().min(2),
   display_name: z.string().min(2).or(z.literal("")),
   status: z.enum(["ACTIVE", "INACTIVE"]),
-  industry: z.string().min(2),
+  industry: z.string(),
   website: optionalUrl,
   tax_identifier: z
     .string()
@@ -105,24 +112,24 @@ const implementationSchema = z
     client_id: z.uuid("Select a client").or(z.literal("")),
     code,
     name: z.string().min(2),
-    description: z.string().min(5),
+    description: z.string(),
     status: z.enum(["PLANNED", "IN_PROGRESS", "LIVE", "ON_HOLD", "CLOSED"]),
-    technology_stack_text: z.string().min(1),
-    hosting_model: z.string().min(2),
+    technology_stack_text: z.string(),
+    hosting_model: z.string(),
     source_control_url: optionalUrl,
-    data_classification: z.string().min(2),
+    data_classification: z.string(),
     planned_start_date: z.string(),
     target_go_live_date: z.string(),
-    project_manager_name: z.string().min(2),
-    project_manager_email: z.email(),
+    project_manager_name: z.string(),
+    project_manager_email: optionalEmail,
     project_manager_phone: phone,
-    support_model: z.string().min(2),
-    support_timezone: z.string().min(3),
-    support_hours: z.string().min(2),
-    support_email: z.email(),
+    support_model: z.string(),
+    support_timezone: z.string(),
+    support_hours: z.string(),
+    support_email: optionalEmail,
     support_phone: phone,
-    escalation_contact_name: z.string().min(2),
-    escalation_contact_email: z.email(),
+    escalation_contact_name: z.string(),
+    escalation_contact_email: optionalEmail,
     escalation_contact_phone: phone,
   })
   .refine(
@@ -142,26 +149,21 @@ const vendorSchema = z
     code,
     legal_name: z.string().min(2),
     trading_name: z.string(),
-    vendor_type: z.string().min(2),
+    vendor_type: z.string(),
     status: z.enum(["ACTIVE", "INACTIVE"]),
     website: optionalUrl,
     ...addressShape,
     ...contactShape,
-    technical_contact_name: z.string().min(2),
-    technical_contact_email: z.email(),
+    technical_contact_name: z.string(),
+    technical_contact_email: optionalEmail,
     technical_contact_phone: phone,
-    technology_products_text: z.string().min(1),
-    service_description: z.string().min(5),
-    integration_method: z.string().min(2),
-    data_access_level: z.string().min(2),
-    support_tier: z.string().min(2),
-    support_timezone: z.string().min(3),
-    support_hours: z.string().min(2),
-    support_email: z.email(),
+    support_timezone: z.string(),
+    support_hours: z.string(),
+    support_email: optionalEmail,
     support_phone: phone,
     support_portal_url: optionalUrl,
-    escalation_contact_name: z.string().min(2),
-    escalation_contact_email: z.email(),
+    escalation_contact_name: z.string(),
+    escalation_contact_email: optionalEmail,
     escalation_contact_phone: phone,
     contract_start_date: z.string(),
     contract_end_date: z.string(),
@@ -306,11 +308,6 @@ function vendorToForm(item: Vendor): VendorForm {
     technical_contact_name: blank(item.technical_contact_name),
     technical_contact_email: blank(item.technical_contact_email),
     technical_contact_phone: blank(item.technical_contact_phone),
-    technology_products_text: (item.technology_products ?? []).join(", "),
-    service_description: blank(item.service_description),
-    integration_method: blank(item.integration_method),
-    data_access_level: blank(item.data_access_level),
-    support_tier: blank(item.support_tier),
     support_timezone: blank(item.support_timezone) || "America/New_York",
     support_hours: blank(item.support_hours),
     support_email: blank(item.support_email),
@@ -361,6 +358,71 @@ function Field({
       {children}
       {error && <small role="alert">{error}</small>}
     </label>
+  );
+}
+
+function AddressLocaleFields({
+  country,
+  region,
+  countryError,
+  regionError,
+  onCountryChange,
+  onRegionChange,
+  countryTestId,
+  regionTestId,
+}: {
+  country: string;
+  region: string;
+  countryError?: string;
+  regionError?: string;
+  onCountryChange: (value: string) => void;
+  onRegionChange: (value: string) => void;
+  countryTestId: string;
+  regionTestId: string;
+}) {
+  const isUnitedStates = country === "US";
+  const stateOptions =
+    region && !US_STATE_OPTIONS.some((option) => option.value === region)
+      ? [{ value: region, label: region }, ...US_STATE_OPTIONS]
+      : US_STATE_OPTIONS;
+  return (
+    <>
+      <Field label="State *" error={regionError}>
+        {isUnitedStates ? (
+          <select
+            value={region}
+            onChange={(event) => onRegionChange(event.target.value)}
+            data-testid={regionTestId}
+          >
+            <option value="">Select a state</option>
+            {stateOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            value={region}
+            onChange={(event) => onRegionChange(event.target.value)}
+            data-testid={regionTestId}
+          />
+        )}
+      </Field>
+      <Field label="Country *" error={countryError}>
+        <select
+          value={country}
+          onChange={(event) => onCountryChange(event.target.value)}
+          data-testid={countryTestId}
+        >
+          {COUNTRY_DROPDOWN.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+    </>
   );
 }
 
@@ -435,16 +497,16 @@ const clientFormDefaults: Partial<ClientForm> = {
   display_name: "",
   industry: "Professional Services",
   country: "US",
-  address_line1: "1 Main Street",
+  address_line1: "",
   address_line2: "",
-  city: "New York",
-  region: "NY",
-  postal_code: "10001",
+  city: "",
+  region: "",
+  postal_code: "",
   website: "",
   tax_identifier: "",
-  primary_contact_name: "Primary contact",
+  primary_contact_name: "",
   primary_contact_title: "",
-  primary_contact_email: "pending@example.com",
+  primary_contact_email: "",
   primary_contact_phone: "",
   billing_contact_name: "",
   billing_contact_email: "",
@@ -465,6 +527,8 @@ export function ClientsPage() {
     resolver: zodResolver(clientSchema),
     defaultValues: clientFormDefaults,
   });
+  const clientCountry = useWatch({ control: form.control, name: "country" }) || "US";
+  const clientRegion = useWatch({ control: form.control, name: "region" }) || "";
   const mutation = useMutation({
     mutationFn: (value: ClientForm) => {
       const payload = {
@@ -525,7 +589,7 @@ export function ClientsPage() {
         <div className="form-section-heading form-span">
           <h2>{editingId ? "Edit client" : "Add client"}</h2>
         </div>
-        <Field label="Client code" error={form.formState.errors.code?.message}>
+        <Field label="Client code *" error={form.formState.errors.code?.message}>
           <input {...form.register("code")} data-testid="client-code" />
         </Field>
         <Field label="Status">
@@ -534,7 +598,7 @@ export function ClientsPage() {
             <option>INACTIVE</option>
           </select>
         </Field>
-        <Field label="Legal name" error={form.formState.errors.legal_name?.message}>
+        <Field label="Legal name *" error={form.formState.errors.legal_name?.message}>
           <input {...form.register("legal_name")} data-testid="client-legal-name" />
         </Field>
         <Field label="Display name (optional)" error={form.formState.errors.display_name?.message}>
@@ -544,11 +608,11 @@ export function ClientsPage() {
             data-testid="client-display-name"
           />
         </Field>
-        <EnrichDetails open={Boolean(editingId)} summary="More details (address, contacts, EIN)">
-          <Field label="Industry" error={form.formState.errors.industry?.message}>
+        <EnrichDetails open summary="More details (address, contacts, EIN)">
+          <Field label="Industry (optional)" error={form.formState.errors.industry?.message}>
             <input {...form.register("industry")} />
           </Field>
-          <Field label="Website" error={form.formState.errors.website?.message}>
+          <Field label="Website (optional)" error={form.formState.errors.website?.message}>
             <input {...form.register("website")} type="url" />
           </Field>
           <Field label="EIN / tax ID (optional)" error={form.formState.errors.tax_identifier?.message}>
@@ -558,55 +622,72 @@ export function ClientsPage() {
               data-testid="client-ein"
             />
           </Field>
-          <Field label="Address line 1" error={form.formState.errors.address_line1?.message}>
-            <input {...form.register("address_line1")} />
+          <Field label="Address line 1 *" error={form.formState.errors.address_line1?.message}>
+            <input {...form.register("address_line1")} data-testid="client-address-line1" />
           </Field>
-          <Field label="Address line 2">
-            <input {...form.register("address_line2")} />
+          <Field label="Address line 2 (optional)">
+            <input {...form.register("address_line2")} data-testid="client-address-line2" />
           </Field>
-          <Field label="City" error={form.formState.errors.city?.message}>
-            <input {...form.register("city")} />
+          <Field label="City *" error={form.formState.errors.city?.message}>
+            <input {...form.register("city")} data-testid="client-city" />
           </Field>
-          <Field label="State">
-            <input {...form.register("region")} placeholder="NY" maxLength={2} />
-          </Field>
-          <Field label="ZIP code" error={form.formState.errors.postal_code?.message}>
-            <input {...form.register("postal_code")} />
-          </Field>
-          <Field label="Country code" error={form.formState.errors.country?.message}>
-            <input {...form.register("country")} maxLength={2} />
+          <AddressLocaleFields
+            country={clientCountry}
+            region={clientRegion}
+            countryError={form.formState.errors.country?.message}
+            regionError={form.formState.errors.region?.message}
+            onCountryChange={(value) => {
+              form.setValue("country", value, { shouldValidate: form.formState.isSubmitted });
+              form.setValue("region", "", { shouldValidate: form.formState.isSubmitted });
+            }}
+            onRegionChange={(value) =>
+              form.setValue("region", value, { shouldValidate: form.formState.isSubmitted })
+            }
+            countryTestId="client-country"
+            regionTestId="client-region"
+          />
+          <Field label="ZIP code *" error={form.formState.errors.postal_code?.message}>
+            <input {...form.register("postal_code")} data-testid="client-postal-code" />
           </Field>
           <Field
-            label="Primary contact name"
+            label="Primary contact name *"
             error={form.formState.errors.primary_contact_name?.message}
           >
-            <input {...form.register("primary_contact_name")} />
+            <input {...form.register("primary_contact_name")} data-testid="client-primary-name" />
           </Field>
-          <Field label="Primary contact title">
+          <Field label="Primary contact title (optional)">
             <input {...form.register("primary_contact_title")} />
           </Field>
           <Field
-            label="Primary contact email"
+            label="Primary contact email *"
             error={form.formState.errors.primary_contact_email?.message}
           >
-            <input {...form.register("primary_contact_email")} type="email" />
+            <input
+              {...form.register("primary_contact_email")}
+              type="email"
+              data-testid="client-primary-email"
+            />
           </Field>
           <Field
-            label="Primary contact phone"
+            label="Primary contact phone *"
             error={form.formState.errors.primary_contact_phone?.message}
           >
-            <input {...form.register("primary_contact_phone")} placeholder="+12025550100" />
+            <input
+              {...form.register("primary_contact_phone")}
+              placeholder="+12025550100"
+              data-testid="client-primary-phone"
+            />
           </Field>
-          <Field label="Billing contact name">
+          <Field label="Billing contact name (optional)">
             <input {...form.register("billing_contact_name")} />
           </Field>
           <Field
-            label="Billing contact email"
+            label="Billing contact email (optional)"
             error={form.formState.errors.billing_contact_email?.message}
           >
             <input {...form.register("billing_contact_email")} type="email" />
           </Field>
-          <Field label="Notes">
+          <Field label="Notes (optional)">
             <textarea {...form.register("notes")} />
           </Field>
         </EnrichDetails>
@@ -689,13 +770,13 @@ const implementationFormDefaults: Partial<ImplementationForm> = {
   support_model: "BUSINESS_HOURS",
   support_timezone: "America/New_York",
   support_hours: "Monday-Friday 09:00-17:00 ET",
-  project_manager_name: "To be assigned",
-  project_manager_email: "pending@example.com",
+  project_manager_name: "",
+  project_manager_email: "",
   project_manager_phone: "",
-  support_email: "pending@example.com",
+  support_email: "",
   support_phone: "",
-  escalation_contact_name: "To be assigned",
-  escalation_contact_email: "pending@example.com",
+  escalation_contact_name: "",
+  escalation_contact_email: "",
   escalation_contact_phone: "",
   source_control_url: "",
   planned_start_date: "",
@@ -811,10 +892,10 @@ export function ImplementationsPage() {
             </select>
           </Field>
         )}
-        <Field label="Implementation code" error={form.formState.errors.code?.message}>
+        <Field label="Implementation code *" error={form.formState.errors.code?.message}>
           <input {...form.register("code")} data-testid="impl-code" />
         </Field>
-        <Field label="Name" error={form.formState.errors.name?.message}>
+        <Field label="Name *" error={form.formState.errors.name?.message}>
           <input {...form.register("name")} data-testid="impl-name" />
         </Field>
         <Field label="Status">
@@ -830,58 +911,62 @@ export function ImplementationsPage() {
           open={Boolean(editingId)}
           summary="More details (technology, delivery, support)"
         >
-          <Field label="Description" error={form.formState.errors.description?.message}>
+          <Field label="Description (optional)" error={form.formState.errors.description?.message}>
             <textarea {...form.register("description")} />
           </Field>
-          <Field label="Planned start">
+          <Field label="Planned start (optional)">
             <input {...form.register("planned_start_date")} type="date" />
           </Field>
-          <Field label="Target go-live" error={form.formState.errors.target_go_live_date?.message}>
+          <Field label="Target go-live (optional)" error={form.formState.errors.target_go_live_date?.message}>
             <input {...form.register("target_go_live_date")} type="date" />
           </Field>
-          <Field label="Technology stack (comma-separated)">
+          <Field label="Technology stack (comma-separated, optional)">
             <input {...form.register("technology_stack_text")} />
           </Field>
-          <Field label="Hosting model">
+          <Field label="Hosting model (optional)">
             <input {...form.register("hosting_model")} />
           </Field>
-          <Field label="Source control URL">
+          <Field label="Source control URL (optional)">
             <input {...form.register("source_control_url")} type="url" />
           </Field>
-          <Field label="Data classification">
+          <Field label="Data classification (optional)">
             <input {...form.register("data_classification")} />
           </Field>
-          <Field label="Project manager name">
+          <Field label="Project manager name (optional)">
             <input {...form.register("project_manager_name")} />
           </Field>
-          <Field label="Project manager email">
-            <input {...form.register("project_manager_email")} type="email" />
+          <Field label="Project manager email (optional)">
+            <input {...form.register("project_manager_email")} type="email" data-testid="impl-pm-email" />
           </Field>
-          <Field label="Project manager phone">
+          <Field label="Project manager phone (optional)">
             <input {...form.register("project_manager_phone")} />
           </Field>
-          <Field label="Support model">
+          <Field label="Support model (optional)">
             <input {...form.register("support_model")} />
           </Field>
-          <Field label="Support timezone">
+          <Field label="Support timezone (optional)">
             <input {...form.register("support_timezone")} />
           </Field>
-          <Field label="Support hours">
+          <Field label="Support hours (optional)">
             <input {...form.register("support_hours")} />
           </Field>
-          <Field label="Support email">
-            <input {...form.register("support_email")} type="email" />
+          <Field label="Support email (optional)">
+            <input {...form.register("support_email")} type="email" data-testid="impl-support-email" />
           </Field>
-          <Field label="Support phone">
+          <Field label="Support phone (optional)">
             <input {...form.register("support_phone")} />
           </Field>
-          <Field label="Escalation contact name">
+          <Field label="Escalation contact name (optional)">
             <input {...form.register("escalation_contact_name")} />
           </Field>
-          <Field label="Escalation contact email">
-            <input {...form.register("escalation_contact_email")} type="email" />
+          <Field label="Escalation contact email (optional)">
+            <input
+              {...form.register("escalation_contact_email")}
+              type="email"
+              data-testid="impl-escalation-email"
+            />
           </Field>
-          <Field label="Escalation contact phone">
+          <Field label="Escalation contact phone (optional)">
             <input {...form.register("escalation_contact_phone")} />
           </Field>
         </EnrichDetails>
@@ -955,34 +1040,29 @@ const vendorFormDefaults: Partial<VendorForm> = {
   client_id: "",
   status: "ACTIVE",
   implementation_id: "",
-  vendor_type: "Staffing",
+  vendor_type: "",
   country: "US",
-  address_line1: "1 Main Street",
+  address_line1: "",
   address_line2: "",
-  city: "New York",
-  region: "NY",
-  postal_code: "10001",
+  city: "",
+  region: "",
+  postal_code: "",
   website: "",
   trading_name: "",
-  primary_contact_name: "Primary contact",
+  primary_contact_name: "",
   primary_contact_title: "",
-  primary_contact_email: "pending@example.com",
+  primary_contact_email: "",
   primary_contact_phone: "",
-  technical_contact_name: "Primary contact",
-  technical_contact_email: "pending@example.com",
+  technical_contact_name: "",
+  technical_contact_email: "",
   technical_contact_phone: "",
-  technology_products_text: "TBD",
-  service_description: "Draft — enrich later",
-  integration_method: "REST API",
-  data_access_level: "LIMITED",
-  support_tier: "STANDARD",
   support_timezone: "America/New_York",
   support_hours: "Monday-Friday 09:00-17:00 ET",
-  support_email: "pending@example.com",
+  support_email: "",
   support_phone: "",
   support_portal_url: "",
-  escalation_contact_name: "To be assigned",
-  escalation_contact_email: "pending@example.com",
+  escalation_contact_name: "",
+  escalation_contact_email: "",
   escalation_contact_phone: "",
   contract_start_date: "",
   contract_end_date: "",
@@ -995,11 +1075,6 @@ function buildVendorPayload(value: VendorForm) {
     client_id: value.client_id || null,
     // Chain FK still needs matching client when an implementation is linked.
     implementation_id: value.client_id ? value.implementation_id || null : null,
-    technology_products: value.technology_products_text
-      .split(",")
-      .map((item) => item.trim())
-      .filter(Boolean),
-    technology_products_text: undefined,
     contract_start_date: value.contract_start_date || null,
     contract_end_date: value.contract_end_date || null,
   };
@@ -1021,6 +1096,8 @@ export function VendorsPage() {
     defaultValues: vendorFormDefaults,
   });
   const selectedClient = useWatch({ control: form.control, name: "client_id" });
+  const vendorCountry = useWatch({ control: form.control, name: "country" }) || "US";
+  const vendorRegion = useWatch({ control: form.control, name: "region" }) || "";
   const implementations = useQuery({
     queryKey: ["acme-demo", "implementations", selectedClient || "all"],
     queryFn: () => listImplementations(selectedClient || undefined),
@@ -1131,7 +1208,7 @@ export function VendorsPage() {
             </Field>
           </>
         )}
-        <Field label="Vendor code" error={form.formState.errors.code?.message}>
+        <Field label="Vendor code *" error={form.formState.errors.code?.message}>
           <input {...form.register("code")} data-testid="vendor-code" />
         </Field>
         <Field label="Status">
@@ -1140,78 +1217,89 @@ export function VendorsPage() {
             <option>INACTIVE</option>
           </select>
         </Field>
-        <Field label="Legal name" error={form.formState.errors.legal_name?.message}>
+        <Field label="Legal name *" error={form.formState.errors.legal_name?.message}>
           <input {...form.register("legal_name")} data-testid="vendor-legal-name" />
         </Field>
         <EnrichDetails
-          open={Boolean(editingId)}
+          open
           summary="More details (address, contacts, service, support)"
         >
-          <Field label="Trading name">
-            <input {...form.register("trading_name")} />
+          <Field label="Trading name (optional)">
+            <input {...form.register("trading_name")} data-testid="vendor-trading-name" />
           </Field>
-          <Field label="Vendor type" error={form.formState.errors.vendor_type?.message}>
-            <input {...form.register("vendor_type")} />
+          <Field label="Vendor type (optional)" error={form.formState.errors.vendor_type?.message}>
+            <input {...form.register("vendor_type")} data-testid="vendor-type" />
           </Field>
-          <Field label="Website">
-            <input {...form.register("website")} type="url" />
+          <Field label="Website (optional)">
+            <input {...form.register("website")} type="url" data-testid="vendor-website" />
           </Field>
-          <Field label="Address line 1">
-            <input {...form.register("address_line1")} />
+          <Field label="Address line 1 *" error={form.formState.errors.address_line1?.message}>
+            <input {...form.register("address_line1")} data-testid="vendor-address-line1" />
           </Field>
-          <Field label="Address line 2">
+          <Field label="Address line 2 (optional)">
             <input {...form.register("address_line2")} />
           </Field>
-          <Field label="City">
-            <input {...form.register("city")} />
+          <Field label="City *" error={form.formState.errors.city?.message}>
+            <input {...form.register("city")} data-testid="vendor-city" />
           </Field>
-          <Field label="State">
-            <input {...form.register("region")} placeholder="NY" maxLength={2} />
+          <AddressLocaleFields
+            country={vendorCountry}
+            region={vendorRegion}
+            countryError={form.formState.errors.country?.message}
+            regionError={form.formState.errors.region?.message}
+            onCountryChange={(value) => {
+              form.setValue("country", value, { shouldValidate: form.formState.isSubmitted });
+              form.setValue("region", "", { shouldValidate: form.formState.isSubmitted });
+            }}
+            onRegionChange={(value) =>
+              form.setValue("region", value, { shouldValidate: form.formState.isSubmitted })
+            }
+            countryTestId="vendor-country"
+            regionTestId="vendor-region"
+          />
+          <Field label="ZIP code *" error={form.formState.errors.postal_code?.message}>
+            <input {...form.register("postal_code")} data-testid="vendor-postal-code" />
           </Field>
-          <Field label="ZIP code">
-            <input {...form.register("postal_code")} />
+          <Field
+            label="Primary contact name *"
+            error={form.formState.errors.primary_contact_name?.message}
+          >
+            <input {...form.register("primary_contact_name")} data-testid="vendor-primary-name" />
           </Field>
-          <Field label="Country code">
-            <input {...form.register("country")} maxLength={2} />
-          </Field>
-          <Field label="Primary contact name">
-            <input {...form.register("primary_contact_name")} />
-          </Field>
-          <Field label="Primary contact title">
+          <Field label="Primary contact title (optional)">
             <input {...form.register("primary_contact_title")} />
           </Field>
-          <Field label="Primary contact email">
-            <input {...form.register("primary_contact_email")} type="email" />
+          <Field
+            label="Primary contact email *"
+            error={form.formState.errors.primary_contact_email?.message}
+          >
+            <input
+              {...form.register("primary_contact_email")}
+              type="email"
+              data-testid="vendor-primary-email"
+            />
           </Field>
-          <Field label="Primary contact phone">
-            <input {...form.register("primary_contact_phone")} />
+          <Field
+            label="Primary contact phone *"
+            error={form.formState.errors.primary_contact_phone?.message}
+          >
+            <input {...form.register("primary_contact_phone")} data-testid="vendor-primary-phone" />
           </Field>
-          <Field label="Technical contact name">
-            <input {...form.register("technical_contact_name")} />
+          <Field label="Technical contact name (optional)">
+            <input {...form.register("technical_contact_name")} data-testid="vendor-technical-name" />
           </Field>
-          <Field label="Technical contact email">
-            <input {...form.register("technical_contact_email")} type="email" />
+          <Field label="Technical contact email (optional)">
+            <input
+              {...form.register("technical_contact_email")}
+              type="email"
+              data-testid="vendor-technical-email"
+            />
           </Field>
-          <Field label="Technical contact phone">
+          <Field label="Technical contact phone (optional)">
             <input {...form.register("technical_contact_phone")} />
           </Field>
-          <Field label="Products / technologies (comma-separated)">
-            <input {...form.register("technology_products_text")} />
-          </Field>
-          <Field label="Service description">
-            <textarea {...form.register("service_description")} />
-          </Field>
-          <Field label="Integration method">
-            <input {...form.register("integration_method")} />
-          </Field>
-          <Field label="Data access level">
-            <input {...form.register("data_access_level")} />
-          </Field>
-          <Field label="Support tier">
-            <input {...form.register("support_tier")} />
-          </Field>
-          <Field label="Support timezone">
-            <input {...form.register("support_timezone")} />
+          <Field label="Support timezone (optional)">
+            <input {...form.register("support_timezone")} data-testid="vendor-support-timezone" />
           </Field>
           <Field label="Support hours">
             <input {...form.register("support_hours")} />
@@ -1244,6 +1332,11 @@ export function VendorsPage() {
             <textarea {...form.register("notes")} />
           </Field>
         </EnrichDetails>
+        {form.formState.isSubmitted && Object.keys(form.formState.errors).length > 0 && (
+          <p className="error form-span" role="alert">
+            Fix the highlighted fields before saving the vendor.
+          </p>
+        )}
         {mutation.error && (
           <p className="error" role="alert">
             {mutation.error.message}

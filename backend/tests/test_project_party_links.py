@@ -52,6 +52,22 @@ def client_payload(code: str) -> dict[str, object]:
         "country": "US",
         "primary_contact_name": "Jamie Client",
         "primary_contact_email": "jamie@client.example.com",
+        "primary_contact_phone": "+12125550100",
+    }
+
+
+def vendor_payload(code: str, legal_name: str) -> dict[str, object]:
+    return {
+        "code": code,
+        "legal_name": legal_name,
+        "address_line1": "2 Vendor Road",
+        "city": "Austin",
+        "region": "TX",
+        "postal_code": "78701",
+        "country": "US",
+        "primary_contact_name": "Alex Vendor",
+        "primary_contact_email": "alex@vendor.example.com",
+        "primary_contact_phone": "+15125550111",
     }
 
 
@@ -83,12 +99,12 @@ def test_party_links_dual_write_and_multi_vendor(
 
     vendor_a = client.post(
         "/api/v1/t/party-a/vendors",
-        json={"code": "PARTVA", "legal_name": "Vendor A LLC"},
+        json=vendor_payload("PARTVA", "Vendor A LLC"),
         headers={**headers, "Idempotency-Key": "party-a-va"},
     )
     vendor_b = client.post(
         "/api/v1/t/party-a/vendors",
-        json={"code": "PARTVB", "legal_name": "Vendor B LLC"},
+        json=vendor_payload("PARTVB", "Vendor B LLC"),
         headers={**headers, "Idempotency-Key": "party-a-vb"},
     )
     assert vendor_a.status_code == 201, vendor_a.text
@@ -234,7 +250,7 @@ def test_project_delete_cascades_party_links(client: TestClient, engine: Engine)
 
     vendor = client.post(
         "/api/v1/t/party-del/vendors",
-        json={"code": "PDV", "legal_name": "Party Del Vendor"},
+        json=vendor_payload("PDV", "Party Del Vendor"),
         headers={**headers, "Idempotency-Key": "party-del-vendor"},
     )
     assert vendor.status_code == 201, vendor.text
