@@ -6,9 +6,9 @@ afterEach(() => {
   cleanup();
 });
 
-const memory = new Map<string, string>();
-Object.defineProperty(globalThis, "localStorage", {
-  value: {
+function memoryStorage() {
+  const memory = new Map<string, string>();
+  return {
     getItem: (key: string) => memory.get(key) ?? null,
     setItem: (key: string, value: string) => {
       memory.set(key, String(value));
@@ -17,6 +17,18 @@ Object.defineProperty(globalThis, "localStorage", {
       memory.delete(key);
     },
     clear: () => memory.clear(),
-  },
+    key: (index: number) => Array.from(memory.keys())[index] ?? null,
+    get length() {
+      return memory.size;
+    },
+  };
+}
+
+Object.defineProperty(globalThis, "localStorage", {
+  value: memoryStorage(),
+  configurable: true,
+});
+Object.defineProperty(globalThis, "sessionStorage", {
+  value: memoryStorage(),
   configurable: true,
 });

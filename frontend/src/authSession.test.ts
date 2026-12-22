@@ -38,4 +38,11 @@ describe("authSession expiry", () => {
     setAuthSession(sessionWithExp(Math.floor(Date.now() / 1000) - 30));
     expect(getAuthSession()).toBeNull();
   });
+
+  it("stores the session in sessionStorage and drops a leftover localStorage token", () => {
+    localStorage.setItem("gftconnect.auth.session", "legacy");
+    setAuthSession(sessionWithExp(Math.floor(Date.now() / 1000) + 3600));
+    expect(sessionStorage.getItem("gftconnect.auth.session")).toBeTruthy();
+    expect(localStorage.getItem("gftconnect.auth.session")).toBeNull();
+  });
 });

@@ -38,10 +38,37 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const IDLE_TIMEOUT_MS = 3 * 60 * 1000;
+const IDLE_EVENTS = ["pointerdown", "keydown", "mousemove", "scroll", "touchstart", "wheel"] as const;
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(() => getAuthSession());
+  const navigate = useNavigate();
 
   useEffect(() => subscribeAuth(() => setSession(getAuthSession())), []);
+
+  useEffect(() => {
+    if (!session) return;
+    let timer = 0;
+    const expireIdleSession = () => {
+      clearAuthSession();
+      navigate("/login", { replace: true });
+    };
+    const bump = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(expireIdleSession, IDLE_TIMEOUT_MS);
+    };
+    bump();
+    for (const eventName of IDLE_EVENTS) {
+      window.addEventListener(eventName, bump, { passive: true });
+    }
+    return () => {
+      window.clearTimeout(timer);
+      for (const eventName of IDLE_EVENTS) {
+        window.removeEventListener(eventName, bump);
+      }
+    };
+  }, [navigate, session]);
 
   // Drop expired tokens without waiting for the next API 401.
   useEffect(() => {
@@ -301,9 +328,11 @@ export function ResetPasswordPage() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  if (session) {
-    return <Navigate to={PERSONA_HOME[session.persona]} replace />;
-  }
+  useEffect(() => {
+    if (session) {
+      clearAuthSession();
+    }
+  }, [session]);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();

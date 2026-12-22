@@ -19,13 +19,21 @@ export type AuthSession = {
 const STORAGE_KEY = "gftconnect.auth.session";
 const listeners = new Set<() => void>();
 
-let currentSession: AuthSession | null = readStoredSession();
-
 function storage(): Storage | null {
   try {
-    return typeof localStorage === "undefined" ? null : localStorage;
+    return typeof sessionStorage === "undefined" ? null : sessionStorage;
   } catch {
     return null;
+  }
+}
+
+function dropLegacyLocalSession(): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem(STORAGE_KEY);
+    }
+  } catch {
+    // Ignore private-mode storage failures.
   }
 }
 
@@ -44,6 +52,7 @@ function tokenExpired(accessToken: string): boolean {
 }
 
 function readStoredSession(): AuthSession | null {
+  dropLegacyLocalSession();
   try {
     const store = storage();
     const raw = store?.getItem(STORAGE_KEY);
@@ -70,6 +79,8 @@ function readStoredSession(): AuthSession | null {
   }
 }
 
+let currentSession: AuthSession | null = readStoredSession();
+
 function emit() {
   for (const listener of listeners) listener();
 }
@@ -89,6 +100,7 @@ export function subscribeAuth(listener: () => void): () => void {
 
 export function setAuthSession(session: AuthSession | null): void {
   currentSession = session;
+  dropLegacyLocalSession();
   const store = storage();
   if (store) {
     if (session) {
@@ -98,6 +110,10 @@ export function setAuthSession(session: AuthSession | null): void {
     }
   }
   emit();
+}
+
+export function isSessionResetPath(pathname: string): boolean {
+  return pathname.startsWith("/reset-password/") || pathname.startsWith("/invitations/");
 }
 
 export function clearAuthSession(): void {

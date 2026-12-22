@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { NavLink, Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { z } from "zod";
@@ -20,6 +20,7 @@ import {
   navItemsForSession,
   useAuth,
 } from "./auth";
+import { clearAuthSession, getAuthSession, isSessionResetPath } from "./authSession";
 import { Field, MultiSearchableSelect, SearchableSelect } from "./formControls";
 import { Home } from "./Home";
 import {
@@ -329,8 +330,14 @@ function CompanyOnboarding() {
 
 function InvitationAcceptance() {
   const { token } = useParams();
+  const { session } = useAuth();
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
+  useLayoutEffect(() => {
+    if (session) {
+      clearAuthSession();
+    }
+  }, [session]);
   const acceptance = useMutation({
     mutationFn: () =>
       acceptInvitation(token!, {
@@ -597,8 +604,15 @@ function App() {
   const location = useLocation();
   const navItems = navItemsForSession(session);
   const authCentered = isCenteredAuthPath(location.pathname);
+  const credentialLink = isSessionResetPath(location.pathname);
 
-  if (session) {
+  useLayoutEffect(() => {
+    if (credentialLink && getAuthSession()) {
+      clearAuthSession();
+    }
+  }, [credentialLink, location.pathname]);
+
+  if (session && !credentialLink) {
     return (
       <StaffChrome>
         <AppRoutes />

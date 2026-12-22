@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "./App";
 import * as api from "./api";
@@ -81,6 +81,10 @@ describe("password login", () => {
   beforeEach(() => {
     clearAuthSession();
     vi.mocked(api.login).mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("shows a single sign-in form without demo credential catalog", async () => {
@@ -174,6 +178,67 @@ describe("password login", () => {
     await waitFor(() => {
       expect(screen.getAllByRole("heading", { name: "Sign in" }).length).toBeGreaterThan(0);
     });
+  });
+
+  it("signs out an existing session and opens the reset page", async () => {
+    setAuthSession({
+      email: "admin@gftconnect.com",
+      displayName: "GFT Connect Super Admin",
+      persona: "platform_admin",
+      tenantSlug: null,
+      membershipRole: null,
+      permissions: [],
+      isPlatformAdmin: true,
+      accessToken: testAccessToken(),
+    });
+    renderApp("/reset-password/session-reset-token");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Choose a new password" })).toBeVisible();
+    });
+    expect(screen.queryByRole("heading", { name: "User credentials" })).not.toBeInTheDocument();
+    expect(sessionStorage.getItem("gftconnect.auth.session")).toBeNull();
+  });
+
+  it("signs out an existing session and opens the invitation page", async () => {
+    setAuthSession({
+      email: "admin@gftconnect.com",
+      displayName: "GFT Connect Super Admin",
+      persona: "platform_admin",
+      tenantSlug: null,
+      membershipRole: null,
+      permissions: [],
+      isPlatformAdmin: true,
+      accessToken: testAccessToken(),
+    });
+    renderApp("/invitations/session-reset-token");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Accept invitation" })).toBeVisible();
+    });
+    expect(screen.queryByRole("heading", { name: "User credentials" })).not.toBeInTheDocument();
+    expect(sessionStorage.getItem("gftconnect.auth.session")).toBeNull();
+  });
+
+  it("signs the user out after three idle minutes", async () => {
+    vi.useFakeTimers();
+    setAuthSession({
+      email: "admin@gftconnect.com",
+      displayName: "GFT Connect Super Admin",
+      persona: "platform_admin",
+      tenantSlug: null,
+      membershipRole: null,
+      permissions: [],
+      isPlatformAdmin: true,
+      accessToken: testAccessToken(),
+    });
+    vi.mocked(api.listPlatformCredentials).mockResolvedValue([]);
+    vi.mocked(api.listPlatformTenants).mockResolvedValue([]);
+    renderApp("/platform");
+    expect(screen.getByRole("heading", { name: "User credentials" })).toBeVisible();
+    await act(async () => {
+      vi.advanceTimersByTime(3 * 60 * 1000 + 1000);
+    });
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    expect(sessionStorage.getItem("gftconnect.auth.session")).toBeNull();
   });
 });
 
