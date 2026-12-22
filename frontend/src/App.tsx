@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
-import { NavLink, Navigate, Route, Routes, useParams } from "react-router";
+import { NavLink, Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { z } from "zod";
 
 import { acceptInvitation, submitApplication, type CompanyApplication } from "./api";
@@ -584,9 +584,19 @@ function AppRoutes() {
   );
 }
 
+function isCenteredAuthPath(pathname: string): boolean {
+  return (
+    pathname === "/login" ||
+    pathname === "/forgot-password" ||
+    pathname.startsWith("/reset-password/")
+  );
+}
+
 function App() {
   const { session } = useAuth();
+  const location = useLocation();
   const navItems = navItemsForSession(session);
+  const authCentered = isCenteredAuthPath(location.pathname);
 
   if (session) {
     return (
@@ -597,7 +607,7 @@ function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={authCentered ? "app-shell is-auth-shell" : "app-shell"}>
       <header className="app-header">
         <div className="header-brand-block">
           <NavLink to="/" className="brand">
@@ -613,7 +623,7 @@ function App() {
         </nav>
         <SessionBadge />
       </header>
-      <main>
+      <main className={authCentered ? "auth-main" : undefined}>
         <AppRoutes />
       </main>
       <footer>

@@ -93,6 +93,31 @@ describe("password login", () => {
     });
   });
 
+  it("keeps sign-in controls on a centered auth shell", () => {
+    renderApp("/login");
+    expect(document.querySelector(".app-shell.is-auth-shell")).toBeTruthy();
+    expect(document.querySelector("main.auth-main")).toBeTruthy();
+    expect(document.querySelector(".login-layout")).toBeTruthy();
+    expect(screen.getByLabelText("Work email")).toBeVisible();
+    expect(screen.getByLabelText("Password")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
+    expect(screen.getByRole("link", { name: /Forgot password/i })).toBeVisible();
+    expect(screen.getByRole("link", { name: /Submit an application/i })).toBeVisible();
+  });
+
+  it("does not center the apply page with the auth shell", () => {
+    renderApp("/");
+    expect(document.querySelector(".app-shell.is-auth-shell")).toBeNull();
+    expect(document.querySelector("main.auth-main")).toBeNull();
+  });
+
+  it("opens forgot password on the same centered auth shell", () => {
+    renderApp("/forgot-password");
+    expect(screen.getByRole("heading", { name: "Forgot password" })).toBeVisible();
+    expect(document.querySelector(".app-shell.is-auth-shell")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Back to sign in/i })).toBeVisible();
+  });
+
   it("signs in the super admin and routes to credentials", async () => {
     vi.mocked(api.login).mockResolvedValue({
       email: "admin@gftconnect.com",
