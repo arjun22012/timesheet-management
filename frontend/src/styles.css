@@ -946,7 +946,7 @@ input.field-locked[type="date"] {
   display: grid;
   gap: 1.5rem;
   margin-inline: auto;
-  max-width: 520px;
+  max-width: 760px;
   width: 100%;
 }
 .login-layout .page-heading {
@@ -959,6 +959,69 @@ input.field-locked[type="date"] {
 .login-switch { grid-column: 1 / -1; }
 .login-switch { color: var(--ink-muted); font-size: 0.9rem; margin: 0; }
 .login-switch a { font-weight: 600; }
+
+/* R9/R10/R15: laptop auth block is wider and easier to read. */
+@media (min-width: 721px) {
+  .login-layout {
+    gap: 1.75rem;
+    max-width: 760px;
+  }
+  .login-layout .page-heading h1 {
+    font-size: clamp(2.15rem, 2.8vw, 2.55rem);
+    margin: 0.15rem 0 0.2rem;
+  }
+  .login-layout .login-form {
+    gap: 1.2rem;
+    padding: 2rem 2.15rem 1.85rem;
+  }
+  .login-layout .field {
+    gap: 0.5rem;
+  }
+  .login-layout .field-label,
+  .login-layout .field > span {
+    font-size: 1.05rem;
+  }
+  .login-layout .login-form input {
+    font-size: 1.08rem;
+    min-height: 3rem;
+    padding: 0.85rem 1rem;
+  }
+  .login-layout .login-form > button {
+    font-size: 1.08rem;
+    min-height: 2.9rem;
+    padding: 0.85rem 1.45rem;
+  }
+  .login-layout .login-switch {
+    font-size: 1.02rem;
+  }
+}
+
+/* R13: keep the auth block usable on phones without overflow. */
+@media (max-width: 720px) {
+  .login-layout {
+    max-width: 100%;
+  }
+  .login-layout .page-heading h1 {
+    font-size: 1.75rem;
+  }
+  .login-layout .field-label,
+  .login-layout .field > span {
+    font-size: 1rem;
+  }
+  .login-layout .login-form input {
+    font-size: 1.02rem;
+    min-height: 2.85rem;
+    padding: 0.75rem 0.85rem;
+  }
+  .login-layout .login-form > button {
+    font-size: 1.02rem;
+    min-height: 2.75rem;
+    padding: 0.8rem 1.2rem;
+  }
+  .login-layout .login-switch {
+    font-size: 0.98rem;
+  }
+}
 
 .data-table {
   border-collapse: collapse;
