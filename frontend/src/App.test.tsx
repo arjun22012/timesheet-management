@@ -339,7 +339,7 @@ describe("platform credentials screen", () => {
       expect(screen.getByText("Ada Admin")).toBeVisible();
     });
     expect(screen.getByText("Gia Admin")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Close", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: /^Close$/ }));
 
     fireEvent.click(screen.getByRole("button", { name: /^GFT/i }));
     await waitFor(() => {
@@ -357,7 +357,7 @@ describe("platform credentials screen", () => {
       expect(screen.getByText("Gia Admin")).toBeVisible();
     });
     expect(screen.queryByText("Ada Admin")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Close", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: /^Close$/ }));
 
     fireEvent.click(screen.getByText("Add user"));
     await waitFor(() => {
