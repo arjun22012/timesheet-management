@@ -1632,7 +1632,7 @@ input.field-locked[type="date"] {
 .role-home-metrics {
   display: grid;
   gap: 0.85rem;
-  grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .role-home-metric {
   background: #fff;
@@ -1681,8 +1681,16 @@ input.field-locked[type="date"] {
   grid-template-columns: minmax(0, 1.45fr) minmax(17rem, 0.9fr);
 }
 .role-home-side { display: grid; gap: 1rem; }
+.role-home.is-single .role-home-panels { grid-template-columns: 1fr; }
+.role-home.is-single .role-home-side { display: none; }
+@media (max-width: 1100px) {
+  .role-home-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 960px) {
   .role-home-panels { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .role-home-metrics { grid-template-columns: 1fr; }
 }
 .staff-home-toolbar {
   align-items: center;

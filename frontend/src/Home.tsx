@@ -376,7 +376,7 @@ export function Home() {
     (kind === "consultant" ? dashboard.error : timesheets.error || dashboard.error) as Error | undefined;
 
   return (
-    <section className="staff-home role-home">
+    <section className={`staff-home role-home${kind === "consultant" ? " is-single" : ""}`}>
       <div className="staff-home-toolbar">
         <nav className="staff-breadcrumb" aria-label="Breadcrumb">
           <Link to="/home">Home</Link>
