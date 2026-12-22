@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { useLayoutEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
-import { NavLink, Navigate, Route, Routes, useLocation, useParams } from "react-router";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { z } from "zod";
 
 import { acceptInvitation, submitApplication, type CompanyApplication } from "./api";
@@ -16,8 +16,6 @@ import {
   RequireAuth,
   ResetPasswordPage,
   ReviewerLogin,
-  SessionBadge,
-  navItemsForSession,
   useAuth,
 } from "./auth";
 import { clearAuthSession, getAuthSession, isSessionResetPath } from "./authSession";
@@ -25,6 +23,7 @@ import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { Field, MultiSearchableSelect, SearchableSelect } from "./formControls";
 import { Home } from "./Home";
 import { PortalHome } from "./PortalHome";
+import { PublicReturn } from "./PublicReturn";
 import {
   COUNTRY_OPTIONS,
   CURRENCY_OPTIONS,
@@ -147,6 +146,7 @@ function CompanyOnboarding() {
   if (submitted) {
     return (
       <section className="gft-surface card success" aria-live="polite">
+        <PublicReturn />
         <h2>Thanks, {submitted.admin_name}</h2>
         <p>
           <strong>{submitted.legal_name}</strong> — reference <code>{submitted.id}</code>.
@@ -158,6 +158,7 @@ function CompanyOnboarding() {
 
   return (
     <section>
+      <PublicReturn />
       <div className="page-heading">
         <h1>Apply to GFT Connect</h1>
         <p>
@@ -356,6 +357,7 @@ function InvitationAcceptance() {
   });
   return (
     <section className="gft-surface card login-form">
+      <PublicReturn />
       <h1>Accept invitation</h1>
       <label className="field">
         <span className="field-label">Display name</span>
@@ -653,7 +655,6 @@ function isCenteredAuthPath(pathname: string): boolean {
 function App() {
   const { session } = useAuth();
   const location = useLocation();
-  const navItems = navItemsForSession(session);
   const authCentered = isCenteredAuthPath(location.pathname);
   const credentialLink = isSessionResetPath(location.pathname);
 
@@ -672,22 +673,7 @@ function App() {
   }
 
   return (
-    <div className={authCentered ? "app-shell is-auth-shell" : "app-shell"}>
-      <header className="app-header">
-        <div className="header-brand-block">
-          <NavLink to="/" className="brand">
-            GFT <span>Connect</span>
-          </NavLink>
-        </div>
-        <nav aria-label="Primary" className="primary-nav">
-          {navItems.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.to === "/home"}>
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-        <SessionBadge />
-      </header>
+    <div className={authCentered ? "app-shell is-public-shell is-auth-shell" : "app-shell is-public-shell"}>
       <main className={authCentered ? "auth-main" : undefined}>
         <AppRoutes />
       </main>

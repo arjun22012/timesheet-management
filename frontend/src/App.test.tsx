@@ -103,6 +103,10 @@ describe("password login", () => {
     expect(document.querySelector("main.auth-main")).toBeTruthy();
     expect(document.querySelector(".login-layout")).toBeTruthy();
     expect(document.querySelector("form.login-form-stack")).toBeTruthy();
+    expect(document.querySelector(".app-header")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "GFT Connect" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Back to portal home" })).toHaveAttribute("href", "/");
     expect(screen.getByLabelText("Work email")).toBeVisible();
     expect(screen.getByLabelText("Password")).toBeVisible();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
@@ -120,6 +124,8 @@ describe("password login", () => {
     expect(cards[0]).toHaveAttribute("href", "/apply");
     expect(cards[1]).toHaveAttribute("href", "/login");
     expect(document.querySelector(".app-shell.is-auth-shell")).toBeTruthy();
+    expect(document.querySelector(".app-header")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Work email")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Apply to GFT Connect" })).not.toBeInTheDocument();
   });
@@ -142,12 +148,17 @@ describe("password login", () => {
       expect(screen.getByRole("heading", { name: "User credentials" })).toBeVisible();
     });
     expect(screen.queryByRole("heading", { name: "Application" })).not.toBeInTheDocument();
+    expect(document.querySelector(".staff-topbar")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible();
   });
 
   it("does not center the apply page with the auth shell", () => {
     renderApp("/apply");
     expect(document.querySelector(".app-shell.is-auth-shell")).toBeNull();
     expect(document.querySelector("main.auth-main")).toBeNull();
+    expect(document.querySelector(".app-header")).toBeNull();
+    expect(screen.getByRole("link", { name: "GFT Connect" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Back to portal home" })).toHaveAttribute("href", "/");
   });
 
   it("opens forgot password on the same centered auth shell", () => {
@@ -234,7 +245,8 @@ describe("password login", () => {
     await waitFor(() => {
       expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
     });
-    expect(screen.getAllByRole("link", { name: "Sign in" }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: "Back to sign in" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Back to portal home" })).toBeVisible();
   });
 
   it("signs out an existing session and opens the invitation page", async () => {
@@ -257,7 +269,8 @@ describe("password login", () => {
     await waitFor(() => {
       expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
     });
-    expect(screen.getAllByRole("link", { name: "Sign in" }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: "Back to portal home" })).toBeVisible();
+    expect(document.querySelector(".app-header")).toBeNull();
   });
 
   it("rejects a reset password that misses the existing safety rules", async () => {

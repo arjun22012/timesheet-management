@@ -30,6 +30,7 @@ import {
   type AuthSession,
 } from "./authSession";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
+import { PublicReturn } from "./PublicReturn";
 
 export { navItemsForSession };
 
@@ -231,6 +232,7 @@ function LoginForm() {
 
   return (
     <section className="login-layout">
+      <PublicReturn />
       <div className="page-heading">
         <h1>Sign in</h1>
       </div>
@@ -310,6 +312,7 @@ export function ForgotPasswordPage() {
 
   return (
     <section className="login-layout">
+      <PublicReturn />
       <div className="page-heading">
         <h1>Forgot password</h1>
       </div>
@@ -398,6 +401,7 @@ export function ResetPasswordPage() {
 
   return (
     <section className="login-layout">
+      <PublicReturn />
       <div className="page-heading">
         <h1>Choose a new password</h1>
       </div>
