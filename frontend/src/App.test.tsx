@@ -239,10 +239,13 @@ describe("platform credentials screen", () => {
     });
     expect(screen.getByRole("heading", { name: "Company filter" })).toBeVisible();
     await waitFor(() => {
-      expect(screen.getByText(/1 company · 2 users/i)).toBeVisible();
+      expect(screen.getByRole("heading", { name: "Companies" })).toBeVisible();
     });
     expect(screen.getByRole("button", { name: /All companies/i })).toHaveTextContent("1 company");
-    expect(screen.getByRole("button", { name: /Example Ltd/i })).toHaveTextContent("2 users");
+    expect(screen.getByRole("button", { name: /Example Ltd, 2 users/i })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Example Ltd/i, pressed: false }),
+    ).toHaveTextContent("2 users");
     expect(screen.getByText("Register company")).toBeVisible();
     expect(screen.getByRole("button", { name: "Company applications" })).toBeVisible();
     expect(screen.queryByRole("navigation", { name: "Primary navigation" })).not.toBeInTheDocument();
@@ -268,6 +271,100 @@ describe("platform credentials screen", () => {
       expect(screen.getByText("Wes Worker")).toBeVisible();
     });
     expect(screen.getAllByRole("button", { name: "Activate" }).length).toBeGreaterThan(0);
+  });
+
+  it("lists every company on All companies and scopes cards after a company is chosen", async () => {
+    vi.mocked(api.listPlatformTenants).mockResolvedValue([
+      {
+        id: "tenant-1",
+        slug: "example",
+        legal_name: "Example Ltd",
+        display_name: "Example Ltd",
+        ein: "12-3456789",
+        status: "ACTIVE",
+      },
+      {
+        id: "tenant-2",
+        slug: "gft",
+        legal_name: "GenFusion Technologies LLC",
+        display_name: "GFT",
+        ein: "98-7654321",
+        status: "ACTIVE",
+      },
+    ]);
+    vi.mocked(api.listPlatformCredentials).mockResolvedValue([
+      {
+        membership_id: "mem-admin",
+        tenant_id: "tenant-1",
+        tenant_slug: "example",
+        tenant_name: "Example Ltd",
+        user_id: "user-1",
+        email: "ada@example.com",
+        display_name: "Ada Admin",
+        role: "COMPANY_ADMIN",
+        status: "ACTIVE",
+        has_password: true,
+        invited_at: new Date().toISOString(),
+        accepted_at: new Date().toISOString(),
+      },
+      {
+        membership_id: "mem-gft",
+        tenant_id: "tenant-2",
+        tenant_slug: "gft",
+        tenant_name: "GFT",
+        user_id: "user-3",
+        email: "gft-admin@example.com",
+        display_name: "Gia Admin",
+        role: "COMPANY_ADMIN",
+        status: "ACTIVE",
+        has_password: true,
+        invited_at: new Date().toISOString(),
+        accepted_at: new Date().toISOString(),
+      },
+    ]);
+
+    renderApp("/platform");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Companies" })).toBeVisible();
+    });
+    expect(screen.getByRole("button", { name: /All companies/i })).toHaveTextContent("2 companies");
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Example Ltd, 1 user/i })).toBeVisible();
+    });
+    expect(screen.getByRole("button", { name: /GenFusion Technologies LLC, 1 user/i })).toBeVisible();
+    expect(screen.getByText("Register company")).toBeVisible();
+
+    fireEvent.click(screen.getByText("Company credentials"));
+    await waitFor(() => {
+      expect(screen.getByText("Ada Admin")).toBeVisible();
+    });
+    expect(screen.getByText("Gia Admin")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Close", exact: true }));
+
+    fireEvent.click(screen.getByRole("button", { name: /^GFT/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { name: "Companies" })).not.toBeInTheDocument();
+    });
+    expect(screen.queryByText("Register company")).not.toBeInTheDocument();
+    expect(screen.getByText("Edit company")).toBeVisible();
+    expect(screen.getByText("Add user")).toBeVisible();
+    expect(screen.getByText("Company credentials")).toBeVisible();
+    expect(screen.getByText("Employee list")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Company applications" })).toBeVisible();
+
+    fireEvent.click(screen.getByText("Company credentials"));
+    await waitFor(() => {
+      expect(screen.getByText("Gia Admin")).toBeVisible();
+    });
+    expect(screen.queryByText("Ada Admin")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close", exact: true }));
+
+    fireEvent.click(screen.getByText("Add user"));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Add user" })).toBeVisible();
+    });
+    expect(screen.getByRole("option", { name: /GFT/i })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Example Ltd/i })).not.toBeInTheDocument();
   });
 
   it("register company dialog uses EIN, hides slug, and validates password", async () => {

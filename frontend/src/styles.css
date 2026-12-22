@@ -2135,7 +2135,7 @@ input.field-locked[type="date"] {
   font-weight: 500;
 }
 .staff-chrome .form-actions > button,
-.staff-chrome button:not(.ghost):not(.ghost-ink):not(.secondary):not(.sidebar-toggle):not(.sidebar-customer-trigger):not(.staff-logout):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button):not(.mapping-feature-button) {
+.staff-chrome button:not(.ghost):not(.ghost-ink):not(.secondary):not(.sidebar-toggle):not(.sidebar-customer-trigger):not(.staff-logout):not(.platform-filter-chip):not(.platform-company-directory-item):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button):not(.mapping-feature-button) {
   font-size: 0.88rem;
   font-weight: 600;
 }
@@ -2203,12 +2203,12 @@ input.field-locked[type="date"] {
 }
 
 /* Primary actions — skip sidebar/chrome controls, section tabs, and feature hub tiles */
-.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.sidebar-customer-trigger):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button):not(.mapping-feature-button) {
+.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.sidebar-customer-trigger):not(.platform-filter-chip):not(.platform-company-directory-item):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button):not(.mapping-feature-button) {
   background: var(--action);
   border-radius: var(--radius-sm);
   color: #fff;
 }
-.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.sidebar-customer-trigger):not(.platform-filter-chip):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button):not(.mapping-feature-button):hover {
+.staff-chrome :not(.section-nav) > button:not(.staff-logout):not(.ghost):not(.ghost-ink):not(.secondary):not(.staff-cta):not(.sidebar-toggle):not(.sidebar-customer-trigger):not(.platform-filter-chip):not(.platform-company-directory-item):not(.feature-hub-tile):not(.feature-dialog-backdrop):not(.feature-record-title-button):not(.mapping-feature-button):hover {
   background: var(--action-hover);
   filter: none;
 }
@@ -2539,6 +2539,29 @@ input.field-locked[type="date"] {
 .platform-filter-chip.active .platform-filter-meta {
   background: #fff;
   color: var(--ink-muted);
+}
+.platform-company-directory-list {
+  display: grid;
+  gap: 0.65rem;
+}
+.platform-company-directory-item {
+  align-items: center;
+  background: var(--surface-elevated) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--radius-sm);
+  color: var(--ink) !important;
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  justify-content: flex-start;
+  padding: 0.75rem 0.9rem;
+  text-align: left;
+  transform: none;
+}
+.platform-company-directory-item:hover {
+  background: var(--surface-muted) !important;
+  border-color: var(--line-strong) !important;
 }
 
 @media (max-width: 980px) {

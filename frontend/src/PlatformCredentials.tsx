@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import {
   createPlatformCredential,
@@ -177,6 +177,46 @@ export function PlatformCredentials() {
     () => filtered.filter((row) => !ELEVATED_ROLES.has(row.role)),
     [filtered],
   );
+
+  const scopedCompanies = useMemo(
+    () => (selectedCompany ? companies.filter((company) => company.slug === selectedCompany) : companies),
+    [companies, selectedCompany],
+  );
+  const scopedTenants = useMemo(
+    () =>
+      selectedCompany
+        ? (tenants.data ?? []).filter((tenant) => tenant.slug === selectedCompany)
+        : (tenants.data ?? []),
+    [selectedCompany, tenants.data],
+  );
+
+  const featureTiles = useMemo<FeatureTile[]>(() => {
+    const tiles: FeatureTile[] = [];
+    if (!selectedCompany) {
+      tiles.push({ id: "create-company", title: "Register company" });
+    }
+    tiles.push(
+      { id: "edit-company", title: "Edit company" },
+      { id: "add", title: "Add user" },
+      {
+        id: "admins",
+        title: "Company credentials",
+        meta: countLabel(companyAdmins.length, "user", "users"),
+      },
+      {
+        id: "employees",
+        title: "Employee list",
+        meta: countLabel(employees.length, "user", "users"),
+      },
+    );
+    return tiles;
+  }, [companyAdmins.length, employees.length, selectedCompany]);
+
+  useEffect(() => {
+    if (selectedCompany && activeFeature === "create-company") {
+      setActiveFeature(null);
+    }
+  }, [activeFeature, selectedCompany]);
 
   const create = useMutation({
     mutationFn: () =>
@@ -657,33 +697,38 @@ export function PlatformCredentials() {
         )}
       </section>
 
+      {!selectedCompany && companies.length > 0 ? (
+        <section className="gft-surface card form-section platform-company-directory" aria-label="Companies">
+          <div className="form-section-heading">
+            <h2>Companies</h2>
+          </div>
+          <div className="platform-company-directory-list">
+            {companies.map((company) => (
+              <button
+                key={company.slug}
+                type="button"
+                className="platform-company-directory-item"
+                aria-label={`${company.legalName || company.name}, ${countLabel(company.total, "user", "users")}`}
+                onClick={() => {
+                  setSelectedCompany(company.slug);
+                  setTenantSlug(company.slug);
+                }}
+              >
+                <strong>{company.legalName || company.name}</strong>
+                {company.name && company.name !== company.legalName ? (
+                  <span className="muted">{company.name}</span>
+                ) : null}
+                <span className="platform-filter-meta">
+                  {countLabel(company.total, "user", "users")}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       <FeatureHub
-        tiles={
-          [
-            {
-              id: "create-company",
-              title: "Register company",
-            },
-            {
-              id: "edit-company",
-              title: "Edit company",
-            },
-            {
-              id: "add",
-              title: "Add user",
-            },
-            {
-              id: "admins",
-              title: "Company credentials",
-              meta: countLabel(companyAdmins.length, "user", "users"),
-            },
-            {
-              id: "employees",
-              title: "Employee list",
-              meta: countLabel(employees.length, "user", "users"),
-            },
-          ] satisfies FeatureTile[]
-        }
+        tiles={featureTiles}
         activeId={activeFeature}
         onSelect={(id) => {
           setActiveFeature(id);
@@ -833,7 +878,7 @@ export function PlatformCredentials() {
               required
             >
               <option value="">Select company</option>
-              {companies.map((company) => (
+              {scopedCompanies.map((company) => (
                 <option key={company.id} value={company.slug}>
                   {company.legalName}
                   {company.name !== company.legalName ? ` (${company.name})` : ""}
@@ -903,7 +948,7 @@ export function PlatformCredentials() {
               required
             >
               <option value="">Select company</option>
-              {tenants.data?.map((tenant) => (
+              {scopedTenants.map((tenant) => (
                 <option key={tenant.id} value={tenant.slug}>
                   {tenant.display_name} ({tenant.slug}, {tenant.status})
                 </option>
