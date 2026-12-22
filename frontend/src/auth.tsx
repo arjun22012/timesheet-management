@@ -29,6 +29,7 @@ import {
   type AppPersona,
   type AuthSession,
 } from "./authSession";
+import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 
 export { navItemsForSession };
 
@@ -358,6 +359,11 @@ export function ResetPasswordPage() {
       setError("Reset link is missing");
       return;
     }
+    const policyErrors = passwordPolicyErrors(password);
+    if (policyErrors.length > 0) {
+      setError(policyErrors.join(" "));
+      return;
+    }
     if (password !== confirm) {
       setError("Passwords do not match");
       return;
@@ -406,8 +412,12 @@ export function ResetPasswordPage() {
             required
             minLength={8}
             aria-label="New password"
+            aria-describedby="reset-password-hint"
           />
         </label>
+        <small id="reset-password-hint" className="field-hint">
+          {PASSWORD_HINT}
+        </small>
         <label className="field">
           <span className="field-label">Confirm password</span>
           <input
@@ -421,7 +431,7 @@ export function ResetPasswordPage() {
           />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
-        <button type="submit" disabled={pending || password.length < 8}>
+        <button type="submit" disabled={pending}>
           {pending ? "Saving…" : "Save password"}
         </button>
         <p className="login-switch">

@@ -22,7 +22,7 @@ from app.models import (
     TenantStatus,
     User,
 )
-from app.passwords import hash_password, verify_password
+from app.passwords import hash_password, require_password_policy, verify_password
 from app.rate_limit import forgot_password_limiter, login_limiter
 from app.security import Actor, get_actor, persona_from_actor
 from app.session_tokens import issue_session_token
@@ -68,6 +68,11 @@ class SetPasswordRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     display_name: str | None = Field(default=None, max_length=160)
 
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, value: str) -> str:
+        return require_password_policy(value)
+
 
 class ForgotPasswordRequest(BaseModel):
     email: str = Field(min_length=3, max_length=320)
@@ -84,6 +89,11 @@ class ForgotPasswordRequest(BaseModel):
 class ResetPasswordRequest(BaseModel):
     token: str = Field(min_length=20, max_length=200)
     password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, value: str) -> str:
+        return require_password_policy(value)
 
 
 def _hash_reset_token(raw_token: str) -> str:

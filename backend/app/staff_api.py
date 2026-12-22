@@ -24,7 +24,7 @@ from app.models import (
     TenantRole,
     User,
 )
-from app.passwords import hash_password
+from app.passwords import hash_password, require_password_policy
 from app.permissions import (
     ELEVATED_PERMISSIONS,
     effective_membership_role,
@@ -91,6 +91,13 @@ class StaffUpdateRequest(BaseModel):
     role: str | None = Field(default=None, min_length=2, max_length=40)
     status: str | None = Field(default=None, min_length=2, max_length=20)
     password: str | None = Field(default=None, min_length=8, max_length=200)
+
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return require_password_policy(value)
 
     @field_validator("display_name", mode="before")
     @classmethod

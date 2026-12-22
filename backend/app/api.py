@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from app.schemas import (
     TenantContext,
     TenantRead,
 )
+from app.passwords import require_password_policy
 from app.permissions import membership_permissions
 from app.security import Actor, get_actor, require_platform_admin, resolve_tenant
 from app.services import (
@@ -235,6 +236,11 @@ def activate(
 class InvitationAcceptRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     display_name: str | None = Field(default=None, max_length=160)
+
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, value: str) -> str:
+        return require_password_policy(value)
 
 
 @router.post("/invitations/{token}/accept", tags=["company lifecycle"])

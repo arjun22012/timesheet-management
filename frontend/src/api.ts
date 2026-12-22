@@ -65,7 +65,7 @@ function authHeaders(email?: string): Record<string, string> {
 function problemMessage(detail: unknown, status: number): string {
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail) && detail[0] && typeof detail[0].msg === "string") {
-    return detail[0].msg;
+    return detail[0].msg.replace(/^Value error,\s*/i, "");
   }
   if (detail && typeof detail === "object" && "message" in detail) {
     const message = (detail as { message?: unknown }).message;

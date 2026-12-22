@@ -21,6 +21,7 @@ import {
   useAuth,
 } from "./auth";
 import { clearAuthSession, getAuthSession, isSessionResetPath } from "./authSession";
+import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { Field, MultiSearchableSelect, SearchableSelect } from "./formControls";
 import { Home } from "./Home";
 import {
@@ -333,6 +334,7 @@ function InvitationAcceptance() {
   const { session } = useAuth();
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   useLayoutEffect(() => {
     if (session) {
       clearAuthSession();
@@ -360,11 +362,28 @@ function InvitationAcceptance() {
           required
           value={password}
           onChange={(event) => setPassword(event.target.value)}
+          aria-describedby="invite-password-hint"
         />
       </label>
+      <small id="invite-password-hint" className="field-hint">
+        {PASSWORD_HINT}
+      </small>
+      {passwordError && (
+        <p className="error" role="alert">
+          {passwordError}
+        </p>
+      )}
       <button
-        disabled={!token || password.length < 8 || acceptance.isPending || acceptance.isSuccess}
-        onClick={() => acceptance.mutate()}
+        disabled={!token || acceptance.isPending || acceptance.isSuccess}
+        onClick={() => {
+          const errors = passwordPolicyErrors(password);
+          if (errors.length > 0) {
+            setPasswordError(errors.join(" "));
+            return;
+          }
+          setPasswordError(null);
+          acceptance.mutate();
+        }}
       >
         {acceptance.isSuccess ? "Enrollment complete" : "Accept invitation"}
       </button>

@@ -25,6 +25,7 @@ from app.models import (
     TenantStatus,
     User,
 )
+from app.passwords import password_policy_errors
 from app.schemas import CompanyApplicationCreate
 
 RESERVED_SLUGS = {"admin", "api", "app", "auth", "help", "platform", "support", "www"}
@@ -423,8 +424,9 @@ def accept_invitation(
     )
     if membership is None:
         raise HTTPException(status_code=404, detail="Invitation is invalid or expired")
-    if not password or len(password) < 8:
-        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+    policy_errors = password_policy_errors(password or "")
+    if policy_errors:
+        raise HTTPException(status_code=400, detail=" ".join(policy_errors))
     user.password_hash = hash_password(password)
     if display_name:
         user.display_name = display_name.strip()

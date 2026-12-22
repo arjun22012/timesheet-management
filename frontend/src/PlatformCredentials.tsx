@@ -112,6 +112,7 @@ export function PlatformCredentials() {
   const [displayName, setDisplayName] = useState("");
   const [role, setRole] = useState("COMPANY_ADMIN");
   const [password, setPassword] = useState("");
+  const [createPasswordErrors, setCreatePasswordErrors] = useState<string[]>([]);
   const [sendInvite, setSendInvite] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeTone, setNoticeTone] = useState<"success" | "error">("success");
@@ -380,6 +381,12 @@ export function PlatformCredentials() {
   function onCreate(event: FormEvent) {
     event.preventDefault();
     setNotice(null);
+    const nextPassword = password.trim();
+    const errors = nextPassword ? passwordPolicyErrors(nextPassword) : [];
+    setCreatePasswordErrors(errors);
+    if (errors.length > 0) {
+      return;
+    }
     create.mutate();
   }
 
@@ -991,8 +998,19 @@ export function PlatformCredentials() {
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               placeholder="Leave blank to invite"
+              aria-describedby="add-user-password-hint"
             />
           </label>
+          <small id="add-user-password-hint" className="field-hint form-span">
+            {PASSWORD_HINT}
+          </small>
+          {createPasswordErrors.length > 0 && (
+            <ul className="error form-span field-errors" role="alert">
+              {createPasswordErrors.map((message) => (
+                <li key={message}>{message}</li>
+              ))}
+            </ul>
+          )}
           <label className="checkbox form-span">
             <input
               type="checkbox"

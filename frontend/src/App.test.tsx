@@ -226,6 +226,31 @@ describe("password login", () => {
     expect(screen.getAllByRole("link", { name: "Sign in" }).length).toBeGreaterThan(0);
   });
 
+  it("rejects a reset password that misses the existing safety rules", async () => {
+    renderApp("/reset-password/session-reset-token");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Choose a new password" })).toBeVisible();
+    });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "Pass12!!" } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "Pass12!!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save password" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Password must include at least three numbers.",
+    );
+  });
+
+  it("rejects an invitation password that misses the existing safety rules", async () => {
+    renderApp("/invitations/session-reset-token");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Accept invitation" })).toBeVisible();
+    });
+    fireEvent.change(screen.getByLabelText("Choose a password"), { target: { value: "Pass12!!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept invitation" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Password must include at least three numbers.",
+    );
+  });
+
   it("signs the user out after three idle minutes", async () => {
     vi.useFakeTimers();
     setAuthSession({
@@ -438,6 +463,42 @@ describe("platform credentials screen", () => {
     });
     expect(screen.getByRole("option", { name: /GFT/i })).toBeVisible();
     expect(screen.queryByRole("option", { name: /Example Ltd/i })).not.toBeInTheDocument();
+  });
+
+  it("rejects an edit-user password that misses the existing safety rules", async () => {
+    renderApp("/platform");
+    fireEvent.click(await screen.findByText("Company credentials"));
+    await waitFor(() => {
+      expect(screen.getByText("Ada Admin")).toBeVisible();
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit user" })[0]);
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Edit user" })).toBeVisible();
+    });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Pass12!!" } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "Pass12!!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Password must include at least three numbers.",
+    );
+  });
+
+  it("rejects an add-user password that misses the existing safety rules", async () => {
+    renderApp("/platform");
+    fireEvent.click(await screen.findByText("Add user"));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Add user" })).toBeVisible();
+    });
+    fireEvent.change(screen.getByLabelText("Company"), { target: { value: "example" } });
+    fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Pat User" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "pat@example.com" } });
+    fireEvent.change(screen.getByLabelText("Temporary password (optional)"), {
+      target: { value: "Pass12!!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add user" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Password must include at least three numbers.",
+    );
   });
 
   it("register company dialog uses EIN, hides slug, and validates password", async () => {

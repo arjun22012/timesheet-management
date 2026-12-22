@@ -16,6 +16,7 @@ import {
 } from "./api";
 import { useAuth } from "./auth";
 import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
+import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 
 type DraftColumn = {
   key: string;
@@ -83,6 +84,7 @@ export function Staff() {
   const [editRole, setEditRole] = useState("");
   const [editStatus, setEditStatus] = useState("ACTIVE");
   const [editPassword, setEditPassword] = useState("");
+  const [editPasswordErrors, setEditPasswordErrors] = useState<string[]>([]);
   const [permissionDrafts, setPermissionDrafts] = useState<Record<string, string[]>>({});
   const [nameDrafts, setNameDrafts] = useState<Record<string, string>>({});
   const [dirtyRoleIds, setDirtyRoleIds] = useState<Set<string>>(() => new Set());
@@ -288,6 +290,7 @@ export function Staff() {
     setEditRole(member.role_code || member.role);
     setEditStatus(member.status);
     setEditPassword("");
+    setEditPasswordErrors([]);
     setNotice(null);
     setActiveFeature("edit");
   }
@@ -913,6 +916,12 @@ export function Staff() {
             <form
               onSubmit={(event) => {
                 event.preventDefault();
+                const nextPassword = editPassword.trim();
+                const errors = nextPassword ? passwordPolicyErrors(nextPassword) : [];
+                setEditPasswordErrors(errors);
+                if (errors.length > 0) {
+                  return;
+                }
                 update.mutate();
               }}
             >
@@ -953,8 +962,19 @@ export function Staff() {
                     value={editPassword}
                     onChange={(event) => setEditPassword(event.target.value)}
                     placeholder="Leave blank to keep current"
+                    aria-describedby="staff-password-hint"
                   />
                 </label>
+                <small id="staff-password-hint" className="field-hint form-span">
+                  {PASSWORD_HINT}
+                </small>
+                {editPasswordErrors.length > 0 && (
+                  <ul className="error form-span field-errors" role="alert">
+                    {editPasswordErrors.map((message) => (
+                      <li key={message}>{message}</li>
+                    ))}
+                  </ul>
+                )}
                 {update.error && (
                   <p className="error form-span">{(update.error as Error).message}</p>
                 )}
