@@ -4055,7 +4055,7 @@ button.mapping-feature-button:hover,
 /* Open timesheet: enterprise layout with horizontal day-hour grid. */
 .feature-dialog-panel.timesheet-entry-dialog {
   max-height: min(92vh, 58rem);
-  max-width: min(68rem, calc(100vw - 1.25rem));
+  max-width: min(72rem, calc(100vw - 1.25rem));
 }
 .feature-dialog-panel.timesheet-entry-dialog .feature-dialog-title,
 .feature-dialog-panel.timesheet-entry-dialog .feature-dialog-head h2 {
@@ -4137,9 +4137,8 @@ button.mapping-feature-button:hover,
 .timesheet-hours-grid {
   display: grid;
   gap: 0.75rem;
-  grid-auto-columns: minmax(7.5rem, 1fr);
-  grid-auto-flow: column;
-  overflow-x: auto;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  overflow-x: hidden;
   padding-bottom: 0.15rem;
 }
 .timesheet-hours-day {
@@ -4149,7 +4148,7 @@ button.mapping-feature-button:hover,
   border-radius: var(--radius-sm, 0.45rem);
   display: grid;
   gap: 0.35rem;
-  min-width: 7.5rem;
+  min-width: 0;
   padding: 0.75rem 0.7rem 0.85rem;
 }
 .timesheet-hours-weekday {
@@ -4214,7 +4213,7 @@ button.mapping-feature-button:hover,
     grid-template-columns: 1fr;
   }
   .timesheet-hours-grid {
-    grid-auto-columns: minmax(6.75rem, 72vw);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -4525,9 +4524,6 @@ button.mapping-feature-button:hover,
   gap: 1rem;
   grid-template-columns: 1fr;
 }
-.consultant-split.has-detail {
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
-}
 .home-table tr.is-selected td {
   background: var(--action-soft);
 }
@@ -4586,7 +4582,6 @@ button.mapping-feature-button:hover,
   padding: 1.5rem 1rem 1.75rem;
 }
 @media (max-width: 980px) {
-  .consultant-split.has-detail,
   .consultant-profile-grid {
     grid-template-columns: 1fr;
   }

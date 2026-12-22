@@ -83,6 +83,33 @@ describe("ConsultantTimesheets", () => {
         updated_at: "2026-12-21T00:00:00Z",
       },
     ]);
+    api.getTimesheet.mockResolvedValue({
+      id: "sheet-1",
+      setup_id: "setup-1",
+      worker_id: "worker-1",
+      client_name: "Demo Client",
+      project_name: "Demo Project",
+      period_start: "2026-12-21",
+      period_end: "2026-12-27",
+      status: "PENDING_SUBMISSION",
+      total_minutes: 0,
+      current_version_id: "ver-1",
+      etag: 1,
+      updated_at: "2026-12-21T00:00:00Z",
+      employee_name: "Consultant",
+      employee_number: "1001",
+      department: "Demo Project",
+      version: {
+        id: "ver-1",
+        version_number: 1,
+        state: "DRAFT",
+        regular_minutes: 0,
+        overtime_minutes: 0,
+        other_minutes: 0,
+        total_minutes: 0,
+      },
+      entries: [],
+    });
   });
 
   it("shows All, Pending, and Hours report tabs with status and date filters", async () => {
@@ -104,5 +131,29 @@ describe("ConsultantTimesheets", () => {
     expect(screen.getByLabelText("To")).toBeVisible();
     expect(screen.getByText(/Total hours/)).toBeVisible();
     expect(screen.queryByText(/Refer a Friend/i)).not.toBeInTheDocument();
+  });
+
+  it("opens hour entry in a centered dialog and returns to the list on close", async () => {
+    renderTimesheets();
+
+    const period = await screen.findByRole("button", { name: "12/21/2026 - 12/27/2026" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.querySelector(".consultant-detail")).toBeNull();
+
+    fireEvent.click(period);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toBeVisible();
+    expect(dialog.className).toContain("timesheet-entry-dialog");
+    expect(await screen.findByRole("heading", { name: "Demo Client · Demo Project" })).toBeVisible();
+    expect(screen.getByText(/12\/21\/2026 - 12\/27\/2026 · Not Submitted/)).toBeVisible();
+    expect(screen.getByText("Hours editor")).toBeVisible();
+    expect(document.querySelector(".consultant-split")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", { name: "12/21/2026 - 12/27/2026" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: /Pending/ })).toBeVisible();
   });
 });

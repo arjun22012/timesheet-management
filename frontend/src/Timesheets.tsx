@@ -41,7 +41,7 @@ import {
   formatFeatureCode,
   type FeatureTile,
 } from "./FeatureWorkspace";
-import { APP_LOCALE, formatIsoDateLabel } from "./format";
+import { APP_LOCALE, formatIsoDateLabel, formatIsoDateUsa, formatIsoPeriodUsa } from "./format";
 import { uploadSizeError } from "./uploadLimits";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -295,7 +295,7 @@ export function TimesheetHoursEditor({
             <div>
               <dt>Period</dt>
               <dd>
-                {sheet.period_start} – {sheet.period_end}
+                {formatIsoPeriodUsa(sheet.period_start, sheet.period_end)}
               </dd>
             </div>
             <div>
@@ -343,7 +343,7 @@ export function TimesheetHoursEditor({
               {displayRows.map((entry, index) => (
                 <div className="timesheet-hours-day" key={entry.work_date}>
                   <span className="timesheet-hours-weekday">{weekdayLabel(entry.work_date)}</span>
-                  <span className="timesheet-hours-date">{entry.work_date}</span>
+                  <span className="timesheet-hours-date">{formatIsoDateUsa(entry.work_date)}</span>
                   {editable ? (
                     <input
                       type="number"
@@ -1343,7 +1343,7 @@ export function Timesheets() {
                     <td>{sheet.employee_number ?? sheet.worker_id.slice(0, 8)}</td>
                     <td>{sheet.department ?? "—"}</td>
                     <td>
-                      {sheet.period_start} – {sheet.period_end}
+                      {formatIsoPeriodUsa(sheet.period_start, sheet.period_end)}
                     </td>
                     <td>{((sheet.total_minutes ?? 0) / 60).toFixed(2)}</td>
                     <td>
@@ -1370,7 +1370,7 @@ export function Timesheets() {
             {sheets.data.map((sheet) => (
               <FeatureRecordRow
                 key={sheet.id}
-                title={`${sheet.period_start} – ${sheet.period_end}`}
+                title={formatIsoPeriodUsa(sheet.period_start, sheet.period_end)}
                 meta={[
                   { label: "Status", value: statusLabel(sheet.status) },
                   {
@@ -1396,7 +1396,7 @@ export function Timesheets() {
         open={activeFeature === "sheet" && Boolean(selectedId)}
         title={
           selected.data
-            ? `${selected.data.period_start} – ${selected.data.period_end}`
+            ? formatIsoPeriodUsa(selected.data.period_start, selected.data.period_end)
             : "Timesheet"
         }
         description={

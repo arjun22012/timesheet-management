@@ -132,7 +132,7 @@ describe("Timesheets worker open path (BUG-OPEN-TS)", () => {
     renderAt("/timesheets");
     expect((await screen.findAllByRole("heading", { name: "My timesheets" })).length).toBeGreaterThan(0);
     await waitFor(() => expect(api.listTimesheets).toHaveBeenCalled());
-    expect(await screen.findByText("2026-12-01 – 2026-12-07")).toBeInTheDocument();
+    expect(await screen.findByText("12/01/2026 – 12/07/2026")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open" })).toBeInTheDocument();
   });
 

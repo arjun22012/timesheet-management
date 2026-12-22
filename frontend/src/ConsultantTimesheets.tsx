@@ -14,6 +14,8 @@ import {
   withdrawTimesheet,
 } from "./api";
 import { useAuth } from "./auth";
+import { FeatureDialog } from "./FeatureWorkspace";
+import { formatIsoPeriodUsa } from "./format";
 import { TimesheetHoursEditor } from "./Timesheets";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -54,11 +56,7 @@ function statusLabel(status: string): string {
 }
 
 function formatPeriod(start: string, end: string): string {
-  const fmt = (iso: string) => {
-    const [y, m, d] = iso.split("-");
-    return `${m}/${d}/${y?.slice(2) ?? ""}`;
-  };
-  return `${fmt(start)} - ${fmt(end)}`;
+  return formatIsoPeriodUsa(start, end, " - ");
 }
 
 function hoursFromMinutes(minutes: number | null | undefined): string {
@@ -200,10 +198,6 @@ export function ConsultantTimesheets() {
     setTab(next);
     const params = new URLSearchParams(searchParams);
     params.set("tab", next);
-    if (next !== "all" && next !== "pending") {
-      params.delete("sheet");
-      setSelectedId(null);
-    }
     setSearchParams(params, { replace: true });
   }
 
@@ -211,9 +205,7 @@ export function ConsultantTimesheets() {
     setSelectedId(id);
     const params = new URLSearchParams(searchParams);
     params.set("sheet", id);
-    if (tab === "hours") params.set("tab", "all");
     setSearchParams(params, { replace: true });
-    if (tab === "hours") setTab("all");
   }
 
   function clearSheet() {
@@ -425,200 +417,139 @@ export function ConsultantTimesheets() {
           )}
         </section>
       ) : (
-        <div className={`consultant-split${selectedId ? " has-detail" : ""}`}>
-          <section className="gft-surface home-panel consultant-panel">
-            <header className="home-panel-head">
-              <h2>{tab === "pending" ? "Pending timesheets" : "My timesheets"}</h2>
-            </header>
-            <p className="home-panel-lead">
-              {tab === "pending"
-                ? "Open and rejected timesheets that still need your attention. Click a period to enter hours."
-                : "All of your timesheet periods. Use status filters to narrow the list."}
-            </p>
-            {sheets.isLoading && <p className="muted home-panel-pad">Loading timesheets…</p>}
-            {sheets.error && (
-              <p className="error home-panel-pad">{(sheets.error as Error).message}</p>
-            )}
-            {openPeriod.error && (
-              <p className="error home-panel-pad">{(openPeriod.error as Error).message}</p>
-            )}
-            {!sheets.isLoading && visibleSheets.length === 0 ? (
-              <EmptyState
-                label={
-                  tab === "pending"
-                    ? "No pending timesheets."
-                    : "No timesheets yet. Ask your admin to generate a period, or open one from an active setup."
-                }
-              />
-            ) : visibleSheets.length > 0 ? (
-              <div className="home-table-wrap">
-                <table className="home-table">
-                  <thead>
-                    <tr>
-                      <th>Client</th>
-                      <th>Project</th>
-                      <th>Timesheet Period</th>
-                      <th>Status</th>
-                      <th>Hours</th>
+        <section className="gft-surface home-panel consultant-panel">
+          <header className="home-panel-head">
+            <h2>{tab === "pending" ? "Pending timesheets" : "My timesheets"}</h2>
+          </header>
+          <p className="home-panel-lead">
+            {tab === "pending"
+              ? "Open and rejected timesheets that still need your attention. Click a period to enter hours."
+              : "All of your timesheet periods. Use status filters to narrow the list."}
+          </p>
+          {sheets.isLoading && <p className="muted home-panel-pad">Loading timesheets…</p>}
+          {sheets.error && (
+            <p className="error home-panel-pad">{(sheets.error as Error).message}</p>
+          )}
+          {openPeriod.error && (
+            <p className="error home-panel-pad">{(openPeriod.error as Error).message}</p>
+          )}
+          {!sheets.isLoading && visibleSheets.length === 0 ? (
+            <EmptyState
+              label={
+                tab === "pending"
+                  ? "No pending timesheets."
+                  : "No timesheets yet. Ask your admin to generate a period, or open one from an active setup."
+              }
+            />
+          ) : visibleSheets.length > 0 ? (
+            <div className="home-table-wrap">
+              <table className="home-table">
+                <thead>
+                  <tr>
+                    <th>Client</th>
+                    <th>Project</th>
+                    <th>Timesheet Period</th>
+                    <th>Status</th>
+                    <th>Hours</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleSheets.map((sheet) => (
+                    <tr
+                      key={sheet.id}
+                      className={selectedId === sheet.id ? "is-selected" : undefined}
+                    >
+                      <td>{sheet.client_name ?? "—"}</td>
+                      <td>{sheet.project_name ?? sheet.department ?? "—"}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="period-link"
+                          onClick={() => selectSheet(sheet.id)}
+                        >
+                          {formatPeriod(sheet.period_start, sheet.period_end)}
+                        </button>
+                      </td>
+                      <td>
+                        <span className={`badge ${sheet.status.toLowerCase()}`}>
+                          {statusLabel(sheet.status)}
+                        </span>
+                      </td>
+                      <td>{hoursFromMinutes(sheet.total_minutes)}</td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {visibleSheets.map((sheet) => (
-                      <tr
-                        key={sheet.id}
-                        className={selectedId === sheet.id ? "is-selected" : undefined}
-                      >
-                        <td>{sheet.client_name ?? "—"}</td>
-                        <td>{sheet.project_name ?? sheet.department ?? "—"}</td>
-                        <td>
-                          <button
-                            type="button"
-                            className="period-link"
-                            onClick={() => selectSheet(sheet.id)}
-                          >
-                            {formatPeriod(sheet.period_start, sheet.period_end)}
-                          </button>
-                        </td>
-                        <td>
-                          <span className={`badge ${sheet.status.toLowerCase()}`}>
-                            {statusLabel(sheet.status)}
-                          </span>
-                        </td>
-                        <td>{hoursFromMinutes(sheet.total_minutes)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : null}
-          </section>
-
-          {selectedId ? (
-            <section className="gft-surface home-panel consultant-panel consultant-detail">
-              <header className="home-panel-head consultant-detail-head">
-                <h2>Project details + Summary</h2>
-                <button type="button" className="staff-cta ghost-cta" onClick={clearSheet}>
-                  Close
-                </button>
-              </header>
-              {selected.isLoading && <p className="muted home-panel-pad">Loading sheet…</p>}
-              {selected.error && (
-                <p className="error home-panel-pad">
-                  {(selected.error as Error).message || "Could not open this timesheet."}
-                </p>
-              )}
-              {selected.data && (
-                <div className="consultant-detail-body">
-                  <dl className="consultant-summary">
-                    <div>
-                      <dt>Client</dt>
-                      <dd>{selected.data.client_name ?? "—"}</dd>
-                    </div>
-                    <div>
-                      <dt>Project</dt>
-                      <dd>{selected.data.project_name ?? selected.data.department ?? "—"}</dd>
-                    </div>
-                    <div>
-                      <dt>Period</dt>
-                      <dd>
-                        {formatPeriod(selected.data.period_start, selected.data.period_end)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Status</dt>
-                      <dd>{statusLabel(selected.data.status)}</dd>
-                    </div>
-                    <div>
-                      <dt>Hours</dt>
-                      <dd>{summaryHours(selected.data)}</dd>
-                    </div>
-                    {selected.data.employee_number ? (
-                      <div>
-                        <dt>Employee ID</dt>
-                        <dd>{selected.data.employee_number}</dd>
-                      </div>
-                    ) : null}
-                  </dl>
-
-                  <TimesheetHoursEditor
-                    key={selected.data.version.id}
-                    sheet={selected.data}
-                    userEmail={userEmail}
-                    onChanged={(detail) => refresh(detail)}
-                  />
-
-                  {["SUBMITTED", "IN_REVIEW"].includes(selected.data.status) && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => withdraw.mutate()}
-                      disabled={withdraw.isPending}
-                    >
-                      Withdraw into new draft
-                    </button>
-                  )}
-                  {["APPROVED", "REJECTED"].includes(selected.data.status) && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => correction.mutate()}
-                      disabled={correction.isPending}
-                    >
-                      Create correction version
-                    </button>
-                  )}
-                  {(withdraw.error || correction.error) && (
-                    <p className="error" role="alert">
-                      {(withdraw.error || correction.error)?.message}
-                    </p>
-                  )}
-                </div>
-              )}
-            </section>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : null}
-        </div>
+        </section>
       )}
 
-      {tab === "hours" && selectedId && selected.data ? (
-        <section className="gft-surface home-panel consultant-panel consultant-detail">
-          <header className="home-panel-head consultant-detail-head">
-            <h2>Project details + Summary</h2>
-            <button type="button" className="staff-cta ghost-cta" onClick={clearSheet}>
-              Close
-            </button>
-          </header>
-          <div className="consultant-detail-body">
-            <dl className="consultant-summary">
-              <div>
-                <dt>Client</dt>
-                <dd>{selected.data.client_name ?? "—"}</dd>
-              </div>
-              <div>
-                <dt>Project</dt>
-                <dd>{selected.data.project_name ?? selected.data.department ?? "—"}</dd>
-              </div>
-              <div>
-                <dt>Period</dt>
-                <dd>{formatPeriod(selected.data.period_start, selected.data.period_end)}</dd>
-              </div>
-              <div>
-                <dt>Status</dt>
-                <dd>{statusLabel(selected.data.status)}</dd>
-              </div>
-              <div>
-                <dt>Hours</dt>
-                <dd>{summaryHours(selected.data)}</dd>
-              </div>
-            </dl>
+      <FeatureDialog
+        open={Boolean(selectedId)}
+        title={
+          selected.data
+            ? `${selected.data.client_name ?? "Client"} · ${selected.data.project_name ?? selected.data.department ?? "Project"}`
+            : "Timesheet"
+        }
+        description={
+          selected.data
+            ? `${formatPeriod(selected.data.period_start, selected.data.period_end)} · ${statusLabel(selected.data.status)} · ${summaryHours(selected.data)} hours`
+            : selected.isLoading
+              ? "Loading timesheet…"
+              : selected.isError
+                ? "Could not open this timesheet."
+                : undefined
+        }
+        onClose={clearSheet}
+        wide
+        panelClassName="timesheet-entry-dialog"
+      >
+        {selected.isLoading && !selected.data ? (
+          <p className="muted">Loading timesheet…</p>
+        ) : null}
+        {selected.isError && !selected.data ? (
+          <p className="error" role="alert">
+            {(selected.error as Error)?.message ||
+              "Timesheet could not be opened. Return to the list and try again."}
+          </p>
+        ) : null}
+        {selected.data ? (
+          <>
             <TimesheetHoursEditor
               key={selected.data.version.id}
               sheet={selected.data}
               userEmail={userEmail}
               onChanged={(detail) => refresh(detail)}
             />
-          </div>
-        </section>
-      ) : null}
+            {["SUBMITTED", "IN_REVIEW"].includes(selected.data.status) && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => withdraw.mutate()}
+                disabled={withdraw.isPending}
+              >
+                Withdraw into new draft
+              </button>
+            )}
+            {["APPROVED", "REJECTED"].includes(selected.data.status) && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => correction.mutate()}
+                disabled={correction.isPending}
+              >
+                Create correction version
+              </button>
+            )}
+            {(withdraw.error || correction.error) && (
+              <p className="error" role="alert">
+                {(withdraw.error || correction.error)?.message}
+              </p>
+            )}
+          </>
+        ) : null}
+      </FeatureDialog>
     </section>
   );
 }

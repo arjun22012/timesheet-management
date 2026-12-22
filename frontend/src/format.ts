@@ -32,3 +32,14 @@ export function formatIsoDateLabel(iso: string): string {
     timeZone: "UTC",
   });
 }
+
+/** Date-only ISO (YYYY-MM-DD) as MM/DD/YYYY without timezone shift. */
+export function formatIsoDateUsa(iso: string): string {
+  const [year, month, day] = String(iso).slice(0, 10).split("-");
+  if (!year || !month || !day) return iso;
+  return `${month}/${day}/${year}`;
+}
+
+export function formatIsoPeriodUsa(start: string, end: string, separator = " – "): string {
+  return `${formatIsoDateUsa(start)}${separator}${formatIsoDateUsa(end)}`;
+}
