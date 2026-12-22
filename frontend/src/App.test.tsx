@@ -98,6 +98,7 @@ describe("password login", () => {
     expect(document.querySelector(".app-shell.is-auth-shell")).toBeTruthy();
     expect(document.querySelector("main.auth-main")).toBeTruthy();
     expect(document.querySelector(".login-layout")).toBeTruthy();
+    expect(document.querySelector("form.login-form-stack")).toBeTruthy();
     expect(screen.getByLabelText("Work email")).toBeVisible();
     expect(screen.getByLabelText("Password")).toBeVisible();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
@@ -115,6 +116,7 @@ describe("password login", () => {
     renderApp("/forgot-password");
     expect(screen.getByRole("heading", { name: "Forgot password" })).toBeVisible();
     expect(document.querySelector(".app-shell.is-auth-shell")).toBeTruthy();
+    expect(document.querySelector("form.login-form-stack")).toBeNull();
     expect(screen.getByRole("link", { name: /Back to sign in/i })).toBeVisible();
   });
 

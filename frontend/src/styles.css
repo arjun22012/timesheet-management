@@ -955,6 +955,14 @@ input.field-locked[type="date"] {
 }
 .login-form { max-width: 520px; width: 100%; }
 .login-layout .login-form { max-width: none; }
+/* R15: stack Work email above Password on Sign in. */
+.login-form.login-form-stack.form-grid {
+  grid-template-columns: 1fr;
+}
+.login-form.login-form-stack > .field,
+.login-form.login-form-stack > .error {
+  grid-column: 1 / -1;
+}
 .login-form > button,
 .login-switch { grid-column: 1 / -1; }
 .login-switch { color: var(--ink-muted); font-size: 0.9rem; margin: 0; }

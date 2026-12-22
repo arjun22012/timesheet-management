@@ -188,7 +188,7 @@ function LoginForm() {
       <div className="page-heading">
         <h1>Sign in</h1>
       </div>
-      <form className="gft-surface card form-grid login-form" onSubmit={onSubmit} noValidate>
+      <form className="gft-surface card form-grid login-form login-form-stack" onSubmit={onSubmit} noValidate>
         <label className="field">
           <span className="field-label">Work email</span>
           <input
