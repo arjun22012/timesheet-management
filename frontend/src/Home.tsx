@@ -39,7 +39,7 @@ type Metric = {
 function formatPeriod(start: string, end: string): string {
   const fmt = (iso: string) => {
     const [y, m, d] = iso.split("-");
-    return `${m}/${d}/${y?.slice(2) ?? ""}`;
+    return `${m}/${d}/${y ?? ""}`;
   };
   return `${fmt(start)} - ${fmt(end)}`;
 }
