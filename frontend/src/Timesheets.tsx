@@ -158,7 +158,7 @@ function weekdayLabel(iso: string): string {
   return formatIsoDateLabel(iso);
 }
 
-function Editor({
+export function TimesheetHoursEditor({
   sheet,
   userEmail,
   onChanged,
@@ -1423,7 +1423,7 @@ export function Timesheets() {
         ) : null}
         {selected.data && (
           <>
-            <Editor
+            <TimesheetHoursEditor
               key={selected.data.version.id}
               sheet={selected.data}
               userEmail={userEmail}

@@ -166,6 +166,25 @@ class WorkerPrivateRead(BaseModel):
     version: int
 
 
+class ConsultantProfileRead(BaseModel):
+    """Self-service consultant profile (no passport/visa)."""
+
+    linked: bool
+    employee_number: str | None = None
+    legal_first_name: str | None = None
+    legal_last_name: str | None = None
+    preferred_name: str | None = None
+    work_email: EmailStr | None = None
+    phone: str | None = None
+    status: str | None = None
+    address_line1: str | None = None
+    address_line2: str | None = None
+    city: str | None = None
+    region: str | None = None
+    postal_code: str | None = None
+    country: str | None = None
+
+
 class ProjectCreate(WorkforceBase):
     # Optional primary parties — prefer project_party_links; denormalized for A6.
     client_id: uuid.UUID | None = None

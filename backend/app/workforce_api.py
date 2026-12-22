@@ -52,6 +52,7 @@ from app.timesheet_models import (
     TimesheetVersionDocument,
 )
 from app.workforce_schemas import (
+    ConsultantProfileRead,
     DocumentRead,
     DocumentUploadResult,
     ExtractionConfirm,
@@ -91,6 +92,54 @@ def commit_or_conflict(db: Session, resource: object) -> None:
         raise HTTPException(
             status_code=409, detail="Duplicate or invalid tenant relationship"
         ) from error
+
+
+@router.get("/me/consultant-profile", response_model=ConsultantProfileRead)
+def get_my_consultant_profile(
+    tenant_slug: str,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> ConsultantProfileRead:
+    """Return the signed-in user's workforce row + mailing address (no passport/visa)."""
+    context = resolve_tenant(tenant_slug, actor, db)
+    email = (actor.user.email or "").strip().lower()
+    if not email:
+        return ConsultantProfileRead(linked=False)
+
+    worker = db.scalar(
+        select(Worker).where(
+            Worker.tenant_id == context.tenant.id,
+            func.lower(Worker.work_email) == email,
+        )
+    )
+    if worker is None:
+        return ConsultantProfileRead(
+            linked=False,
+            work_email=actor.user.email,
+        )
+
+    private = db.scalar(
+        select(WorkerPrivateDetails).where(
+            WorkerPrivateDetails.worker_id == worker.id,
+            WorkerPrivateDetails.tenant_id == context.tenant.id,
+        )
+    )
+    return ConsultantProfileRead(
+        linked=True,
+        employee_number=worker.employee_number,
+        legal_first_name=worker.legal_first_name,
+        legal_last_name=worker.legal_last_name,
+        preferred_name=worker.preferred_name,
+        work_email=worker.work_email,
+        phone=worker.phone,
+        status=worker.status,
+        address_line1=private.address_line1 if private else None,
+        address_line2=private.address_line2 if private else None,
+        city=private.city if private else None,
+        region=private.region if private else None,
+        postal_code=private.postal_code if private else None,
+        country=private.country if private else None,
+    )
 
 
 @router.get("/workers", response_model=list[WorkerRead])

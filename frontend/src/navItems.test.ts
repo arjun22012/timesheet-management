@@ -147,9 +147,22 @@ describe("navItemsForSession role gates", () => {
   it("keeps WORKER on timesheets without Employees", () => {
     const paths = navItemsForSession(session("WORKER", "employee")).map((item) => item.to);
     expect(paths).toContain("/timesheets");
+    expect(paths).toContain("/profile");
     expect(paths).not.toContain("/employees");
     expect(paths).not.toContain("/staff");
     expect(paths).not.toContain("/workforce");
+  });
+
+  it("gives consultants Home, Timesheets, Profile, and Alerts", () => {
+    const paths = navItemsForSession(
+      session("CON", "employee", [
+        "company.read",
+        "notifications.read",
+        "timesheets.fill",
+        "timesheets.read",
+      ]),
+    ).map((item) => item.to);
+    expect(paths).toEqual(["/home", "/timesheets", "/profile", "/notifications"]);
   });
 
   // F-EP-3: timesheet admin capability must not unlock Employees nav.

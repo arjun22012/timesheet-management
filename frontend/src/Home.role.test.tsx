@@ -154,6 +154,8 @@ describe("role-based Home overviews", () => {
     expect(screen.queryByRole("link", { name: /Users/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Employees/i })).not.toBeInTheDocument();
     expect(screen.queryByText("Workforce")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Refer a Friend/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Vacation Request/i)).not.toBeInTheDocument();
     expect(api.listWorkers).not.toHaveBeenCalled();
     expect(api.listInvoices).not.toHaveBeenCalled();
   });

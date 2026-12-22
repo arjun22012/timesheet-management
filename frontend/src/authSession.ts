@@ -360,6 +360,12 @@ export function navItemsForSession(session: AuthSession | null): NavItem[] {
   if (items.length === 1) {
     switch (session.persona) {
       case "employee":
+        return [
+          { to: "/home", label: "Home" },
+          { to: "/timesheets", label: "Timesheets" },
+          { to: "/profile", label: "Profile" },
+          { to: "/notifications", label: "Alerts" },
+        ];
       case "timesheet_reviewer":
         return [
           { to: "/home", label: "Home" },
@@ -375,6 +381,12 @@ export function navItemsForSession(session: AuthSession | null): NavItem[] {
       default:
         return [{ to: "/home", label: "Home" }, { to: "/notifications", label: "Alerts" }];
     }
+  }
+
+  if (session.persona === "employee" && !items.some((item) => item.to === "/profile")) {
+    const timesheetsIndex = items.findIndex((item) => item.to === "/timesheets");
+    const insertAt = timesheetsIndex >= 0 ? timesheetsIndex + 1 : items.length;
+    items.splice(insertAt, 0, { to: "/profile", label: "Profile" });
   }
 
   return items;
