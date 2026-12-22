@@ -197,6 +197,10 @@ describe("password login", () => {
     });
     expect(screen.queryByRole("heading", { name: "User credentials" })).not.toBeInTheDocument();
     expect(sessionStorage.getItem("gftconnect.auth.session")).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
+    });
+    expect(screen.getAllByRole("link", { name: "Sign in" }).length).toBeGreaterThan(0);
   });
 
   it("signs out an existing session and opens the invitation page", async () => {
@@ -216,6 +220,10 @@ describe("password login", () => {
     });
     expect(screen.queryByRole("heading", { name: "User credentials" })).not.toBeInTheDocument();
     expect(sessionStorage.getItem("gftconnect.auth.session")).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
+    });
+    expect(screen.getAllByRole("link", { name: "Sign in" }).length).toBeGreaterThan(0);
   });
 
   it("signs the user out after three idle minutes", async () => {

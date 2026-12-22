@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type FormEvent,
@@ -19,6 +20,7 @@ import {
 import {
   clearAuthSession,
   getAuthSession,
+  isSessionResetPath,
   PERSONA_HOME,
   navItemsForSession,
   personaFromMembership,
@@ -42,13 +44,29 @@ const IDLE_TIMEOUT_MS = 3 * 60 * 1000;
 const IDLE_EVENTS = ["pointerdown", "keydown", "mousemove", "scroll", "touchstart", "wheel"] as const;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<AuthSession | null>(() => getAuthSession());
   const navigate = useNavigate();
+  const location = useLocation();
+  const credentialLink = isSessionResetPath(location.pathname);
+  const [session, setSession] = useState<AuthSession | null>(() => {
+    if (typeof window !== "undefined" && isSessionResetPath(window.location.pathname)) {
+      clearAuthSession();
+      return null;
+    }
+    return getAuthSession();
+  });
+  const activeSession = credentialLink ? null : session;
 
-  useEffect(() => subscribeAuth(() => setSession(getAuthSession())), []);
+  useLayoutEffect(() => subscribeAuth(() => setSession(getAuthSession())), []);
+
+  useLayoutEffect(() => {
+    if (credentialLink && (session || getAuthSession())) {
+      clearAuthSession();
+      setSession(null);
+    }
+  }, [credentialLink, session]);
 
   useEffect(() => {
-    if (!session) return;
+    if (!activeSession) return;
     let timer = 0;
     const expireIdleSession = () => {
       clearAuthSession();
@@ -68,7 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.removeEventListener(eventName, bump);
       }
     };
-  }, [navigate, session]);
+  }, [navigate, activeSession]);
 
   // Drop expired tokens without waiting for the next API 401.
   useEffect(() => {
@@ -83,7 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthContextValue>(
     () => ({
-      session,
+      session: activeSession,
       async loginWithPassword(email, password) {
         const result = await login({ email, password });
         const permissions = result.permissions ?? [];
@@ -111,7 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearAuthSession();
       },
     }),
-    [session],
+    [activeSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
