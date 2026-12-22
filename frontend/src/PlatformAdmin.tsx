@@ -6,8 +6,11 @@ import {
   clearApplication,
   decideApplication,
   listApplications,
+  listPlatformCredentials,
+  listPlatformTenants,
   type CompanyApplication,
 } from "./api";
+import { useAuth } from "./auth";
 import { FeatureDialog } from "./FeatureWorkspace";
 import { PlatformCredentials } from "./PlatformCredentials";
 
@@ -150,12 +153,18 @@ function ApplicationCard({
 }
 
 export function PlatformAdmin() {
+  const { session } = useAuth();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<PlatformTab>("credentials");
   const [pendingClear, setPendingClear] = useState<CompanyApplication | null>(null);
   const applications = useQuery({
     queryKey: ["platform", "applications"],
     queryFn: listApplications,
+  });
+  const tenants = useQuery({ queryKey: ["platform-tenants"], queryFn: listPlatformTenants });
+  const credentials = useQuery({
+    queryKey: ["platform-credentials"],
+    queryFn: listPlatformCredentials,
   });
   const clear = useMutation({
     mutationFn: (applicationId: string) => clearApplication(applicationId),
@@ -168,10 +177,49 @@ export function PlatformAdmin() {
   const pendingCount =
     applications.data?.filter((row) => row.status === "SUBMITTED").length ?? 0;
 
+  const companyCount = tenants.data?.length ?? 0;
+  const credentialCount = credentials.data?.length ?? 0;
+  const activeCredentials =
+    credentials.data?.filter((row) => row.status === "ACTIVE").length ?? 0;
+  const submittedApplications =
+    applications.data?.filter((row) => row.status === "SUBMITTED").length ?? 0;
+  const displayName = session?.displayName ?? "there";
+
   return (
     <section className="page-stack platform-admin-page">
+      <header className="staff-welcome">
+        <h1>Welcome {displayName},</h1>
+        <p>Platform overview of companies, credentials, and applications.</p>
+      </header>
+
+      <div className="role-home-metrics" aria-label="Platform overview">
+        <article className="role-home-metric">
+          <p className="role-home-metric-label">Companies</p>
+          <p className="role-home-metric-value">{tenants.isSuccess ? companyCount : "—"}</p>
+          <p className="role-home-metric-hint">Registered companies</p>
+        </article>
+        <article className="role-home-metric">
+          <p className="role-home-metric-label">Credentials</p>
+          <p className="role-home-metric-value">{credentials.isSuccess ? credentialCount : "—"}</p>
+          <p className="role-home-metric-hint">
+            {credentials.isSuccess ? `${activeCredentials} active` : "Loading credentials"}
+          </p>
+        </article>
+        <article className="role-home-metric">
+          <p className="role-home-metric-label">Applications</p>
+          <p className="role-home-metric-value">
+            {applications.isSuccess ? applications.data.length : "—"}
+          </p>
+          <p className="role-home-metric-hint">
+            {applications.isSuccess
+              ? `${submittedApplications} awaiting review`
+              : "Loading applications"}
+          </p>
+        </article>
+      </div>
+
       <div className="page-heading">
-        <h1>User credentials</h1>
+        <h2>User credentials</h2>
       </div>
 
       <nav className="section-nav" aria-label="Platform sections">

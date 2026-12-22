@@ -20,6 +20,10 @@ const api = vi.hoisted(() => ({
   listTimesheetSetups: vi.fn(),
   listTimesheetPolicies: vi.fn(),
   listInboxNotifications: vi.fn(),
+  listTimesheets: vi.fn(),
+  listWorkers: vi.fn(),
+  listInvoices: vi.fn(),
+  listStaff: vi.fn(),
 }));
 
 vi.mock("./api", async () => {
@@ -84,13 +88,7 @@ function renderHome() {
   );
 }
 
-function cardLabels() {
-  return [...screen.getByRole("navigation", { name: "Home menus" }).querySelectorAll("a")].map(
-    (node) => node.textContent ?? "",
-  );
-}
-
-describe("role-based Home menus", () => {
+describe("role-based Home overviews", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.fetchWorkspaceDashboard.mockResolvedValue({
@@ -107,96 +105,103 @@ describe("role-based Home menus", () => {
       quick_links: [],
     });
     api.getTimesheetDashboard.mockResolvedValue({
-      active_setups: [],
+      active_setups: [{ id: "setup-1" }],
       pending_timesheets: [],
       review_queue: [],
     });
     api.listTimesheetSetups.mockResolvedValue([]);
     api.listTimesheetPolicies.mockResolvedValue([]);
     api.listInboxNotifications.mockResolvedValue([]);
+    api.listTimesheets.mockResolvedValue([]);
+    api.listWorkers.mockResolvedValue([
+      { id: "w1", status: "ACTIVE", employee_number: "1", legal_first_name: "A", legal_last_name: "B", preferred_name: null, work_email: "a@example.com", technology_skills: [], university: null },
+    ]);
+    api.listInvoices.mockResolvedValue([]);
+    api.listStaff.mockResolvedValue([
+      { membership_id: "m1", email: "admin@example.com", display_name: "Admin", role: "COMPANY_ADMIN", role_code: "COMPANY_ADMIN", role_label: "Company Administrator", status: "ACTIVE", invited_at: "2026-01-01T00:00:00Z", accepted_at: "2026-01-01T00:00:00Z" },
+    ]);
   });
 
-  it("shows consultant only Timesheets and Alerts", async () => {
+  it("shows a consultant timesheet overview without menu cards", async () => {
     authState.session = session("CON", "employee", CON_PERMISSIONS);
+    api.getTimesheetDashboard.mockResolvedValue({
+      active_setups: [{ id: "setup-1" }],
+      pending_timesheets: [
+        {
+          id: "sheet-1",
+          setup_id: "setup-1",
+          worker_id: "worker-1",
+          period_start: "2026-12-21",
+          period_end: "2026-12-27",
+          status: "REJECTED",
+          current_version_id: "ver-1",
+          etag: 1,
+          updated_at: "2026-12-21T00:00:00Z",
+        },
+      ],
+      review_queue: [],
+    });
     renderHome();
 
     await waitFor(() => {
-      expect(screen.getByRole("navigation", { name: "Home menus" })).toBeVisible();
+      expect(screen.getByRole("alert")).toHaveTextContent(/rejected/i);
     });
-    const labels = cardLabels();
-    expect(labels.some((text) => text.startsWith("Timesheets"))).toBe(true);
-    expect(labels.some((text) => text.startsWith("Alerts"))).toBe(true);
-    expect(labels).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: /Welcome CON/ })).toBeVisible();
+    expect(screen.getByText("Timesheet overview for your assigned work.")).toBeVisible();
+    expect(screen.getByText("Pending timesheets")).toBeVisible();
+    expect(screen.getByText("Rejected timesheets")).toBeVisible();
+    expect(screen.queryByRole("navigation", { name: "Home menus" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Users/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Employees/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Accounts/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Audit/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Timesheet" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Announcements" })).toBeVisible();
+    expect(screen.queryByText("Workforce")).not.toBeInTheDocument();
+    expect(api.listWorkers).not.toHaveBeenCalled();
+    expect(api.listInvoices).not.toHaveBeenCalled();
   });
 
-  it("shows company admin every company menu", async () => {
+  it("shows company admin progress without menu shortcuts", async () => {
     authState.session = session("COMPANY_ADMIN", "company_admin");
     renderHome();
 
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: /Users/ })).toBeVisible();
+      expect(screen.getByText("Workforce")).toBeVisible();
     });
-    for (const label of [
-      "Users",
-      "Employees",
-      "Customer: Client",
-      "Customer: Vendor",
-      "Customer: Implementation",
-      "Customer: Mapping",
-      "Workforce",
-      "Upload docs",
-      "Repository",
-      "Doc settings",
-      "Timesheets",
-      "Accounts",
-      "Alerts",
-      "Audit",
-    ]) {
-      expect(screen.getByRole("link", { name: new RegExp(label) })).toBeVisible();
-    }
-    await waitFor(() => {
-      expect(screen.getByText("1 open timesheet")).toBeVisible();
-    });
-    expect(screen.getByText("2 unread alerts")).toBeVisible();
+    expect(screen.getByText("Open timesheets")).toBeVisible();
+    expect(screen.getByText("Users")).toBeVisible();
+    expect(screen.getByText("Company progress across timesheets, workforce, and operations.")).toBeVisible();
+    expect(screen.queryByRole("navigation", { name: "Home menus" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Employees" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "View All" })).not.toBeInTheDocument();
   });
 
-  it("shows operations manager the same company menus without Users", async () => {
+  it("shows operations manager progress without Users", async () => {
     authState.session = session("OPERATIONS_MANAGER", "company_admin");
     renderHome();
 
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: /Employees/ })).toBeVisible();
+      expect(screen.getByText("Workforce")).toBeVisible();
     });
-    expect(screen.queryByRole("link", { name: /Users/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Employees/ })).toBeVisible();
-    expect(screen.getByRole("link", { name: /Audit/ })).toBeVisible();
-    expect(screen.getByRole("link", { name: /Accounts/ })).toBeVisible();
+    expect(screen.getByText("Open timesheets")).toBeVisible();
+    expect(screen.queryByText("Users")).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Home menus" })).not.toBeInTheDocument();
   });
 
-  it("shows accountant the accountant menus without admin-only cards", async () => {
+  it("shows accountant invoices, timesheets, and alerts", async () => {
     authState.session = session("ACC", "company_admin", ACC_PERMISSIONS);
     renderHome();
 
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: /Accounts/ })).toBeVisible();
+      expect(screen.getByText("Outstanding invoices")).toBeVisible();
     });
-    expect(screen.getByRole("link", { name: /Employees/ })).toBeVisible();
-    expect(screen.getByRole("link", { name: /Customer: Client/ })).toBeVisible();
-    expect(screen.getByRole("link", { name: /Upload docs/ })).toBeVisible();
-    expect(screen.getByRole("link", { name: /Timesheets/ })).toBeVisible();
-    expect(screen.queryByRole("link", { name: /Users/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Repository/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Doc settings/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Audit/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Open timesheets")).toBeVisible();
+    expect(screen.getByText("Unread alerts")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Invoices" })).toBeVisible();
+    expect(screen.queryByText("Users")).not.toBeInTheDocument();
+    expect(screen.queryByText("Workforce")).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Home menus" })).not.toBeInTheDocument();
   });
 
-  it("keeps super admin off tenant Home cards", () => {
+  it("keeps super admin off tenant Home overviews", () => {
     authState.session = {
       email: "admin@platform.local",
       displayName: "Platform Admin",

@@ -6,12 +6,16 @@ import {
   fetchWorkspaceDashboard,
   getTimesheetDashboard,
   listInboxNotifications,
+  listInvoices,
+  listStaff,
   listTimesheetPolicies,
   listTimesheetSetups,
+  listTimesheets,
+  listWorkers,
   type Timesheet,
 } from "./api";
 import { useAuth } from "./auth";
-import { navItemsForSession, type NavItem } from "./authSession";
+import { sessionHasAnyPermission, sessionHasPermission } from "./authSession";
 
 const OPEN_STATUSES = new Set([
   "DRAFT",
@@ -20,15 +24,16 @@ const OPEN_STATUSES = new Set([
   "REVISION_REQUESTED",
 ]);
 
+const REJECTED_STATUSES = new Set(["REJECTED", "REVISION_REQUESTED"]);
+
 const REVIEW_STATUSES = new Set(["SUBMITTED", "IN_REVIEW"]);
 
-type HomeTask = {
-  id: string;
-  projectName: string;
-  document: string;
-  status: string;
-  actionTo: string;
-  actionLabel: string;
+type HomeKind = "consultant" | "accountant" | "operations" | "company_admin" | "general";
+
+type Metric = {
+  label: string;
+  value: string;
+  hint?: string;
 };
 
 function formatPeriod(start: string, end: string): string {
@@ -60,6 +65,33 @@ function dueDaysFor(sheet: Timesheet, deadlineDays: number, today: Date): number
   return Math.max(0, Math.floor(ms / 86_400_000));
 }
 
+function money(minor: number, currency = "USD"): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(minor / 100);
+}
+
+function homeKindFor(role: string, persona: string | undefined): HomeKind {
+  if (role === "CON" || persona === "employee") return "consultant";
+  if (role === "ACC" || persona === "accounts") return "accountant";
+  if (role === "OPERATIONS_MANAGER") return "operations";
+  if (role === "COMPANY_ADMIN") return "company_admin";
+  return "general";
+}
+
+function overviewLead(kind: HomeKind): string {
+  switch (kind) {
+    case "consultant":
+      return "Timesheet overview for your assigned work.";
+    case "accountant":
+      return "Invoice, timesheet, and alert overview.";
+    case "operations":
+      return "Operations progress across timesheets, workforce, and company activity.";
+    case "company_admin":
+      return "Company progress across timesheets, workforce, and operations.";
+    default:
+      return "Overview of the work you can already see.";
+  }
+}
+
 function EmptyIllustration({ label }: { label: string }) {
   return (
     <div className="home-empty" role="status">
@@ -79,52 +111,27 @@ function EmptyIllustration({ label }: { label: string }) {
   );
 }
 
-function menuSummary(
-  item: NavItem,
-  dashboard: {
-    pending_timesheets?: number;
-    review_queue?: number;
-    unread_notifications?: number;
-    documents_expiring_30?: number;
-    invoice_aging?: Array<{ outstanding_minor: number }>;
-  } | undefined,
-): string {
-  if (!dashboard) {
-    return `Open ${item.label}`;
-  }
-  switch (item.to) {
-    case "/timesheets": {
-      const pending = dashboard.pending_timesheets ?? 0;
-      const review = dashboard.review_queue ?? 0;
-      if (pending === 0 && review === 0) return "No open timesheets";
-      if (review > 0) return `${pending} open, ${review} awaiting review`;
-      return `${pending} open timesheet${pending === 1 ? "" : "s"}`;
-    }
-    case "/notifications": {
-      const unread = dashboard.unread_notifications ?? 0;
-      return unread === 0 ? "No unread alerts" : `${unread} unread alert${unread === 1 ? "" : "s"}`;
-    }
-    case "/documents": {
-      const expiring = dashboard.documents_expiring_30 ?? 0;
-      return expiring === 0
-        ? "No documents expiring in 30 days"
-        : `${expiring} document${expiring === 1 ? "" : "s"} expiring in 30 days`;
-    }
-    case "/accounts": {
-      const outstanding = (dashboard.invoice_aging ?? []).reduce(
-        (sum, bucket) => sum + (bucket.outstanding_minor ?? 0),
-        0,
-      );
-      return outstanding === 0 ? "No outstanding invoices" : "Open invoices and payments";
-    }
-    default:
-      return `Open ${item.label}`;
-  }
+function MetricGrid({ metrics }: { metrics: Metric[] }) {
+  if (metrics.length === 0) return null;
+  return (
+    <div className="role-home-metrics" aria-label="Overview">
+      {metrics.map((metric) => (
+        <article key={metric.label} className="role-home-metric">
+          <p className="role-home-metric-label">{metric.label}</p>
+          <p className="role-home-metric-value">{metric.value}</p>
+          {metric.hint ? <p className="role-home-metric-hint">{metric.hint}</p> : null}
+        </article>
+      ))}
+    </div>
+  );
 }
 
 export function Home() {
   const { session } = useAuth();
   const email = session?.email ?? "";
+  const role = (session?.membershipRole ?? "").toUpperCase();
+  const kind = homeKindFor(role, session?.persona);
+  const displayName = session?.displayName ?? "there";
 
   const today = useMemo(() => {
     const d = new Date();
@@ -132,20 +139,17 @@ export function Home() {
     return d;
   }, []);
 
-  const menus = useMemo(
-    () => navItemsForSession(session).filter((item) => item.to !== "/home"),
-    [session],
-  );
-  const menuPaths = useMemo(() => new Set(menus.map((item) => item.to)), [menus]);
-  const hasTimesheets = menuPaths.has("/timesheets");
-  const hasAlerts = menuPaths.has("/notifications");
-
-  const role = (session?.membershipRole ?? "").toUpperCase();
-  const isReviewer =
-    role === "CLIENT_REVIEWER" ||
-    role === "TIMESHEET_APPROVER" ||
-    role === "COMPANY_ADMIN" ||
-    role === "OPERATIONS_MANAGER";
+  const canTimesheets = sessionHasAnyPermission(session, [
+    "timesheets.read",
+    "timesheets.fill",
+    "timesheets.manage",
+    "timesheets.approve",
+  ]);
+  const canWorkforce = sessionHasAnyPermission(session, ["workforce.read", "workforce.manage"]);
+  const canAccounts = sessionHasAnyPermission(session, ["accounts.read", "accounts.manage"]);
+  const canAlerts = sessionHasPermission(session, "notifications.read");
+  const canDocs = sessionHasPermission(session, "documents.read");
+  const canUsers = sessionHasPermission(session, "users.manage");
 
   const homeReady = Boolean(email && session?.tenantSlug);
   const workspace = useQuery({
@@ -156,25 +160,42 @@ export function Home() {
   const dashboard = useQuery({
     queryKey: ["timesheet-dashboard", email, session?.tenantSlug],
     queryFn: () => getTimesheetDashboard(email),
-    enabled: homeReady && hasTimesheets,
+    enabled: homeReady && canTimesheets,
   });
-
+  const timesheets = useQuery({
+    queryKey: ["home-timesheets", email, session?.tenantSlug],
+    queryFn: () => listTimesheets(email),
+    enabled: homeReady && canTimesheets && kind !== "consultant",
+  });
   const setups = useQuery({
     queryKey: ["timesheet-setups", email, session?.tenantSlug],
     queryFn: () => listTimesheetSetups(email),
-    enabled: homeReady && hasTimesheets && dashboard.isSuccess,
+    enabled: homeReady && canTimesheets && dashboard.isSuccess,
   });
-
   const policies = useQuery({
     queryKey: ["timesheet-policies", email, session?.tenantSlug],
     queryFn: () => listTimesheetPolicies(email),
-    enabled: homeReady && hasTimesheets && dashboard.isSuccess,
+    enabled: homeReady && canTimesheets && dashboard.isSuccess,
   });
-
+  const workers = useQuery({
+    queryKey: ["home-workers", email, session?.tenantSlug],
+    queryFn: listWorkers,
+    enabled: homeReady && canWorkforce && kind !== "consultant",
+  });
+  const staff = useQuery({
+    queryKey: ["home-staff", email, session?.tenantSlug],
+    queryFn: () => listStaff(email),
+    enabled: homeReady && canUsers,
+  });
+  const invoices = useQuery({
+    queryKey: ["home-invoices", email, session?.tenantSlug],
+    queryFn: () => listInvoices(email),
+    enabled: homeReady && canAccounts,
+  });
   const announcements = useQuery({
     queryKey: ["home-announcements", email, session?.tenantSlug],
     queryFn: () => listInboxNotifications(email, "UNREAD"),
-    enabled: homeReady && hasAlerts,
+    enabled: homeReady && canAlerts,
   });
 
   const policyDeadlineBySetup = useMemo(() => {
@@ -186,51 +207,154 @@ export function Home() {
     return out;
   }, [policies.data, setups.data]);
 
-  const sheets = useMemo(
-    () => [
-      ...(dashboard.data?.pending_timesheets ?? []),
-      ...(dashboard.data?.review_queue ?? []),
-    ],
-    [dashboard.data],
-  );
+  const consultantSheets = dashboard.data?.pending_timesheets ?? [];
+  const companySheets = timesheets.data ?? [];
+  const reviewSheets = dashboard.data?.review_queue ?? [];
 
-  const openSheets = useMemo(
+  const openSheets = useMemo(() => {
+    const source = kind === "consultant" ? consultantSheets : companySheets;
+    return source
+      .filter((sheet) => OPEN_STATUSES.has(sheet.status))
+      .slice()
+      .sort((a, b) => a.period_start.localeCompare(b.period_start));
+  }, [kind, consultantSheets, companySheets]);
+
+  const rejectedSheets = useMemo(
     () =>
-      sheets
-        .filter((sheet) => OPEN_STATUSES.has(sheet.status))
-        .slice()
-        .sort((a, b) => a.period_start.localeCompare(b.period_start)),
-    [sheets],
+      (kind === "consultant" ? consultantSheets : companySheets).filter((sheet) =>
+        REJECTED_STATUSES.has(sheet.status),
+      ),
+    [kind, consultantSheets, companySheets],
   );
 
-  const tasks = useMemo(() => {
-    const rows: HomeTask[] = [];
-    for (const sheet of openSheets.slice(0, 8)) {
+  const pendingSheets = useMemo(
+    () =>
+      (kind === "consultant" ? consultantSheets : companySheets).filter((sheet) =>
+        ["DRAFT", "PENDING_SUBMISSION"].includes(sheet.status),
+      ),
+    [kind, consultantSheets, companySheets],
+  );
+
+  const outstandingMinor = useMemo(() => {
+    const fromAging = (workspace.data?.invoice_aging ?? []).reduce(
+      (sum, bucket) => sum + (bucket.outstanding_minor ?? 0),
+      0,
+    );
+    if (fromAging > 0) return fromAging;
+    return (invoices.data ?? []).reduce((sum, invoice) => {
+      if (["VOIDED", "CANCELED", "PAID"].includes(invoice.status)) return sum;
+      return sum + (invoice.total_minor ?? 0);
+    }, 0);
+  }, [workspace.data, invoices.data]);
+
+  const metrics = useMemo(() => {
+    const rows: Metric[] = [];
+    if (kind === "consultant") {
       rows.push({
-        id: `ts-${sheet.id}`,
-        projectName: sheet.project_name ?? sheet.department ?? "Timesheet",
-        document: `Timesheet ${formatPeriod(sheet.period_start, sheet.period_end)}`,
-        status: statusLabel(sheet.status),
-        actionTo: `/timesheets?sheet=${sheet.id}`,
-        actionLabel: "Open",
+        label: "Pending timesheets",
+        value: String(pendingSheets.length),
+        hint: pendingSheets.length === 0 ? "Nothing waiting to submit" : "Waiting for submission",
+      });
+      rows.push({
+        label: "Rejected timesheets",
+        value: String(rejectedSheets.length),
+        hint: rejectedSheets.length === 0 ? "No rejected timesheets" : "Needs correction",
+      });
+      rows.push({
+        label: "Active setups",
+        value: String(dashboard.data?.active_setups.length ?? workspace.data?.active_timesheet_setups ?? 0),
+        hint: "Assigned timesheet setups",
+      });
+      return rows;
+    }
+
+    if (canTimesheets) {
+      rows.push({
+        label: "Open timesheets",
+        value: String(openSheets.length || workspace.data?.pending_timesheets || 0),
+        hint: "Pending or rejected",
+      });
+      rows.push({
+        label: "Awaiting review",
+        value: String(reviewSheets.length || workspace.data?.review_queue || 0),
+        hint: "Submitted for review",
       });
     }
-    if (isReviewer) {
-      for (const sheet of sheets.filter((row) => REVIEW_STATUSES.has(row.status)).slice(0, 5)) {
-        rows.push({
-          id: `rv-${sheet.id}`,
-          projectName: sheet.project_name ?? sheet.department ?? "Review",
-          document: `Review ${formatPeriod(sheet.period_start, sheet.period_end)}`,
-          status: "Awaiting review",
-          actionTo: `/timesheets?sheet=${sheet.id}`,
-          actionLabel: "Review",
-        });
-      }
+    if (canWorkforce && kind !== "accountant") {
+      const activeWorkers = (workers.data ?? []).filter((row) => row.status === "ACTIVE").length;
+      rows.push({
+        label: "Workforce",
+        value: workers.isSuccess ? String(workers.data?.length ?? 0) : "—",
+        hint: workers.isSuccess ? `${activeWorkers} active` : "Loading workforce",
+      });
+    }
+    if (canAccounts) {
+      rows.push({
+        label: "Outstanding invoices",
+        value: invoices.isSuccess || workspace.data ? money(outstandingMinor) : "—",
+        hint: `${(invoices.data ?? []).length} invoice${(invoices.data ?? []).length === 1 ? "" : "s"}`,
+      });
+    }
+    if (canAlerts) {
+      rows.push({
+        label: "Unread alerts",
+        value: String(workspace.data?.unread_notifications ?? announcements.data?.length ?? 0),
+        hint: "Inbox items still unread",
+      });
+    }
+    if (canDocs && kind !== "accountant") {
+      rows.push({
+        label: "Documents expiring",
+        value: String(workspace.data?.documents_expiring_30 ?? 0),
+        hint: "Within 30 days",
+      });
+    }
+    if (canUsers) {
+      const activeUsers = (staff.data ?? []).filter((row) => row.status === "ACTIVE").length;
+      rows.push({
+        label: "Users",
+        value: staff.isSuccess ? String(staff.data?.length ?? 0) : "—",
+        hint: staff.isSuccess ? `${activeUsers} active` : "Loading users",
+      });
     }
     return rows;
-  }, [openSheets, sheets, isReviewer]);
+  }, [
+    kind,
+    pendingSheets.length,
+    rejectedSheets.length,
+    dashboard.data,
+    workspace.data,
+    canTimesheets,
+    openSheets.length,
+    reviewSheets.length,
+    canWorkforce,
+    workers.data,
+    workers.isSuccess,
+    canAccounts,
+    invoices.isSuccess,
+    invoices.data,
+    outstandingMinor,
+    canAlerts,
+    announcements.data,
+    canDocs,
+    canUsers,
+    staff.data,
+    staff.isSuccess,
+  ]);
 
-  const displayName = session?.displayName ?? "there";
+  const consultantWarning = useMemo(() => {
+    if (kind !== "consultant") return null;
+    if (rejectedSheets.length > 0 && pendingSheets.length > 0) {
+      return `${pendingSheets.length} timesheet${pendingSheets.length === 1 ? "" : "s"} still pending, and ${rejectedSheets.length} rejected. Submit or correct them to stay current.`;
+    }
+    if (rejectedSheets.length > 0) {
+      return `${rejectedSheets.length} timesheet${rejectedSheets.length === 1 ? " was" : "s were"} rejected. Correct and resubmit ${rejectedSheets.length === 1 ? "it" : "them"}.`;
+    }
+    if (pendingSheets.length > 0) {
+      return `${pendingSheets.length} timesheet${pendingSheets.length === 1 ? " is" : "s are"} pending submission.`;
+    }
+    return null;
+  }, [kind, pendingSheets.length, rejectedSheets.length]);
 
   if (!session?.tenantSlug) {
     return (
@@ -246,8 +370,13 @@ export function Home() {
     );
   }
 
+  const timesheetsLoading =
+    (kind === "consultant" ? dashboard.isLoading : timesheets.isLoading || dashboard.isLoading);
+  const timesheetError =
+    (kind === "consultant" ? dashboard.error : timesheets.error || dashboard.error) as Error | undefined;
+
   return (
-    <section className="staff-home">
+    <section className="staff-home role-home">
       <div className="staff-home-toolbar">
         <nav className="staff-breadcrumb" aria-label="Breadcrumb">
           <Link to="/home">Home</Link>
@@ -256,146 +385,151 @@ export function Home() {
 
       <header className="staff-welcome">
         <h1>Welcome {displayName},</h1>
+        <p>{overviewLead(kind)}</p>
       </header>
 
-      <nav className="role-home-grid" aria-label="Home menus">
-        {menus.map((item) => (
-          <Link key={item.to} className="role-home-card" to={item.to}>
-            <strong>{item.group ? `${item.group}: ${item.label}` : item.label}</strong>
-            <span>{menuSummary(item, workspace.data)}</span>
-          </Link>
-        ))}
-      </nav>
+      {consultantWarning ? (
+        <p className="role-home-warning" role="alert">
+          {consultantWarning}
+        </p>
+      ) : null}
 
-      {(hasTimesheets || hasAlerts) && (
-        <div className="staff-home-grid">
-          {hasTimesheets && (
-            <section className="gft-surface home-panel timesheet-panel">
+      <MetricGrid metrics={metrics} />
+
+      <div className="role-home-panels">
+        {canTimesheets && (
+          <section className="gft-surface home-panel timesheet-panel">
+            <header className="home-panel-head">
+              <h2>{kind === "consultant" ? "Timesheets" : "Timesheet progress"}</h2>
+            </header>
+            {timesheetsLoading && <p className="muted home-panel-pad">Loading timesheets…</p>}
+            {timesheetError && (
+              <p className="error home-panel-pad">{timesheetError.message}</p>
+            )}
+            {!timesheetsLoading && openSheets.length === 0 ? (
+              <EmptyIllustration label="No open or rejected timesheets." />
+            ) : openSheets.length > 0 ? (
+              <div className="home-table-wrap">
+                <table className="home-table">
+                  <thead>
+                    <tr>
+                      <th>Client</th>
+                      <th>Project</th>
+                      <th>Timesheet Period</th>
+                      <th>Status</th>
+                      <th>Due Days</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {openSheets.map((sheet) => {
+                      const deadline = policyDeadlineBySetup.get(sheet.setup_id) ?? 2;
+                      const due = dueDaysFor(sheet, deadline, today);
+                      return (
+                        <tr key={sheet.id}>
+                          <td>{sheet.client_name ?? "—"}</td>
+                          <td>{sheet.project_name ?? sheet.department ?? "—"}</td>
+                          <td>{formatPeriod(sheet.period_start, sheet.period_end)}</td>
+                          <td>{statusLabel(sheet.status)}</td>
+                          <td>
+                            <span className={`due-pill${due > 0 ? " overdue" : ""}`}>
+                              Due Days ({due})
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+          </section>
+        )}
+
+        <div className="role-home-side">
+          {kind !== "consultant" && reviewSheets.length > 0 && (
+            <section className="gft-surface home-panel">
               <header className="home-panel-head">
-                <h2>Timesheet</h2>
+                <h2>Review queue</h2>
               </header>
-              {dashboard.isLoading && (
-                <p className="muted home-panel-pad">Loading timesheets…</p>
-              )}
-              {dashboard.error && (
-                <p className="error home-panel-pad">
-                  {(dashboard.error as Error | undefined)?.message}
-                </p>
-              )}
-              {!dashboard.isLoading && openSheets.length === 0 ? (
-                <EmptyIllustration label="No open or rejected timesheets." />
-              ) : openSheets.length > 0 ? (
-                <div className="home-table-wrap">
-                  <table className="home-table">
-                    <thead>
-                      <tr>
-                        <th>Client</th>
-                        <th>Project</th>
-                        <th>Timesheet Period</th>
-                        <th>Status</th>
-                        <th>Due Days</th>
+              <div className="home-table-wrap">
+                <table className="home-table">
+                  <thead>
+                    <tr>
+                      <th>Project</th>
+                      <th>Period</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reviewSheets.slice(0, 6).map((sheet) => (
+                      <tr key={sheet.id}>
+                        <td>{sheet.project_name ?? sheet.department ?? "—"}</td>
+                        <td>{formatPeriod(sheet.period_start, sheet.period_end)}</td>
+                        <td>Awaiting review</td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {openSheets.map((sheet) => {
-                        const deadline = policyDeadlineBySetup.get(sheet.setup_id) ?? 2;
-                        const due = dueDaysFor(sheet, deadline, today);
-                        return (
-                          <tr key={sheet.id}>
-                            <td>{sheet.client_name ?? "—"}</td>
-                            <td>{sheet.project_name ?? sheet.department ?? "—"}</td>
-                            <td>
-                              <Link className="period-link" to={`/timesheets?sheet=${sheet.id}`}>
-                                {formatPeriod(sheet.period_start, sheet.period_end)}
-                              </Link>
-                            </td>
-                            <td>{statusLabel(sheet.status)}</td>
-                            <td>
-                              <span className={`due-pill${due > 0 ? " overdue" : ""}`}>
-                                Due Days ({due})
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              ) : null}
-              <div className="home-panel-foot">
-                <Link className="view-all" to="/timesheets">
-                  View All
-                </Link>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </section>
           )}
 
-          <div className="staff-home-side">
-            {hasTimesheets && (
-              <section className="gft-surface home-panel tasks-panel">
-                <header className="home-panel-head">
-                  <h2>Tasks</h2>
-                </header>
-                {tasks.length === 0 ? (
-                  <EmptyIllustration label="No tasks." />
-                ) : (
-                  <div className="home-table-wrap">
-                    <table className="home-table">
-                      <thead>
-                        <tr>
-                          <th>ProjectName</th>
-                          <th>Document</th>
-                          <th>Status</th>
-                          <th>Actions</th>
+          {canAccounts && (kind === "accountant" || kind === "company_admin" || kind === "operations") && (
+            <section className="gft-surface home-panel">
+              <header className="home-panel-head">
+                <h2>Invoices</h2>
+              </header>
+              {invoices.isLoading && <p className="muted home-panel-pad">Loading invoices…</p>}
+              {invoices.data && invoices.data.length === 0 ? (
+                <p className="announce-empty">No invoices yet.</p>
+              ) : null}
+              {invoices.data && invoices.data.length > 0 ? (
+                <div className="home-table-wrap">
+                  <table className="home-table">
+                    <thead>
+                      <tr>
+                        <th>Invoice</th>
+                        <th>Status</th>
+                        <th>Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {invoices.data.slice(0, 6).map((invoice) => (
+                        <tr key={invoice.id}>
+                          <td>{invoice.invoice_number || "Draft"}</td>
+                          <td>{invoice.status.replaceAll("_", " ")}</td>
+                          <td>{money(invoice.total_minor, invoice.currency || "USD")}</td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {tasks.map((task) => (
-                          <tr key={task.id}>
-                            <td>{task.projectName}</td>
-                            <td>{task.document}</td>
-                            <td>{task.status}</td>
-                            <td>
-                              <Link className="period-link" to={task.actionTo}>
-                                {task.actionLabel}
-                              </Link>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
-            )}
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+            </section>
+          )}
 
-            {hasAlerts && (
-              <section className="gft-surface home-panel announcements-panel">
-                <header className="home-panel-head">
-                  <h2>Announcements</h2>
-                </header>
-                {announcements.isLoading && <p className="muted home-panel-pad">Loading announcements…</p>}
-                {announcements.data && announcements.data.length > 0 ? (
-                  <ul className="announce-list">
-                    {announcements.data.slice(0, 5).map((item) => (
-                      <li key={item.id}>
-                        <Link to={item.link_path || "/notifications"}>
-                          <strong>{item.title}</strong>
-                          <span>{item.body}</span>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  !announcements.isLoading && (
-                    <p className="announce-empty">No announcements.</p>
-                  )
-                )}
-              </section>
-            )}
-          </div>
+          {canAlerts && kind !== "consultant" && (
+            <section className="gft-surface home-panel announcements-panel">
+              <header className="home-panel-head">
+                <h2>Alerts</h2>
+              </header>
+              {announcements.isLoading && <p className="muted home-panel-pad">Loading alerts…</p>}
+              {announcements.data && announcements.data.length > 0 ? (
+                <ul className="announce-list">
+                  {announcements.data.slice(0, 5).map((item) => (
+                    <li key={item.id}>
+                      <strong>{item.title}</strong>
+                      <span>{item.body}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                !announcements.isLoading && <p className="announce-empty">No unread alerts.</p>
+              )}
+            </section>
+          )}
         </div>
-      )}
+      </div>
     </section>
   );
 }
