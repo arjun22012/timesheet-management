@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 
 import {
+  fetchWorkspaceDashboard,
   getTimesheetDashboard,
   listInboxNotifications,
   listTimesheetPolicies,
@@ -10,6 +11,7 @@ import {
   type Timesheet,
 } from "./api";
 import { useAuth } from "./auth";
+import { navItemsForSession, type NavItem } from "./authSession";
 
 const OPEN_STATUSES = new Set([
   "DRAFT",
@@ -77,6 +79,49 @@ function EmptyIllustration({ label }: { label: string }) {
   );
 }
 
+function menuSummary(
+  item: NavItem,
+  dashboard: {
+    pending_timesheets?: number;
+    review_queue?: number;
+    unread_notifications?: number;
+    documents_expiring_30?: number;
+    invoice_aging?: Array<{ outstanding_minor: number }>;
+  } | undefined,
+): string {
+  if (!dashboard) {
+    return `Open ${item.label}`;
+  }
+  switch (item.to) {
+    case "/timesheets": {
+      const pending = dashboard.pending_timesheets ?? 0;
+      const review = dashboard.review_queue ?? 0;
+      if (pending === 0 && review === 0) return "No open timesheets";
+      if (review > 0) return `${pending} open, ${review} awaiting review`;
+      return `${pending} open timesheet${pending === 1 ? "" : "s"}`;
+    }
+    case "/notifications": {
+      const unread = dashboard.unread_notifications ?? 0;
+      return unread === 0 ? "No unread alerts" : `${unread} unread alert${unread === 1 ? "" : "s"}`;
+    }
+    case "/documents": {
+      const expiring = dashboard.documents_expiring_30 ?? 0;
+      return expiring === 0
+        ? "No documents expiring in 30 days"
+        : `${expiring} document${expiring === 1 ? "" : "s"} expiring in 30 days`;
+    }
+    case "/accounts": {
+      const outstanding = (dashboard.invoice_aging ?? []).reduce(
+        (sum, bucket) => sum + (bucket.outstanding_minor ?? 0),
+        0,
+      );
+      return outstanding === 0 ? "No outstanding invoices" : "Open invoices and payments";
+    }
+    default:
+      return `Open ${item.label}`;
+  }
+}
+
 export function Home() {
   const { session } = useAuth();
   const email = session?.email ?? "";
@@ -87,6 +132,14 @@ export function Home() {
     return d;
   }, []);
 
+  const menus = useMemo(
+    () => navItemsForSession(session).filter((item) => item.to !== "/home"),
+    [session],
+  );
+  const menuPaths = useMemo(() => new Set(menus.map((item) => item.to)), [menus]);
+  const hasTimesheets = menuPaths.has("/timesheets");
+  const hasAlerts = menuPaths.has("/notifications");
+
   const role = (session?.membershipRole ?? "").toUpperCase();
   const isReviewer =
     role === "CLIENT_REVIEWER" ||
@@ -94,31 +147,34 @@ export function Home() {
     role === "COMPANY_ADMIN" ||
     role === "OPERATIONS_MANAGER";
 
-  // PERF-04: dashboard + announcements first; defer setup/policy enrichment until dashboard settles.
   const homeReady = Boolean(email && session?.tenantSlug);
-  // Share cache keys with Timesheets hub (P1-2).
+  const workspace = useQuery({
+    queryKey: ["workspace-dashboard", email, session?.tenantSlug],
+    queryFn: () => fetchWorkspaceDashboard(email),
+    enabled: homeReady,
+  });
   const dashboard = useQuery({
     queryKey: ["timesheet-dashboard", email, session?.tenantSlug],
     queryFn: () => getTimesheetDashboard(email),
-    enabled: homeReady,
+    enabled: homeReady && hasTimesheets,
   });
 
   const setups = useQuery({
     queryKey: ["timesheet-setups", email, session?.tenantSlug],
     queryFn: () => listTimesheetSetups(email),
-    enabled: homeReady && dashboard.isSuccess,
+    enabled: homeReady && hasTimesheets && dashboard.isSuccess,
   });
 
   const policies = useQuery({
     queryKey: ["timesheet-policies", email, session?.tenantSlug],
     queryFn: () => listTimesheetPolicies(email),
-    enabled: homeReady && dashboard.isSuccess,
+    enabled: homeReady && hasTimesheets && dashboard.isSuccess,
   });
 
   const announcements = useQuery({
     queryKey: ["home-announcements", email, session?.tenantSlug],
     queryFn: () => listInboxNotifications(email, "UNREAD"),
-    enabled: homeReady,
+    enabled: homeReady && hasAlerts,
   });
 
   const policyDeadlineBySetup = useMemo(() => {
@@ -202,127 +258,144 @@ export function Home() {
         <h1>Welcome {displayName},</h1>
       </header>
 
-      <div className="staff-home-grid">
-        <section className="gft-surface home-panel timesheet-panel">
-          <header className="home-panel-head">
-            <h2>Timesheet</h2>
-          </header>
-          {dashboard.isLoading && (
-            <p className="muted home-panel-pad">Loading timesheets…</p>
-          )}
-          {dashboard.error && (
-            <p className="error home-panel-pad">
-              {(dashboard.error as Error | undefined)?.message}
-            </p>
-          )}
-          {!dashboard.isLoading && openSheets.length === 0 ? (
-            <EmptyIllustration label="No open or rejected timesheets." />
-          ) : openSheets.length > 0 ? (
-            <div className="home-table-wrap">
-              <table className="home-table">
-                <thead>
-                  <tr>
-                    <th>Client</th>
-                    <th>Project</th>
-                    <th>Timesheet Period</th>
-                    <th>Status</th>
-                    <th>Due Days</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {openSheets.map((sheet) => {
-                    const deadline = policyDeadlineBySetup.get(sheet.setup_id) ?? 2;
-                    const due = dueDaysFor(sheet, deadline, today);
-                    return (
-                      <tr key={sheet.id}>
-                        <td>{sheet.client_name ?? "—"}</td>
-                        <td>{sheet.project_name ?? sheet.department ?? "—"}</td>
-                        <td>
-                          <Link className="period-link" to={`/timesheets?sheet=${sheet.id}`}>
-                            {formatPeriod(sheet.period_start, sheet.period_end)}
-                          </Link>
-                        </td>
-                        <td>{statusLabel(sheet.status)}</td>
-                        <td>
-                          <span className={`due-pill${due > 0 ? " overdue" : ""}`}>
-                            Due Days ({due})
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-          <div className="home-panel-foot">
-            <Link className="view-all" to="/timesheets">
-              View All
-            </Link>
-          </div>
-        </section>
+      <nav className="role-home-grid" aria-label="Home menus">
+        {menus.map((item) => (
+          <Link key={item.to} className="role-home-card" to={item.to}>
+            <strong>{item.group ? `${item.group}: ${item.label}` : item.label}</strong>
+            <span>{menuSummary(item, workspace.data)}</span>
+          </Link>
+        ))}
+      </nav>
 
-        <div className="staff-home-side">
-          <section className="gft-surface home-panel tasks-panel">
-            <header className="home-panel-head">
-              <h2>Tasks</h2>
-            </header>
-            {tasks.length === 0 ? (
-              <EmptyIllustration label="No tasks." />
-            ) : (
-              <div className="home-table-wrap">
-                <table className="home-table">
-                  <thead>
-                    <tr>
-                      <th>ProjectName</th>
-                      <th>Document</th>
-                      <th>Status</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {tasks.map((task) => (
-                      <tr key={task.id}>
-                        <td>{task.projectName}</td>
-                        <td>{task.document}</td>
-                        <td>{task.status}</td>
-                        <td>
-                          <Link className="period-link" to={task.actionTo}>
-                            {task.actionLabel}
-                          </Link>
-                        </td>
+      {(hasTimesheets || hasAlerts) && (
+        <div className="staff-home-grid">
+          {hasTimesheets && (
+            <section className="gft-surface home-panel timesheet-panel">
+              <header className="home-panel-head">
+                <h2>Timesheet</h2>
+              </header>
+              {dashboard.isLoading && (
+                <p className="muted home-panel-pad">Loading timesheets…</p>
+              )}
+              {dashboard.error && (
+                <p className="error home-panel-pad">
+                  {(dashboard.error as Error | undefined)?.message}
+                </p>
+              )}
+              {!dashboard.isLoading && openSheets.length === 0 ? (
+                <EmptyIllustration label="No open or rejected timesheets." />
+              ) : openSheets.length > 0 ? (
+                <div className="home-table-wrap">
+                  <table className="home-table">
+                    <thead>
+                      <tr>
+                        <th>Client</th>
+                        <th>Project</th>
+                        <th>Timesheet Period</th>
+                        <th>Status</th>
+                        <th>Due Days</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {openSheets.map((sheet) => {
+                        const deadline = policyDeadlineBySetup.get(sheet.setup_id) ?? 2;
+                        const due = dueDaysFor(sheet, deadline, today);
+                        return (
+                          <tr key={sheet.id}>
+                            <td>{sheet.client_name ?? "—"}</td>
+                            <td>{sheet.project_name ?? sheet.department ?? "—"}</td>
+                            <td>
+                              <Link className="period-link" to={`/timesheets?sheet=${sheet.id}`}>
+                                {formatPeriod(sheet.period_start, sheet.period_end)}
+                              </Link>
+                            </td>
+                            <td>{statusLabel(sheet.status)}</td>
+                            <td>
+                              <span className={`due-pill${due > 0 ? " overdue" : ""}`}>
+                                Due Days ({due})
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+              <div className="home-panel-foot">
+                <Link className="view-all" to="/timesheets">
+                  View All
+                </Link>
               </div>
-            )}
-          </section>
+            </section>
+          )}
 
-          <section className="gft-surface home-panel announcements-panel">
-            <header className="home-panel-head">
-              <h2>Announcements</h2>
-            </header>
-            {announcements.isLoading && <p className="muted home-panel-pad">Loading announcements…</p>}
-            {announcements.data && announcements.data.length > 0 ? (
-              <ul className="announce-list">
-                {announcements.data.slice(0, 5).map((item) => (
-                  <li key={item.id}>
-                    <Link to={item.link_path || "/notifications"}>
-                      <strong>{item.title}</strong>
-                      <span>{item.body}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              !announcements.isLoading && (
-                <p className="announce-empty">No announcements.</p>
-              )
+          <div className="staff-home-side">
+            {hasTimesheets && (
+              <section className="gft-surface home-panel tasks-panel">
+                <header className="home-panel-head">
+                  <h2>Tasks</h2>
+                </header>
+                {tasks.length === 0 ? (
+                  <EmptyIllustration label="No tasks." />
+                ) : (
+                  <div className="home-table-wrap">
+                    <table className="home-table">
+                      <thead>
+                        <tr>
+                          <th>ProjectName</th>
+                          <th>Document</th>
+                          <th>Status</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tasks.map((task) => (
+                          <tr key={task.id}>
+                            <td>{task.projectName}</td>
+                            <td>{task.document}</td>
+                            <td>{task.status}</td>
+                            <td>
+                              <Link className="period-link" to={task.actionTo}>
+                                {task.actionLabel}
+                              </Link>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
             )}
-          </section>
+
+            {hasAlerts && (
+              <section className="gft-surface home-panel announcements-panel">
+                <header className="home-panel-head">
+                  <h2>Announcements</h2>
+                </header>
+                {announcements.isLoading && <p className="muted home-panel-pad">Loading announcements…</p>}
+                {announcements.data && announcements.data.length > 0 ? (
+                  <ul className="announce-list">
+                    {announcements.data.slice(0, 5).map((item) => (
+                      <li key={item.id}>
+                        <Link to={item.link_path || "/notifications"}>
+                          <strong>{item.title}</strong>
+                          <span>{item.body}</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  !announcements.isLoading && (
+                    <p className="announce-empty">No announcements.</p>
+                  )
+                )}
+              </section>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }
