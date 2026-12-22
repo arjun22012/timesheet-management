@@ -145,19 +145,21 @@ function CompanyOnboarding() {
 
   if (submitted) {
     return (
-      <section className="gft-surface card success" aria-live="polite">
+      <section className="public-apply">
         <PublicReturn />
+        <div className="gft-surface card success" aria-live="polite">
         <h2>Thanks, {submitted.admin_name}</h2>
         <p>
           <strong>{submitted.legal_name}</strong> — reference <code>{submitted.id}</code>.
         </p>
         <p>This application is waiting for operator review. You can sign in after the company is approved.</p>
+        </div>
       </section>
     );
   }
 
   return (
-    <section>
+    <section className="public-apply">
       <PublicReturn />
       <div className="page-heading">
         <h1>Apply to GFT Connect</h1>
@@ -356,8 +358,9 @@ function InvitationAcceptance() {
       }),
   });
   return (
-    <section className="gft-surface card login-form">
+    <section className="login-layout">
       <PublicReturn />
+      <div className="gft-surface card login-form">
       <h1>Accept invitation</h1>
       <label className="field">
         <span className="field-label">Display name</span>
@@ -402,6 +405,7 @@ function InvitationAcceptance() {
         </p>
       )}
       {acceptance.error && <p className="error">{acceptance.error.message}</p>}
+      </div>
     </section>
   );
 }
