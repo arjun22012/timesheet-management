@@ -1137,12 +1137,6 @@ input.field-locked[type="date"] {
     rotateY(var(--tilt-y, 0deg))
     translateY(-2px);
 }
-.portal-home-card-index {
-  color: #1d5f99;
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-}
 .portal-home-kicker {
   color: #3d4d5f;
   font-size: 0.78rem;

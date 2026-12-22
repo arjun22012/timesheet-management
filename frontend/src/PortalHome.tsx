@@ -52,7 +52,6 @@ export function PortalHome() {
           onPointerLeave={(event) => clearCardTilt(event.currentTarget)}
           onPointerCancel={(event) => clearCardTilt(event.currentTarget)}
         >
-          <span className="portal-home-card-index">01</span>
           <span className="portal-home-kicker">New company</span>
           <h2>Application</h2>
           <p>Submit a company application for operator review. A workspace is created after approval.</p>
@@ -65,7 +64,6 @@ export function PortalHome() {
           onPointerLeave={(event) => clearCardTilt(event.currentTarget)}
           onPointerCancel={(event) => clearCardTilt(event.currentTarget)}
         >
-          <span className="portal-home-card-index">02</span>
           <span className="portal-home-kicker">Existing company</span>
           <h2>Sign in</h2>
           <p>Open the sign-in page for an existing company workspace.</p>

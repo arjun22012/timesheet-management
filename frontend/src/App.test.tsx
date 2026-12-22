@@ -123,6 +123,9 @@ describe("password login", () => {
     expect(cards).toHaveLength(2);
     expect(cards[0]).toHaveAttribute("href", "/apply");
     expect(cards[1]).toHaveAttribute("href", "/login");
+    expect(document.querySelectorAll(".portal-home-card-index")).toHaveLength(0);
+    expect(screen.queryByText("01")).not.toBeInTheDocument();
+    expect(screen.queryByText("02")).not.toBeInTheDocument();
     expect(document.querySelector(".app-shell.is-auth-shell")).toBeTruthy();
     expect(document.querySelector(".app-header")).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
