@@ -172,19 +172,24 @@ export function TimesheetHoursEditor({
     sheet.default_project_code || fillProjects[0]?.code || sheet.project_name || "";
 
   const seedEntries = () => {
-    if (sheet.entries.length) {
-      return sheet.entries.map((entry) => ({
-        ...entry,
+    const weekdays = weekdayEntries(sheet.period_start, sheet.period_end, defaultProjectCode);
+    if (!sheet.entries.length) return weekdays;
+    const savedByDate = new Map(sheet.entries.map((entry) => [entry.work_date, entry]));
+    return weekdays.map((row) => {
+      const saved = savedByDate.get(row.work_date);
+      if (!saved) return row;
+      return {
+        ...row,
+        ...saved,
         // Hours-only mode: ignore clock fields and keep project default for save.
         check_in: null,
         check_out: null,
         break_minutes: 0,
         overtime_minutes: 0,
         other_minutes: 0,
-        project_code: entry.project_code || defaultProjectCode,
-      }));
-    }
-    return weekdayEntries(sheet.period_start, sheet.period_end, defaultProjectCode);
+        project_code: saved.project_code || defaultProjectCode,
+      };
+    });
   };
 
   const [entries, setEntries] = useState<TimesheetEntry[]>(seedEntries);
