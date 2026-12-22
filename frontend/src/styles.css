@@ -968,6 +968,73 @@ input.field-locked[type="date"] {
 .login-switch { color: var(--ink-muted); font-size: 0.9rem; margin: 0; }
 .login-switch a { font-weight: 600; }
 
+.portal-home {
+  display: grid;
+  gap: 1.5rem;
+  margin-inline: auto;
+  max-width: 52rem;
+  width: 100%;
+}
+.portal-home-heading {
+  margin-bottom: 0;
+  max-width: none;
+  text-align: center;
+}
+.portal-home-heading h1 {
+  font-size: clamp(2rem, 3vw, 2.45rem);
+}
+.portal-home-heading p {
+  margin-inline: auto;
+  max-width: 36rem;
+}
+.portal-home-cards {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.portal-home-card {
+  align-content: start;
+  color: inherit;
+  display: grid;
+  gap: 0.7rem;
+  min-height: 15.5rem;
+  padding: 1.45rem 1.4rem 1.5rem;
+  text-decoration: none;
+}
+.portal-home-kicker {
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.portal-home-card h2 {
+  color: var(--ink);
+  font-size: 1.55rem;
+  font-weight: 700;
+  margin: 0;
+}
+.portal-home-card p {
+  color: var(--ink-muted);
+  font-size: 1.02rem;
+  line-height: 1.5;
+  margin: 0;
+}
+.portal-home-action {
+  color: var(--action);
+  font-size: 1rem;
+  font-weight: 650;
+  margin-top: auto;
+}
+@media (max-width: 720px) {
+  .portal-home-cards {
+    grid-template-columns: 1fr;
+  }
+  .portal-home-card {
+    min-height: 0;
+  }
+}
+
 /* R9/R10/R15: laptop auth block is wider and easier to read. */
 @media (min-width: 721px) {
   .login-layout {

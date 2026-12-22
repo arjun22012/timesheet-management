@@ -24,6 +24,7 @@ import { clearAuthSession, getAuthSession, isSessionResetPath } from "./authSess
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { Field, MultiSearchableSelect, SearchableSelect } from "./formControls";
 import { Home } from "./Home";
+import { PortalHome } from "./PortalHome";
 import {
   COUNTRY_OPTIONS,
   CURRENCY_OPTIONS,
@@ -150,6 +151,7 @@ function CompanyOnboarding() {
         <p>
           <strong>{submitted.legal_name}</strong> — reference <code>{submitted.id}</code>.
         </p>
+        <p>This application is waiting for operator review. You can sign in after the company is approved.</p>
       </section>
     );
   }
@@ -158,6 +160,9 @@ function CompanyOnboarding() {
     <section>
       <div className="page-heading">
         <h1>Apply to GFT Connect</h1>
+        <p>
+          Applications are reviewed by GFT Connect operators before a company workspace is created.
+        </p>
       </div>
       <form className="gft-surface card form-grid" onSubmit={handleSubmit((values) => mutation.mutate(values))}>
         <h2>Company identity</h2>
@@ -402,7 +407,8 @@ function InvitationAcceptance() {
 function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<CompanyOnboarding />} />
+      <Route path="/" element={<PortalHome />} />
+      <Route path="/apply" element={<CompanyOnboarding />} />
       <Route path="/login" element={<LoginHub />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
@@ -637,6 +643,7 @@ function TimesheetsRoute() {
 
 function isCenteredAuthPath(pathname: string): boolean {
   return (
+    pathname === "/" ||
     pathname === "/login" ||
     pathname === "/forgot-password" ||
     pathname.startsWith("/reset-password/")

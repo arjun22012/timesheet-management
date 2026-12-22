@@ -66,9 +66,10 @@ describe("company onboarding", () => {
   });
 
   it("renders searchable locale dropdown defaults", () => {
-    renderApp("/");
+    renderApp("/apply");
 
     expect(screen.getByRole("heading", { name: "Apply to GFT Connect" })).toBeVisible();
+    expect(screen.getByText(/reviewed by GFT Connect operators/i)).toBeVisible();
     expect(screen.getByLabelText("Legal company name")).toBeVisible();
     expect(screen.getByRole("button", { name: "Jurisdiction: United States (US)" })).toBeVisible();
     expect(screen.getByLabelText("EIN")).toBeVisible();
@@ -92,9 +93,8 @@ describe("password login", () => {
     expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
     expect(screen.queryByLabelText("Local demo credentials")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Forgot password/i })).toBeVisible();
-    await waitFor(() => {
-      expect(screen.getByText(/admin@gftconnect.com/i)).toBeVisible();
-    });
+    expect(screen.getByLabelText("Work email")).toBeVisible();
+    expect(screen.getByLabelText("Password")).toBeVisible();
   });
 
   it("keeps sign-in controls on a centered auth shell", () => {
@@ -107,11 +107,45 @@ describe("password login", () => {
     expect(screen.getByLabelText("Password")).toBeVisible();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
     expect(screen.getByRole("link", { name: /Forgot password/i })).toBeVisible();
-    expect(screen.getByRole("link", { name: /Submit an application/i })).toBeVisible();
+    expect(screen.getByRole("link", { name: /Submit an application/i })).toHaveAttribute("href", "/apply");
+  });
+
+  it("shows the portal home cards at the site root", () => {
+    renderApp("/");
+    expect(screen.getByRole("heading", { name: "GFT Connect" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Application" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    const cards = [...document.querySelectorAll(".portal-home-card")];
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).toHaveAttribute("href", "/apply");
+    expect(cards[1]).toHaveAttribute("href", "/login");
+    expect(document.querySelector(".app-shell.is-auth-shell")).toBeTruthy();
+    expect(screen.queryByLabelText("Work email")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Apply to GFT Connect" })).not.toBeInTheDocument();
+  });
+
+  it("sends a signed-in user from the root to the workspace", async () => {
+    setAuthSession({
+      email: "admin@gftconnect.com",
+      displayName: "GFT Connect Super Admin",
+      persona: "platform_admin",
+      tenantSlug: null,
+      membershipRole: null,
+      permissions: [],
+      isPlatformAdmin: true,
+      accessToken: testAccessToken(),
+    });
+    vi.mocked(api.listPlatformCredentials).mockResolvedValue([]);
+    vi.mocked(api.listPlatformTenants).mockResolvedValue([]);
+    renderApp("/");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "User credentials" })).toBeVisible();
+    });
+    expect(screen.queryByRole("heading", { name: "Application" })).not.toBeInTheDocument();
   });
 
   it("does not center the apply page with the auth shell", () => {
-    renderApp("/");
+    renderApp("/apply");
     expect(document.querySelector(".app-shell.is-auth-shell")).toBeNull();
     expect(document.querySelector("main.auth-main")).toBeNull();
   });

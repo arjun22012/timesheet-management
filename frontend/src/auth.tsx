@@ -267,7 +267,7 @@ function LoginForm() {
           <Link to="/forgot-password">Forgot password?</Link>
         </p>
         <p className="login-switch">
-          New company? <Link to="/">Submit an application</Link>
+          New company? <Link to="/apply">Submit an application</Link>
         </p>
       </form>
     </section>

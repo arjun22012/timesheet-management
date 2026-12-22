@@ -285,7 +285,8 @@ export type NavItem = {
 export function navItemsForSession(session: AuthSession | null): NavItem[] {
   if (!session) {
     return [
-      { to: "/", label: "Apply" },
+      { to: "/", label: "Home" },
+      { to: "/apply", label: "Application" },
       { to: "/login", label: "Sign in" },
     ];
   }
