@@ -1411,7 +1411,7 @@ input.field-locked[type="date"] {
   border-right: 1px solid var(--line);
   display: grid;
   gap: 0.55rem;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto auto;
   height: calc(100vh - 3.4rem);
   overflow: auto;
   padding: 0.85rem 0.55rem 1.25rem;
@@ -1447,6 +1447,7 @@ input.field-locked[type="date"] {
 .sidebar-toggle .rail-svg { height: 1.05rem; width: 1.05rem; }
 
 .sidebar-links {
+  align-content: start;
   display: grid;
   gap: 0.35rem;
 }
