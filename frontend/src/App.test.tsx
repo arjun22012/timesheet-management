@@ -106,7 +106,8 @@ describe("password login", () => {
     expect(document.querySelector(".app-header")).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "GFT Connect" })).toHaveAttribute("href", "/");
-    expect(screen.getByRole("link", { name: "Back to portal home" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+    expect(screen.queryByRole("link", { name: "Back to portal home" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Work email")).toBeVisible();
     expect(screen.getByLabelText("Password")).toBeVisible();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
@@ -131,6 +132,8 @@ describe("password login", () => {
     expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Work email")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Apply to GFT Connect" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Home" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Back to portal home" })).not.toBeInTheDocument();
   });
 
   it("sends a signed-in user from the root to the workspace", async () => {
@@ -161,7 +164,8 @@ describe("password login", () => {
     expect(document.querySelector("main.auth-main")).toBeNull();
     expect(document.querySelector(".app-header")).toBeNull();
     expect(screen.getByRole("link", { name: "GFT Connect" })).toHaveAttribute("href", "/");
-    expect(screen.getByRole("link", { name: "Back to portal home" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+    expect(screen.queryByRole("link", { name: "Back to portal home" })).not.toBeInTheDocument();
   });
 
   it("opens forgot password on the same centered auth shell", () => {
@@ -170,6 +174,8 @@ describe("password login", () => {
     expect(document.querySelector(".app-shell.is-auth-shell")).toBeTruthy();
     expect(document.querySelector("form.login-form-stack")).toBeNull();
     expect(screen.getByRole("link", { name: /Back to sign in/i })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+    expect(screen.queryByRole("link", { name: "Back to portal home" })).not.toBeInTheDocument();
   });
 
   it("signs in the super admin and routes to credentials", async () => {
@@ -249,7 +255,8 @@ describe("password login", () => {
       expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
     });
     expect(screen.getByRole("link", { name: "Back to sign in" })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Back to portal home" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+    expect(screen.queryByRole("link", { name: "Back to portal home" })).not.toBeInTheDocument();
   });
 
   it("signs out an existing session and opens the invitation page", async () => {
@@ -272,7 +279,8 @@ describe("password login", () => {
     await waitFor(() => {
       expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
     });
-    expect(screen.getByRole("link", { name: "Back to portal home" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+    expect(screen.queryByRole("link", { name: "Back to portal home" })).not.toBeInTheDocument();
     expect(document.querySelector(".app-header")).toBeNull();
   });
 

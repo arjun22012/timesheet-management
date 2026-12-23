@@ -23,7 +23,7 @@ import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { Field, MultiSearchableSelect, SearchableSelect } from "./formControls";
 import { Home } from "./Home";
 import { PortalHome } from "./PortalHome";
-import { PublicReturn } from "./PublicReturn";
+import { PublicHomeIcon, PublicReturn } from "./PublicReturn";
 import {
   COUNTRY_OPTIONS,
   CURRENCY_OPTIONS,
@@ -661,6 +661,7 @@ function App() {
   const location = useLocation();
   const authCentered = isCenteredAuthPath(location.pathname);
   const credentialLink = isSessionResetPath(location.pathname);
+  const showPublicHomeIcon = location.pathname !== "/";
 
   useLayoutEffect(() => {
     if (credentialLink && getAuthSession()) {
@@ -677,7 +678,17 @@ function App() {
   }
 
   return (
-    <div className={authCentered ? "app-shell is-public-shell is-auth-shell" : "app-shell is-public-shell"}>
+    <div
+      className={[
+        "app-shell",
+        "is-public-shell",
+        authCentered ? "is-auth-shell" : "",
+        showPublicHomeIcon ? "has-public-home-icon" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      {showPublicHomeIcon ? <PublicHomeIcon /> : null}
       <main className={authCentered ? "auth-main" : undefined}>
         <AppRoutes />
       </main>

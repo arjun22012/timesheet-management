@@ -144,16 +144,52 @@ a { color: var(--accent); }
   text-decoration: none;
 }
 .public-return-brand span { color: #8ec4d8; }
-.public-return-back {
-  color: #d5e0ea;
-  font-size: 0.95rem;
-  font-weight: 600;
-  text-decoration: none;
-}
-.public-return-back:hover,
 .public-return-brand:hover { color: #ffffff; }
 .login-layout .public-return {
   justify-content: center;
+}
+.public-home-icon {
+  align-items: center;
+  background: rgb(19 32 46 / 78%);
+  border: 1px solid rgb(197 210 224 / 32%);
+  border-radius: 0.45rem;
+  color: #f7fafc;
+  display: inline-flex;
+  height: 2.6rem;
+  justify-content: center;
+  left: 0.9rem;
+  position: fixed;
+  text-decoration: none;
+  top: 0.85rem;
+  width: 2.6rem;
+  z-index: 30;
+}
+.public-home-icon svg {
+  display: block;
+  height: 1.25rem;
+  width: 1.25rem;
+}
+.public-home-icon:hover {
+  border-color: #8ec4d8;
+  color: #ffffff;
+}
+.public-home-icon:focus-visible {
+  outline: 3px solid #8ec4d8;
+  outline-offset: 2px;
+}
+.app-shell.has-public-home-icon main {
+  padding-top: 3.55rem;
+}
+.app-shell.is-auth-shell.has-public-home-icon main.auth-main {
+  padding-top: 3.7rem;
+}
+@media (max-width: 720px) {
+  .public-home-icon {
+    height: 2.75rem;
+    left: 0.7rem;
+    top: 0.7rem;
+    width: 2.75rem;
+  }
 }
 .login-layout .page-heading h1 {
   color: #f7fafc;
