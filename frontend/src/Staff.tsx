@@ -68,6 +68,12 @@ function newDraftColumn(): DraftColumn {
   };
 }
 
+function isCreatedRoleNotice(notice: string | null): boolean {
+  return Boolean(notice && /^Created role .+/i.test(notice));
+}
+
+type InviteMethod = "password" | "invite";
+
 export function Staff() {
   const { session } = useAuth();
   const email = session?.email ?? "";
@@ -75,6 +81,9 @@ export function Staff() {
   const [displayName, setDisplayName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [role, setRole] = useState<string>("");
+  const [inviteMethod, setInviteMethod] = useState<InviteMethod>("invite");
+  const [invitePassword, setInvitePassword] = useState("");
+  const [invitePasswordErrors, setInvitePasswordErrors] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [lastInviteEmail, setLastInviteEmail] = useState<string | null>(null);
@@ -195,13 +204,18 @@ export function Staff() {
         email: inviteEmail,
         display_name: displayName,
         role,
+        password: inviteMethod === "password" ? invitePassword : undefined,
       }),
     onSuccess: (result) => {
       setDisplayName("");
       setInviteEmail("");
+      setInvitePassword("");
+      setInvitePasswordErrors([]);
       setLastInviteEmail(result.email);
       setInviteLink(result.invite_url ?? null);
-      if (result.email_sent === false) {
+      if (inviteMethod === "password" || result.status === "ACTIVE") {
+        setNotice(`Account created for ${result.email}. They can sign in with the password you set.`);
+      } else if (result.email_sent === false) {
         setNotice(
           `Invitation created for ${result.email}, but email was not delivered. Share the enrollment link below (copy, email, or WhatsApp).`,
         );
@@ -281,7 +295,21 @@ export function Staff() {
     event.preventDefault();
     setNotice(null);
     setInviteLink(null);
+    if (inviteMethod === "password") {
+      const errors = passwordPolicyErrors(invitePassword);
+      setInvitePasswordErrors(errors);
+      if (errors.length > 0) {
+        return;
+      }
+    } else {
+      setInvitePasswordErrors([]);
+    }
     invite.mutate();
+  }
+
+  function openInvite() {
+    setNotice((current) => (isCreatedRoleNotice(current) ? null : current));
+    setActiveFeature("invite");
   }
 
   function startEdit(member: StaffMember) {
@@ -474,7 +502,13 @@ export function Staff() {
           <FeatureHub
             tiles={staffTiles}
             activeId={activeFeature}
-            onSelect={setActiveFeature}
+            onSelect={(id) => {
+              if (id === "invite") {
+                openInvite();
+                return;
+              }
+              setActiveFeature(id);
+            }}
           />
 
           <FeatureDialog
@@ -784,12 +818,68 @@ export function Staff() {
                   ))}
                 </select>
               </label>
+              <fieldset className="field form-span">
+                <legend>Sign-in method</legend>
+                <label className="checkbox">
+                  <input
+                    type="radio"
+                    name="invite-method"
+                    value="password"
+                    checked={inviteMethod === "password"}
+                    onChange={() => {
+                      setInviteMethod("password");
+                      setInviteLink(null);
+                    }}
+                  />
+                  <span>Set a password</span>
+                </label>
+                <label className="checkbox">
+                  <input
+                    type="radio"
+                    name="invite-method"
+                    value="invite"
+                    checked={inviteMethod === "invite"}
+                    onChange={() => {
+                      setInviteMethod("invite");
+                      setInvitePassword("");
+                      setInvitePasswordErrors([]);
+                    }}
+                  />
+                  <span>Send an invitation link</span>
+                </label>
+              </fieldset>
+              {inviteMethod === "password" && (
+                <>
+                  <label className="field form-span">
+                    <span>Password</span>
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={8}
+                      value={invitePassword}
+                      onChange={(event) => setInvitePassword(event.target.value)}
+                      required
+                      aria-describedby="invite-user-password-hint"
+                    />
+                  </label>
+                  <small id="invite-user-password-hint" className="field-hint form-span">
+                    {PASSWORD_HINT}
+                  </small>
+                  {invitePasswordErrors.length > 0 && (
+                    <ul className="error form-span field-errors" role="alert">
+                      {invitePasswordErrors.map((message) => (
+                        <li key={message}>{message}</li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
               {invite.error && (
                 <p className="error form-span" role="alert">
                   {(invite.error as Error).message}
                 </p>
               )}
-              {notice && (
+              {notice && !isCreatedRoleNotice(notice) && (
                 <p className="success-note form-span" role="status">
                   {notice}
                 </p>
@@ -831,9 +921,20 @@ export function Staff() {
               <div className="form-actions form-span">
                 <button
                   type="submit"
-                  disabled={invite.isPending || displayName.trim().length < 2 || !role}
+                  disabled={
+                    invite.isPending ||
+                    displayName.trim().length < 2 ||
+                    !role ||
+                    (inviteMethod === "password" && invitePassword.length === 0)
+                  }
                 >
-                  {invite.isPending ? "Sending invitation…" : "Send invitation"}
+                  {invite.isPending
+                    ? inviteMethod === "password"
+                      ? "Creating account…"
+                      : "Sending invitation…"
+                    : inviteMethod === "password"
+                      ? "Create account"
+                      : "Send invitation"}
                 </button>
               </div>
             </div>

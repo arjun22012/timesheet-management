@@ -1877,7 +1877,7 @@ export function listStaff(email: string): Promise<StaffMember[]> {
 
 export function inviteStaff(
   email: string,
-  payload: { email: string; display_name: string; role: string },
+  payload: { email: string; display_name: string; role: string; password?: string },
 ): Promise<StaffInviteResult> {
   return request(`/t/${activeTenantSlug()}/staff/invitations`, {
     method: "POST",
