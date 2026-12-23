@@ -302,6 +302,9 @@ describe("password login", () => {
     expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
     expect(screen.queryByRole("link", { name: "Back to portal home" })).not.toBeInTheDocument();
     expect(document.querySelector(".app-header")).toBeNull();
+    expect(document.querySelector(".app-shell.is-auth-shell")).toBeTruthy();
+    expect(document.querySelector(".invite-accept-layout")).toBeTruthy();
+    expect(document.querySelector(".invite-accept-card")).toBeTruthy();
   });
 
   it("rejects a reset password that misses the existing safety rules", async () => {

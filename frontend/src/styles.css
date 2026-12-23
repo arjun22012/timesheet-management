@@ -1074,6 +1074,24 @@ input.field-locked[type="date"] {
 .login-layout:has(.login-form-stack) {
   max-width: 570px;
 }
+/* Accept invitation card: 70% of the measured 760px laptop width. */
+.login-layout.invite-accept-layout {
+  max-width: 532px;
+}
+.login-layout .invite-accept-card {
+  align-items: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.login-layout .invite-accept-card .field,
+.login-layout .invite-accept-card .field-hint,
+.login-layout .invite-accept-card > button {
+  width: 100%;
+}
+.login-layout .invite-accept-card .field-hint {
+  display: block;
+}
 .login-layout .page-heading {
   margin-bottom: 0;
   max-width: none;
@@ -1254,6 +1272,9 @@ input.field-locked[type="date"] {
   .login-layout:has(.login-form-stack) {
     max-width: 570px;
   }
+  .login-layout.invite-accept-layout {
+    max-width: 532px;
+  }
   .login-layout .page-heading h1 {
     font-size: clamp(2.15rem, 2.8vw, 2.55rem);
     margin: 0.15rem 0 0.2rem;
@@ -1290,6 +1311,9 @@ input.field-locked[type="date"] {
     max-width: 100%;
   }
   .login-layout:has(.login-form-stack) {
+    max-width: 100%;
+  }
+  .login-layout.invite-accept-layout {
     max-width: 100%;
   }
   .login-layout .page-heading h1 {

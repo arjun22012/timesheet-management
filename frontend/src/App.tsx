@@ -358,9 +358,9 @@ function InvitationAcceptance() {
       }),
   });
   return (
-    <section className="login-layout">
+    <section className="login-layout invite-accept-layout">
       <PublicReturn />
-      <div className="gft-surface card login-form">
+      <div className="gft-surface card login-form invite-accept-card">
       <h1>Accept invitation</h1>
       <label className="field">
         <span className="field-label">Display name</span>
@@ -652,7 +652,8 @@ function isCenteredAuthPath(pathname: string): boolean {
     pathname === "/" ||
     pathname === "/login" ||
     pathname === "/forgot-password" ||
-    pathname.startsWith("/reset-password/")
+    pathname.startsWith("/reset-password/") ||
+    pathname.startsWith("/invitations/")
   );
 }
 
