@@ -1060,6 +1060,10 @@ input.field-locked[type="date"] {
   max-width: 760px;
   width: 100%;
 }
+/* Sign-in box only: 75% of the measured 760px laptop width. */
+.login-layout:has(.login-form-stack) {
+  max-width: 570px;
+}
 .login-layout .page-heading {
   margin-bottom: 0;
   max-width: none;
@@ -1237,6 +1241,9 @@ input.field-locked[type="date"] {
     gap: 1.75rem;
     max-width: 760px;
   }
+  .login-layout:has(.login-form-stack) {
+    max-width: 570px;
+  }
   .login-layout .page-heading h1 {
     font-size: clamp(2.15rem, 2.8vw, 2.55rem);
     margin: 0.15rem 0 0.2rem;
@@ -1270,6 +1277,9 @@ input.field-locked[type="date"] {
 /* R13: keep the auth block usable on phones without overflow. */
 @media (max-width: 720px) {
   .login-layout {
+    max-width: 100%;
+  }
+  .login-layout:has(.login-form-stack) {
     max-width: 100%;
   }
   .login-layout .page-heading h1 {
