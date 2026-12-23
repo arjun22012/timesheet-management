@@ -5,6 +5,7 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { getUnreadNotificationCount } from "./api";
 import { TenantPicker, useAuth } from "./auth";
 import { navItemsForSession, type NavItem } from "./authSession";
+import { useCompanyAlias } from "./useCompanyAlias";
 
 const SIDEBAR_KEY = "gft-staff-sidebar-expanded";
 
@@ -376,7 +377,8 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
     }
   }, [expanded]);
 
-  const tenantLabel = session?.tenantSlug?.toUpperCase() || "PLATFORM";
+  const companyAlias = useCompanyAlias();
+  const tenantLabel = session?.tenantSlug ? companyAlias : "PLATFORM";
   const isPlatformAdmin =
     Boolean(session?.isPlatformAdmin) || session?.persona === "platform_admin";
   const homeTarget = isPlatformAdmin ? "/platform" : "/home";

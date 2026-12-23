@@ -17,6 +17,8 @@ import {
   login,
   resetPassword,
 } from "./api";
+import { companyAliasLabel, membershipAlias } from "./companyDisplay";
+import { useCompanyAlias } from "./useCompanyAlias";
 import {
   clearAuthSession,
   getAuthSession,
@@ -119,6 +121,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             isPlatformAdmin ? [] : permissions,
           ),
           tenantSlug: isPlatformAdmin ? null : result.tenant_slug,
+          tenantName: isPlatformAdmin
+            ? null
+            : membershipAlias(result.memberships, result.tenant_slug),
           membershipRole: isPlatformAdmin ? null : result.membership_role,
           permissions: isPlatformAdmin ? [] : permissions,
           isPlatformAdmin,
@@ -385,6 +390,7 @@ export function ResetPasswordPage() {
           permissions,
         ),
         tenantSlug: result.tenant_slug,
+        tenantName: membershipAlias(result.memberships, result.tenant_slug),
         membershipRole: result.membership_role,
         permissions,
         isPlatformAdmin: result.is_platform_admin,
@@ -469,6 +475,7 @@ export function TenantPicker() {
     queryFn: () => listMemberships(session!.email),
     enabled: Boolean(session?.email && !session.isPlatformAdmin),
   });
+  const companyAlias = useCompanyAlias();
 
   if (!session) return null;
 
@@ -488,7 +495,7 @@ export function TenantPicker() {
     return (
       <div className="tenant-chip" title="Active company">
         <span className="tenant-chip-label">Company</span>
-        <strong>{session.tenantSlug ?? "—"}</strong>
+        <strong>{companyAlias}</strong>
       </div>
     );
   }
@@ -506,6 +513,7 @@ export function TenantPicker() {
           setAuthSession({
             ...session,
             tenantSlug: next.tenant_slug,
+            tenantName: next.tenant_name,
             membershipRole: next.role,
             permissions,
             persona: personaFromMembership(session.isPlatformAdmin, next.role, permissions),
@@ -515,7 +523,7 @@ export function TenantPicker() {
       >
         {rows.map((row) => (
           <option key={row.tenant_id} value={row.tenant_slug}>
-            {row.tenant_name}
+            {companyAliasLabel(row.tenant_name)}
           </option>
         ))}
       </select>

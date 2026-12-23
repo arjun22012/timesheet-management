@@ -4,7 +4,20 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Profile } from "./Profile";
-import type { AuthSession } from "./authSession";
+import { clearAuthSession, setAuthSession, type AuthSession } from "./authSession";
+
+function testAccessToken(hoursValid = 12): string {
+  const payload = btoa(
+    JSON.stringify({
+      email: "consultant@example.com",
+      exp: Math.floor(Date.now() / 1000) + hoursValid * 3600,
+    }),
+  )
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+  return `${payload}.testdsig`;
+}
 
 const authState = vi.hoisted(() => ({
   session: null as AuthSession | null,
@@ -16,6 +29,7 @@ vi.mock("./auth", () => ({
 
 const api = vi.hoisted(() => ({
   getConsultantProfile: vi.fn(),
+  listMemberships: vi.fn(),
 }));
 
 vi.mock("./api", async () => {
@@ -28,6 +42,7 @@ vi.mock("./api", async () => {
 
 describe("Profile", () => {
   beforeEach(() => {
+    clearAuthSession();
     authState.session = {
       email: "consultant@example.com",
       displayName: "Casey Consultant",
@@ -36,8 +51,9 @@ describe("Profile", () => {
       membershipRole: "CON",
       permissions: ["timesheets.fill", "timesheets.read"],
       isPlatformAdmin: false,
-      accessToken: "test.token",
+      accessToken: testAccessToken(),
     };
+    setAuthSession(authState.session);
     api.getConsultantProfile.mockResolvedValue({
       linked: true,
       preferred_name: "Casey",
@@ -53,6 +69,15 @@ describe("Profile", () => {
       postal_code: "78701",
       country: "US",
     });
+    api.listMemberships.mockResolvedValue([
+      {
+        tenant_id: "tenant-1",
+        tenant_slug: "gft",
+        tenant_name: "GFT",
+        role: "CON",
+        status: "ACTIVE",
+      },
+    ]);
   });
 
   it("shows Personal, Contact, and Mailing sections", async () => {
@@ -67,13 +92,49 @@ describe("Profile", () => {
       </QueryClientProvider>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Personal" })).toBeVisible();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByRole("heading", { name: "Personal" })).toBeVisible();
+      },
+      { timeout: 5000 },
+    );
     expect(screen.getByRole("heading", { name: "Contact" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Mailing address" })).toBeVisible();
     expect(screen.getByText("C200")).toBeVisible();
     expect(screen.getByText("100 Main Street")).toBeVisible();
+    expect(screen.getByText("Company")).toBeVisible();
+    expect(screen.getByText("GFT")).toBeVisible();
     expect(screen.queryByText(/Refer a Friend/i)).not.toBeInTheDocument();
+  });
+
+  it("falls back to Company when the alias is missing", async () => {
+    api.listMemberships.mockResolvedValue([
+      {
+        tenant_id: "tenant-1",
+        tenant_slug: "gft",
+        tenant_name: "",
+        role: "CON",
+        status: "ACTIVE",
+      },
+    ]);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <Profile />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(
+      () => {
+        expect(screen.getByRole("heading", { name: "Personal" })).toBeVisible();
+      },
+      { timeout: 5000 },
+    );
+    expect(screen.getAllByText("Company").length).toBeGreaterThan(0);
+    expect(screen.queryByText("GFT")).not.toBeInTheDocument();
   });
 });

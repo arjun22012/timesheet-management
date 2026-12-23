@@ -3,6 +3,7 @@ import { Link } from "react-router";
 
 import { getConsultantProfile } from "./api";
 import { useAuth } from "./auth";
+import { useCompanyAlias } from "./useCompanyAlias";
 
 function displayOrDash(value: string | null | undefined): string {
   const trimmed = value?.trim();
@@ -28,6 +29,7 @@ export function Profile() {
     "";
   const preferred = data?.preferred_name || session?.displayName || "—";
   const workEmail = data?.work_email || email || "—";
+  const companyAlias = useCompanyAlias();
 
   return (
     <section className="consultant-profile">
@@ -89,6 +91,10 @@ export function Profile() {
                 <div>
                   <dt>Status</dt>
                   <dd>{displayOrDash(data?.status)}</dd>
+                </div>
+                <div>
+                  <dt>Company</dt>
+                  <dd>{companyAlias}</dd>
                 </div>
               </dl>
             </section>

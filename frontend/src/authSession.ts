@@ -10,6 +10,7 @@ export type AuthSession = {
   displayName: string;
   persona: AppPersona;
   tenantSlug: string | null;
+  tenantName?: string | null;
   membershipRole: string | null;
   permissions: string[];
   isPlatformAdmin: boolean;
