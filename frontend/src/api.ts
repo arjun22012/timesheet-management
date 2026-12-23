@@ -754,6 +754,68 @@ export const listProjects = (): Promise<Project[]> => tenantRequest("/projects")
 export const getConsultantProfile = (): Promise<ConsultantProfile> =>
   tenantRequest("/me/consultant-profile");
 
+export interface UserProfile {
+  linked: boolean;
+  membership_id?: string | null;
+  user_id: string;
+  preferred_name?: string | null;
+  legal_first_name?: string | null;
+  legal_last_name?: string | null;
+  employee_number?: string | null;
+  status?: string | null;
+  work_email?: string | null;
+  phone?: string | null;
+  address_line1?: string | null;
+  address_line2?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postal_code?: string | null;
+  country?: string | null;
+  can_edit: boolean;
+}
+
+export type UserProfileUpdate = {
+  preferred_name?: string | null;
+  legal_first_name?: string | null;
+  legal_last_name?: string | null;
+  employee_number?: string | null;
+  phone?: string | null;
+  address_line1?: string | null;
+  address_line2?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postal_code?: string | null;
+  country?: string | null;
+};
+
+export const getMyUserProfile = (): Promise<UserProfile> => tenantRequest("/me/profile");
+
+export const updateMyUserProfile = (payload: UserProfileUpdate): Promise<UserProfile> =>
+  tenantRequest("/me/profile", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
+export const getPlatformUserProfile = (): Promise<UserProfile> => request("/auth/me/profile");
+
+export const updatePlatformUserProfile = (payload: UserProfileUpdate): Promise<UserProfile> =>
+  request("/auth/me/profile", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
+export const getStaffUserProfile = (membershipId: string): Promise<UserProfile> =>
+  tenantRequest(`/staff/${membershipId}/profile`);
+
+export const updateStaffUserProfile = (
+  membershipId: string,
+  payload: UserProfileUpdate,
+): Promise<UserProfile> =>
+  tenantRequest(`/staff/${membershipId}/profile`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
 export const getWorkerPrivate = (workerId: string): Promise<WorkerPrivateDetails> =>
   tenantRequest(`/workers/${workerId}/private`);
 

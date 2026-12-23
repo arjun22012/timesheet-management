@@ -4905,6 +4905,23 @@ button.mapping-feature-button:hover,
   font-weight: 500;
   margin: 0.2rem 0 0;
 }
+.consultant-profile-fields .field {
+  display: grid;
+  gap: 0.3rem;
+}
+.consultant-profile-fields .field span {
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.consultant-profile-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
 .consultant-empty {
   padding: 1.5rem 1rem 1.75rem;
 }

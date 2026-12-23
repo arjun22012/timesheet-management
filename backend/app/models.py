@@ -54,6 +54,35 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class UserBasicProfile(Base):
+    """Sign-in profile details that do not require a workforce consultant row."""
+
+    __tablename__ = "user_basic_profiles"
+    __table_args__ = (
+        UniqueConstraint("user_id", "tenant_id", name="uq_user_basic_profiles_user_tenant"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tenants.id"), index=True, nullable=True
+    )
+    preferred_name: Mapped[str | None] = mapped_column(String(100))
+    legal_first_name: Mapped[str | None] = mapped_column(String(100))
+    legal_last_name: Mapped[str | None] = mapped_column(String(100))
+    employee_number: Mapped[str | None] = mapped_column(String(30))
+    phone: Mapped[str | None] = mapped_column(String(20))
+    address_line1: Mapped[str | None] = mapped_column(String(200))
+    address_line2: Mapped[str | None] = mapped_column(String(200))
+    city: Mapped[str | None] = mapped_column(String(120))
+    region: Mapped[str | None] = mapped_column(String(120))
+    postal_code: Mapped[str | None] = mapped_column(String(30))
+    country: Mapped[str | None] = mapped_column(String(2))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
 class CompanyApplication(Base):
     __tablename__ = "company_applications"
 

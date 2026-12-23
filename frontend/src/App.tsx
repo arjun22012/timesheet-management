@@ -590,7 +590,15 @@ function AppRoutes() {
       <Route
         path="/profile"
         element={
-          <RequireAuth personas={["employee"]}>
+          <RequireAuth
+            personas={[
+              "company_admin",
+              "employee",
+              "timesheet_reviewer",
+              "accounts",
+              "platform_admin",
+            ]}
+          >
             <Profile />
           </RequireAuth>
         }

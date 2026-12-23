@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link } from "react-router";
 
 import {
   createTenantRole,
@@ -975,6 +976,12 @@ export function Staff() {
                         <td>{formatStatus(member.status)}</td>
                         <td>
                           <div className="row-actions">
+                            <Link
+                              className="ghost-ink"
+                              to={`/profile?membership=${encodeURIComponent(member.membership_id)}`}
+                            >
+                              Profile
+                            </Link>
                             <button
                               type="button"
                               className="ghost-ink"

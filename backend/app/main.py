@@ -19,6 +19,7 @@ from app.platform_credentials_api import router as platform_credentials_router
 from app.roles_api import router as roles_router
 from app.staff_api import router as staff_router
 from app.timesheet_api import router as timesheet_router
+from app.user_profile_api import auth_profile_router, tenant_profile_router
 from app.workforce_api import router as workforce_router
 
 settings = get_settings()
@@ -62,6 +63,8 @@ app.include_router(dashboard_router)
 app.include_router(staff_router)
 app.include_router(roles_router)
 app.include_router(platform_credentials_router)
+app.include_router(auth_profile_router)
+app.include_router(tenant_profile_router)
 
 
 @app.middleware("http")

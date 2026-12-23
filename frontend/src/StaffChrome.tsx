@@ -442,22 +442,14 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
               <span className="staff-bell-count">{unread.data?.unread ?? 0}</span>
             </Link>
           ) : null}
-          {session &&
-            (navItems.some((item) => item.to === "/profile") ? (
-              <Link to="/profile" className="staff-user" title="User profile">
-                <span className="staff-avatar" aria-hidden="true">
-                  {initials(session.displayName || session.email)}
-                </span>
-                <span className="staff-user-name">{session.displayName}</span>
-              </Link>
-            ) : (
-              <div className="staff-user">
-                <span className="staff-avatar" aria-hidden="true">
-                  {initials(session.displayName || session.email)}
-                </span>
-                <span className="staff-user-name">{session.displayName}</span>
-              </div>
-            ))}
+          {session ? (
+            <Link to="/profile" className="staff-user" title="User profile" aria-label="User profile">
+              <span className="staff-avatar" aria-hidden="true">
+                {initials(session.displayName || session.email)}
+              </span>
+              <span className="staff-user-name">{session.displayName}</span>
+            </Link>
+          ) : null}
           <button type="button" className="staff-logout" onClick={onLogout} aria-label="Sign out" title="Sign out">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path
