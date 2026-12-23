@@ -582,11 +582,21 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   font-size: 0.9rem;
   padding: 0.7rem 0.65rem;
 }
-.multi-searchable-select { display: grid; gap: 0.55rem; }
-.multi-select-list {
-  background: #fbfcfd;
-  border: 1px solid var(--line-strong);
-  border-radius: 0.4rem;
+.multi-searchable-select {
+  position: relative;
+}
+.multi-searchable-select .searchable-select-trigger {
+  white-space: normal;
+}
+.multi-searchable-select .multi-select-list {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+@media (max-width: 720px) {
+  .multi-searchable-select .multi-select-list {
+    max-height: 11rem;
+  }
 }
 .chip-row { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .chip {

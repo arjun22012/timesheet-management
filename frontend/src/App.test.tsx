@@ -74,7 +74,27 @@ describe("company onboarding", () => {
     expect(screen.getByRole("button", { name: "Jurisdiction: United States (US)" })).toBeVisible();
     expect(screen.getByLabelText("EIN")).toBeVisible();
     expect(screen.getByRole("button", { name: /State:.*NY/i })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Operating countries: United States (US)" })).toBeVisible();
+    expect(screen.queryByLabelText("Filter Operating countries")).not.toBeInTheDocument();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Submit for review" })).toBeEnabled();
+  });
+
+  it("opens Operating countries as a searchable multi-select dropdown", () => {
+    renderApp("/apply");
+    fireEvent.click(screen.getByRole("button", { name: "Operating countries: United States (US)" }));
+    expect(screen.getByLabelText("Filter Operating countries")).toBeVisible();
+    expect(screen.getByRole("listbox")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Filter Operating countries"), { target: { value: "Canada" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Canada/i }));
+    fireEvent.mouseDown(document.body);
+    expect(
+      screen.getByRole("button", {
+        name: /Operating countries:.*Canada \(CA\).*United States \(US\)|Operating countries:.*United States \(US\).*Canada \(CA\)/i,
+      }),
+    ).toBeVisible();
+    expect(screen.queryByLabelText("Filter Operating countries")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Submit for review" })).toBeVisible();
   });
 });
 

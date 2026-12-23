@@ -169,6 +169,8 @@ export function MultiSearchableSelect({
   disabled,
 }: MultiSearchableSelectProps) {
   const listId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const selected = useMemo(() => {
     const selectedSet = new Set(value);
@@ -178,6 +180,15 @@ export function MultiSearchableSelect({
     () => options.filter((option) => matchesQuery(option, query)),
     [options, query],
   );
+  const display = selected.length
+    ? selected.map((option) => option.label).join(", ")
+    : placeholder;
+
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+    onBlur?.();
+  };
 
   const toggle = (code: string) => {
     if (value.includes(code)) {
@@ -187,61 +198,82 @@ export function MultiSearchableSelect({
     }
   };
 
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        close();
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [open, onBlur]);
+
   return (
-    <div className="multi-searchable-select" aria-label={label}>
+    <div className="multi-searchable-select" ref={rootRef}>
       {name &&
         value.map((code) => (
           <input key={code} type="hidden" name={name} value={code} readOnly />
         ))}
-      {selected.length > 0 && (
-        <div className="chip-row" aria-live="polite">
-          {selected.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              className="chip"
-              disabled={disabled}
-              onClick={() => toggle(option.value)}
-              aria-label={`Remove ${option.label}`}
-            >
-              {option.value}
-              <span aria-hidden="true">×</span>
-            </button>
-          ))}
+      <button
+        type="button"
+        className="searchable-select-trigger"
+        aria-label={`${label}: ${display}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        disabled={disabled}
+        onClick={() => {
+          setOpen((prior) => !prior);
+          setQuery("");
+        }}
+        onBlur={() => {
+          if (!open) onBlur?.();
+        }}
+      >
+        {display}
+      </button>
+      {open && (
+        <div className="searchable-select-panel">
+          <input
+            className="searchable-select-filter"
+            type="search"
+            value={query}
+            autoFocus
+            placeholder={placeholder}
+            aria-controls={listId}
+            aria-label={`Filter ${label}`}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                close();
+              }
+            }}
+          />
+          <ul id={listId} className="multi-select-list" role="listbox" aria-multiselectable="true">
+            {filtered.length === 0 && (
+              <li className="searchable-select-empty">No matches</li>
+            )}
+            {filtered.map((option) => {
+              const checked = value.includes(option.value);
+              return (
+                <li key={option.value} role="option" aria-selected={checked}>
+                  <label className="multi-select-option">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={disabled}
+                      onChange={() => toggle(option.value)}
+                    />
+                    <span>{option.label}</span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       )}
-      <input
-        className="searchable-select-filter"
-        type="search"
-        value={query}
-        disabled={disabled}
-        placeholder={placeholder}
-        aria-controls={listId}
-        aria-label={`Filter ${label}`}
-        onChange={(event) => setQuery(event.target.value)}
-        onBlur={onBlur}
-      />
-      <ul id={listId} className="multi-select-list" role="listbox" aria-multiselectable="true">
-        {filtered.length === 0 && (
-          <li className="searchable-select-empty">No matches</li>
-        )}
-        {filtered.map((option) => {
-          const checked = value.includes(option.value);
-          return (
-            <li key={option.value} role="option" aria-selected={checked}>
-              <label className="multi-select-option">
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  disabled={disabled}
-                  onChange={() => toggle(option.value)}
-                />
-                <span>{option.label}</span>
-              </label>
-            </li>
-          );
-        })}
-      </ul>
     </div>
   );
 }
