@@ -84,6 +84,11 @@ describe("Customer flyout", () => {
     expect(screen.getByRole("link", { name: "Vendor" })).toBeVisible();
     expect(screen.getByRole("link", { name: "Implementation" })).toBeVisible();
     expect(screen.getByRole("link", { name: "Mapping" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Client" })).not.toHaveAttribute("title");
+    expect(screen.getByRole("link", { name: "Vendor" })).not.toHaveAttribute("title");
+    expect(screen.getByRole("link", { name: "Implementation" })).not.toHaveAttribute("title");
+    expect(screen.getByRole("link", { name: "Mapping" })).not.toHaveAttribute("title");
+    expect(customer).not.toHaveAttribute("title");
 
     fireEvent.click(screen.getByRole("link", { name: "Client" }));
 

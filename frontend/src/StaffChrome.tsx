@@ -126,10 +126,12 @@ function SidebarNavLink({
   item,
   homeTarget,
   resolvedActive,
+  nativeTitle = true,
 }: {
   item: NavItem;
   homeTarget: string;
   resolvedActive: (to: string) => boolean;
+  nativeTitle?: boolean;
 }) {
   const to = item.to === "/home" ? homeTarget : item.to;
   const meta = iconFor(item.to);
@@ -146,7 +148,7 @@ function SidebarNavLink({
       className={`sidebar-link ${meta.tone}${active ? " active" : ""}${
         item.group ? " sidebar-link-nested" : ""
       }`}
-      title={item.label}
+      title={nativeTitle ? item.label : undefined}
       aria-label={item.label}
     >
       <span className="sidebar-link-icon" aria-hidden="true">
@@ -265,7 +267,7 @@ function CustomerHoverMenu({
           setOpen((value) => !value);
         }}
         onFocus={openMenu}
-        title="Customer"
+        title={menuOpen ? undefined : "Customer"}
       >
         <span className="sidebar-link-icon" aria-hidden="true">
           <Icon d="M3 21h18M5 21V8l7-4 7 4v13M9 21v-6h6v6" />
@@ -284,6 +286,7 @@ function CustomerHoverMenu({
               item={child}
               homeTarget={homeTarget}
               resolvedActive={resolvedActive}
+              nativeTitle={false}
             />
           </div>
         ))}

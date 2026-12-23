@@ -1685,6 +1685,7 @@ a.staff-user:hover .staff-user-name {
   padding: 0.85rem 0.55rem 1.25rem;
   position: sticky;
   top: 3.4rem;
+  z-index: 40;
 }
 .sidebar-collapsed .staff-sidebar {
   /* Visible so the Customer flyout is not clipped. Icon rail usually fits the viewport. */
@@ -1752,7 +1753,10 @@ a.staff-user:hover .staff-user-name {
 .sidebar-customer-menu {
   display: none;
   gap: 0.2rem;
+  isolation: isolate;
   padding: 0.1rem 0 0.15rem 0.35rem;
+  position: relative;
+  z-index: 45;
 }
 .sidebar-customer:hover .sidebar-customer-menu,
 .sidebar-customer:focus-within .sidebar-customer-menu,
@@ -1775,7 +1779,7 @@ a.staff-user:hover .staff-user-name {
   padding: 0.35rem 0.35rem 0.35rem 0.55rem;
   position: absolute;
   top: 0;
-  z-index: 20;
+  z-index: 45;
 }
 .sidebar-collapsed .sidebar-customer-menu::before {
   content: "";
