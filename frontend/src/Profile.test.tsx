@@ -63,6 +63,19 @@ const linkedProfile = {
   can_edit: true,
 };
 
+function renderProfile() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <Profile />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
 describe("Profile", () => {
   beforeEach(() => {
     clearAuthSession();
@@ -93,17 +106,8 @@ describe("Profile", () => {
     ]);
   });
 
-  it("shows Personal, Contact, and Mailing sections", async () => {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    });
-    render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <Profile />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
+  it("opens in view mode without breadcrumb or helper line", async () => {
+    renderProfile();
 
     await waitFor(
       () => {
@@ -111,17 +115,22 @@ describe("Profile", () => {
       },
       { timeout: 5000 },
     );
+    expect(screen.getByRole("heading", { name: "User profile" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Contact" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Mailing address" })).toBeVisible();
-    expect(screen.getByDisplayValue("C200")).toBeVisible();
-    expect(screen.getByDisplayValue("100 Main Street")).toBeVisible();
+    expect(screen.getByText("C200")).toBeVisible();
+    expect(screen.getByText("100 Main Street")).toBeVisible();
     expect(screen.getByText("Company")).toBeVisible();
     expect(screen.getByText("GFT")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Save profile" })).toBeVisible();
+    expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Editable fields can be saved here/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save profile" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
+    expect(screen.queryByLabelText("Preferred name")).not.toBeInTheDocument();
     expect(screen.queryByText(/Refer a Friend/i)).not.toBeInTheDocument();
   });
 
-  it("lets an unlinked admin edit the basic profile while keeping the banner", async () => {
+  it("lets an unlinked admin edit after Edit and cancel without saving", async () => {
     authState.session = {
       email: "admin@example.com",
       displayName: "Pat Admin",
@@ -143,21 +152,23 @@ describe("Profile", () => {
       work_email: "admin@example.com",
       can_edit: true,
     });
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    });
-    render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <Profile />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
+    renderProfile();
 
     await waitFor(() => {
       expect(screen.getByRole("status")).toHaveTextContent(/still edit and save/i);
     });
+    expect(screen.queryByLabelText("Legal last name")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(screen.getByLabelText("Legal last name")).toBeEnabled();
+    expect(screen.getByText("Work email")).toBeVisible();
+    expect(screen.queryByLabelText("Work email")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Status")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Legal last name"), { target: { value: "Admin" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("Legal last name")).not.toBeInTheDocument();
+    expect(api.updateMyUserProfile).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.change(screen.getByLabelText("Legal last name"), { target: { value: "Admin" } });
     fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
     await waitFor(() => {
@@ -175,16 +186,7 @@ describe("Profile", () => {
         status: "ACTIVE",
       },
     ]);
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    });
-    render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <Profile />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
+    renderProfile();
 
     await waitFor(
       () => {

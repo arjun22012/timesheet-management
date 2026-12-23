@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 
 import {
   getMyUserProfile,
@@ -9,6 +9,7 @@ import {
   updateMyUserProfile,
   updatePlatformUserProfile,
   updateStaffUserProfile,
+  type UserProfile,
   type UserProfileUpdate,
 } from "./api";
 import { useAuth } from "./auth";
@@ -33,6 +34,27 @@ function fieldValue(value: string | null | undefined): string {
   return value?.trim() ? value : "";
 }
 
+function displayOrDash(value: string | null | undefined): string {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : "—";
+}
+
+function formFromProfile(data: UserProfile): UserProfileUpdate {
+  return {
+    preferred_name: fieldValue(data.preferred_name),
+    legal_first_name: fieldValue(data.legal_first_name),
+    legal_last_name: fieldValue(data.legal_last_name),
+    employee_number: fieldValue(data.employee_number),
+    phone: fieldValue(data.phone),
+    address_line1: fieldValue(data.address_line1),
+    address_line2: fieldValue(data.address_line2),
+    city: fieldValue(data.city),
+    region: fieldValue(data.region),
+    postal_code: fieldValue(data.postal_code),
+    country: fieldValue(data.country),
+  };
+}
+
 export function Profile() {
   const { session } = useAuth();
   const queryClient = useQueryClient();
@@ -48,6 +70,7 @@ export function Profile() {
   );
   const companyAlias = useCompanyAlias();
   const [form, setForm] = useState<UserProfileUpdate>(EMPTY_FORM);
+  const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const profile = useQuery({
@@ -63,19 +86,8 @@ export function Profile() {
   useEffect(() => {
     const data = profile.data;
     if (!data) return;
-    setForm({
-      preferred_name: fieldValue(data.preferred_name),
-      legal_first_name: fieldValue(data.legal_first_name),
-      legal_last_name: fieldValue(data.legal_last_name),
-      employee_number: fieldValue(data.employee_number),
-      phone: fieldValue(data.phone),
-      address_line1: fieldValue(data.address_line1),
-      address_line2: fieldValue(data.address_line2),
-      city: fieldValue(data.city),
-      region: fieldValue(data.region),
-      postal_code: fieldValue(data.postal_code),
-      country: fieldValue(data.country),
-    });
+    setForm(formFromProfile(data));
+    setEditing(false);
   }, [profile.data]);
 
   const save = useMutation({
@@ -86,6 +98,7 @@ export function Profile() {
     },
     onSuccess: (data) => {
       setNotice("Profile saved.");
+      setEditing(false);
       queryClient.setQueryData(
         ["user-profile", email, session?.tenantSlug, membershipId, isPlatformAdmin],
         data,
@@ -101,12 +114,12 @@ export function Profile() {
   });
 
   const data = profile.data;
-  const homePath = isPlatformAdmin ? "/platform" : "/home";
   const workEmail = data?.work_email || (viewingOther ? "" : email) || "—";
   const canEdit = Boolean(data?.can_edit);
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (!editing) return;
     setNotice(null);
     save.mutate(form);
   };
@@ -115,22 +128,42 @@ export function Profile() {
     setForm((current) => ({ ...current, [key]: value }));
   };
 
+  const startEdit = () => {
+    setNotice(null);
+    setEditing(true);
+  };
+
+  const cancelEdit = () => {
+    if (data) setForm(formFromProfile(data));
+    setNotice(null);
+    setEditing(false);
+  };
+
+  const renderField = (label: string, key: keyof UserProfileUpdate) => {
+    if (!editing) {
+      return (
+        <div>
+          <dt>{label}</dt>
+          <dd>{displayOrDash(form[key])}</dd>
+        </div>
+      );
+    }
+    return (
+      <label className="field">
+        <span>{label}</span>
+        <input
+          value={form[key] ?? ""}
+          onChange={(event) => setField(key, event.target.value)}
+          maxLength={key === "country" ? 2 : undefined}
+        />
+      </label>
+    );
+  };
+
   return (
     <section className="consultant-profile">
-      <div className="staff-home-toolbar">
-        <nav className="staff-breadcrumb" aria-label="Breadcrumb">
-          <Link to={homePath}>Home</Link>
-          <span aria-hidden="true">/</span>
-          <span>Profile</span>
-        </nav>
-      </div>
-
       <header className="staff-welcome consultant-page-head">
         <h1>User profile</h1>
-        <p>
-          Personal, contact, and mailing details for this sign-in. Editable fields can be saved
-          here. Work email and status stay read-only.
-        </p>
       </header>
 
       {!isPlatformAdmin && !session?.tenantSlug && (
@@ -165,38 +198,10 @@ export function Profile() {
                 <h2>Personal</h2>
               </header>
               <div className="consultant-profile-fields">
-                <label className="field">
-                  <span>Preferred name</span>
-                  <input
-                    value={form.preferred_name ?? ""}
-                    onChange={(event) => setField("preferred_name", event.target.value)}
-                    disabled={!canEdit}
-                  />
-                </label>
-                <label className="field">
-                  <span>Legal first name</span>
-                  <input
-                    value={form.legal_first_name ?? ""}
-                    onChange={(event) => setField("legal_first_name", event.target.value)}
-                    disabled={!canEdit}
-                  />
-                </label>
-                <label className="field">
-                  <span>Legal last name</span>
-                  <input
-                    value={form.legal_last_name ?? ""}
-                    onChange={(event) => setField("legal_last_name", event.target.value)}
-                    disabled={!canEdit}
-                  />
-                </label>
-                <label className="field">
-                  <span>Employee number</span>
-                  <input
-                    value={form.employee_number ?? ""}
-                    onChange={(event) => setField("employee_number", event.target.value)}
-                    disabled={!canEdit}
-                  />
-                </label>
+                {renderField("Preferred name", "preferred_name")}
+                {renderField("Legal first name", "legal_first_name")}
+                {renderField("Legal last name", "legal_last_name")}
+                {renderField("Employee number", "employee_number")}
                 <div>
                   <dt>Status</dt>
                   <dd>{data.status || "—"}</dd>
@@ -219,14 +224,7 @@ export function Profile() {
                   <dt>Work email</dt>
                   <dd>{workEmail}</dd>
                 </div>
-                <label className="field">
-                  <span>Phone</span>
-                  <input
-                    value={form.phone ?? ""}
-                    onChange={(event) => setField("phone", event.target.value)}
-                    disabled={!canEdit}
-                  />
-                </label>
+                {renderField("Phone", "phone")}
               </div>
             </section>
 
@@ -235,64 +233,32 @@ export function Profile() {
                 <h2>Mailing address</h2>
               </header>
               <div className="consultant-profile-fields">
-                <label className="field">
-                  <span>Address line 1</span>
-                  <input
-                    value={form.address_line1 ?? ""}
-                    onChange={(event) => setField("address_line1", event.target.value)}
-                    disabled={!canEdit}
-                  />
-                </label>
-                <label className="field">
-                  <span>Address line 2</span>
-                  <input
-                    value={form.address_line2 ?? ""}
-                    onChange={(event) => setField("address_line2", event.target.value)}
-                    disabled={!canEdit}
-                  />
-                </label>
-                <label className="field">
-                  <span>City</span>
-                  <input
-                    value={form.city ?? ""}
-                    onChange={(event) => setField("city", event.target.value)}
-                    disabled={!canEdit}
-                  />
-                </label>
-                <label className="field">
-                  <span>State / region</span>
-                  <input
-                    value={form.region ?? ""}
-                    onChange={(event) => setField("region", event.target.value)}
-                    disabled={!canEdit}
-                  />
-                </label>
-                <label className="field">
-                  <span>ZIP / postal</span>
-                  <input
-                    value={form.postal_code ?? ""}
-                    onChange={(event) => setField("postal_code", event.target.value)}
-                    disabled={!canEdit}
-                  />
-                </label>
-                <label className="field">
-                  <span>Country</span>
-                  <input
-                    value={form.country ?? ""}
-                    onChange={(event) => setField("country", event.target.value)}
-                    disabled={!canEdit}
-                    maxLength={2}
-                  />
-                </label>
+                {renderField("Address line 1", "address_line1")}
+                {renderField("Address line 2", "address_line2")}
+                {renderField("City", "city")}
+                {renderField("State / region", "region")}
+                {renderField("ZIP / postal", "postal_code")}
+                {renderField("Country", "country")}
               </div>
             </section>
           </div>
 
           {canEdit && (
             <div className="consultant-profile-actions">
-              <button type="submit" disabled={save.isPending}>
-                {save.isPending ? "Saving…" : "Save profile"}
-              </button>
+              {editing ? (
+                <>
+                  <button type="submit" disabled={save.isPending}>
+                    {save.isPending ? "Saving…" : "Save profile"}
+                  </button>
+                  <button type="button" className="ghost-ink" onClick={cancelEdit}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button type="button" onClick={startEdit}>
+                  Edit
+                </button>
+              )}
               {notice && (
                 <p className="success-note" role="status">
                   {notice}
