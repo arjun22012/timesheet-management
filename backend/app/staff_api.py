@@ -43,6 +43,7 @@ class StaffInviteRequest(BaseModel):
     email: EmailStr
     display_name: str = Field(min_length=2, max_length=160)
     role: str = Field(min_length=2, max_length=40)
+    password: str | None = Field(default=None, min_length=8, max_length=200)
 
     @field_validator("email", mode="before")
     @classmethod
@@ -58,6 +59,13 @@ class StaffInviteRequest(BaseModel):
     @classmethod
     def normalize_role(cls, value: str) -> str:
         return value.strip().upper().replace(" ", "_").replace("-", "_")
+
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return require_password_policy(value)
 
 
 class StaffMemberRead(BaseModel):
@@ -263,6 +271,44 @@ def invite_staff(
         )
         db.add(membership)
         db.flush()
+
+    if payload.password:
+        if user.password_hash:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "This email already has a password. "
+                    "Send an invitation link instead."
+                ),
+            )
+        user.password_hash = hash_password(payload.password)
+        user.email_verified = True
+        membership.status = MembershipStatus.ACTIVE
+        membership.accepted_at = datetime.now(UTC)
+        db.add(
+            AuditEvent(
+                tenant_id=context.tenant.id,
+                actor_id=actor.user.id,
+                action="staff.create",
+                resource_type="membership",
+                resource_id=str(membership.id),
+                reason=tenant_role.code,
+            )
+        )
+        db.commit()
+        db.refresh(membership)
+        return StaffInviteResult(
+            membership_id=membership.id,
+            email=user.email,
+            role=membership.role,
+            role_code=tenant_role.code,
+            role_label=tenant_role.display_name,
+            status=membership.status.value,
+            invitation_preview=None,
+            invite_url=None,
+            email_sent=False,
+            email_error=None,
+        )
 
     raw_token = secrets.token_urlsafe(32)
     invitation = Invitation(

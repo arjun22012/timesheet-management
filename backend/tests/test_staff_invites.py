@@ -221,3 +221,63 @@ def test_non_admin_cannot_invite_staff(client: TestClient, tmp_path: Path) -> No
         },
     )
     assert denied.status_code == 403
+
+
+def test_staff_password_create_activates_login_without_mail(
+    client: TestClient, tmp_path: Path
+) -> None:
+    slug, token = _active_company(client, "Password Create Co", "password.create.admin@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    before = len(list((tmp_path / "mail").glob("*.eml")))
+    created = client.post(
+        f"/api/v1/t/{slug}/staff/invitations",
+        headers=headers,
+        json={
+            "email": "password.user@example.com",
+            "display_name": "Password User",
+            "role": "OPERATIONS_MANAGER",
+            "password": "PolicyPass-2026!",
+        },
+    )
+    assert created.status_code == 201
+    body = created.json()
+    assert body["status"] == "ACTIVE"
+    assert body["invite_url"] is None
+    assert body["email_sent"] is False
+    assert "password" not in body
+    assert len(list((tmp_path / "mail").glob("*.eml"))) == before
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "password.user@example.com", "password": "PolicyPass-2026!"},
+    )
+    assert login.status_code == 200
+    assert login.json()["membership_role"] == "OPERATIONS_MANAGER"
+
+
+def test_staff_password_create_rejects_a_password_that_misses_the_policy(
+    client: TestClient, tmp_path: Path
+) -> None:
+    slug, token = _active_company(client, "Weak Password Co", "weak.password.admin@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    before = len(list((tmp_path / "mail").glob("*.eml")))
+    weak = client.post(
+        f"/api/v1/t/{slug}/staff/invitations",
+        headers=headers,
+        json={
+            "email": "weak.user@example.com",
+            "display_name": "Weak User",
+            "role": "OPERATIONS_MANAGER",
+            "password": "Pass12!!",
+        },
+    )
+    assert weak.status_code == 422
+    detail = weak.json().get("detail")
+    text = detail if isinstance(detail, str) else " ".join(
+        str(item.get("msg", item)) for item in detail
+    )
+    assert "three numbers" in text.lower()
+    listed = client.get(f"/api/v1/t/{slug}/staff", headers=headers)
+    emails = {row["email"] for row in listed.json()}
+    assert "weak.user@example.com" not in emails
+    assert len(list((tmp_path / "mail").glob("*.eml"))) == before
