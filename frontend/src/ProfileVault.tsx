@@ -1,5 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
+import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+
+GlobalWorkerOptions.workerSrc = pdfWorker;
 
 import {
   VAULT_DOCUMENT_TYPES,
@@ -34,6 +38,39 @@ function todayUsDate(): string {
     year: "numeric",
     timeZone: "America/New_York",
   });
+}
+
+function PdfCanvasPreview({ url, label }: { url: string; label: string }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const render = async () => {
+      const pdf = await getDocument({ url, disableWorkerRendering: true }).promise;
+      const page = await pdf.getPage(1);
+      const viewport = page.getViewport({ scale: 0.45 });
+      const canvas = canvasRef.current;
+      const context = canvas?.getContext("2d");
+      if (!canvas || !context || cancelled) return;
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      await page.render({ canvas, canvasContext: context, viewport }).promise;
+    };
+    render().catch(() => {
+      if (!cancelled) setFailed(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
+
+  if (failed) {
+    return (
+      <iframe className="vault-preview-frame" title={label} src={url} />
+    );
+  }
+  return <canvas ref={canvasRef} className="vault-preview-image" aria-label={label} />;
 }
 
 function VaultPreview({
@@ -87,18 +124,10 @@ function VaultPreview({
   }
   if (preview.mime === "application/pdf") {
     return (
-      <object
-        className="vault-preview-frame"
-        data={preview.url}
-        type="application/pdf"
-        aria-label={`Preview of ${document.original_filename}`}
-      >
-        <iframe
-          className="vault-preview-frame"
-          title={`Preview of ${document.original_filename}`}
-          src={preview.url}
-        />
-      </object>
+      <PdfCanvasPreview
+        url={preview.url}
+        label={`Preview of ${document.original_filename}`}
+      />
     );
   }
   return (
