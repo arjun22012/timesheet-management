@@ -135,6 +135,11 @@ describe("Profile", () => {
     expect(screen.queryByText(/Refer a Friend/i)).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Document vault" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Add document" })).not.toBeInTheDocument();
+    const details = screen.getByRole("heading", { name: "Personal" });
+    const vault = screen.getByRole("heading", { name: "Document vault" });
+    expect(details.compareDocumentPosition(vault) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const edit = screen.getByRole("button", { name: "Edit" });
+    expect(edit.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("lets an unlinked admin edit after Edit and cancel without saving", async () => {
@@ -182,6 +187,9 @@ describe("Profile", () => {
       expect(api.updateMyUserProfile).toHaveBeenCalled();
     });
     expect(screen.getByRole("button", { name: "Add document" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Add document" }));
+    expect(screen.getByRole("heading", { name: "Add document" })).toBeVisible();
+    expect(screen.getByLabelText("Document type")).toBeVisible();
   });
 
   it("falls back to Company when the alias is missing", async () => {

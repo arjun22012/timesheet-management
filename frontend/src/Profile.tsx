@@ -74,6 +74,7 @@ export function Profile() {
   const [form, setForm] = useState<UserProfileUpdate>(EMPTY_FORM);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [vaultAddOpen, setVaultAddOpen] = useState(false);
 
   const profile = useQuery({
     queryKey: ["user-profile", email, session?.tenantSlug, membershipId, isPlatformAdmin],
@@ -118,6 +119,7 @@ export function Profile() {
   const data = profile.data;
   const workEmail = data?.work_email || (viewingOther ? "" : email) || "—";
   const canEdit = Boolean(data?.can_edit);
+  const canAddVaultDocument = Boolean(canManageUsers && !isPlatformAdmin);
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -164,8 +166,32 @@ export function Profile() {
 
   return (
     <section className="consultant-profile">
-      <header className="staff-welcome consultant-page-head">
+      <header className="staff-welcome consultant-page-head profile-page-head">
         <h1>User profile</h1>
+        {ready && !profile.isLoading && data && (canEdit || canAddVaultDocument) && (
+          <div className="profile-page-actions">
+            {canEdit &&
+              (editing ? (
+                <>
+                  <button type="submit" form="user-profile-form" disabled={save.isPending}>
+                    {save.isPending ? "Saving…" : "Save profile"}
+                  </button>
+                  <button type="button" className="ghost-ink" onClick={cancelEdit}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button type="button" onClick={startEdit}>
+                  Edit
+                </button>
+              ))}
+            {canAddVaultDocument && (
+              <button type="button" onClick={() => setVaultAddOpen(true)}>
+                Add document
+              </button>
+            )}
+          </div>
+        )}
       </header>
 
       {!isPlatformAdmin && !session?.tenantSlug && (
@@ -187,81 +213,8 @@ export function Profile() {
 
       {ready && !profile.isLoading && data && (
         <>
-        <form onSubmit={onSubmit}>
-          {!data.linked && !isPlatformAdmin && (
-            <p className="staff-inline-note" role="status">
-              No workforce consultant record is linked to {workEmail}. You can still edit and save
-              the basic profile below.
-            </p>
-          )}
-
-          <div className="consultant-profile-grid">
-            <section className="gft-surface home-panel consultant-panel">
-              <header className="home-panel-head">
-                <h2>Personal</h2>
-              </header>
-              <div className="consultant-profile-fields">
-                {renderField("Preferred name", "preferred_name")}
-                {renderField("Legal first name", "legal_first_name")}
-                {renderField("Legal last name", "legal_last_name")}
-                {renderField("Employee number", "employee_number")}
-                <div>
-                  <dt>Status</dt>
-                  <dd>{data.status || "—"}</dd>
-                </div>
-                {!isPlatformAdmin && (
-                  <div>
-                    <dt>Company</dt>
-                    <dd>{companyAlias}</dd>
-                  </div>
-                )}
-              </div>
-            </section>
-
-            <section className="gft-surface home-panel consultant-panel">
-              <header className="home-panel-head">
-                <h2>Contact</h2>
-              </header>
-              <div className="consultant-profile-fields">
-                <div>
-                  <dt>Work email</dt>
-                  <dd>{workEmail}</dd>
-                </div>
-                {renderField("Phone", "phone")}
-              </div>
-            </section>
-
-            <section className="gft-surface home-panel consultant-panel">
-              <header className="home-panel-head">
-                <h2>Mailing address</h2>
-              </header>
-              <div className="consultant-profile-fields">
-                {renderField("Address line 1", "address_line1")}
-                {renderField("Address line 2", "address_line2")}
-                {renderField("City", "city")}
-                {renderField("State / region", "region")}
-                {renderField("ZIP / postal", "postal_code")}
-                {renderField("Country", "country")}
-              </div>
-            </section>
-          </div>
-
-          {canEdit && (
-            <div className="consultant-profile-actions">
-              {editing ? (
-                <>
-                  <button type="submit" disabled={save.isPending}>
-                    {save.isPending ? "Saving…" : "Save profile"}
-                  </button>
-                  <button type="button" className="ghost-ink" onClick={cancelEdit}>
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <button type="button" onClick={startEdit}>
-                  Edit
-                </button>
-              )}
+          {(notice || save.error) && (
+            <div className="profile-page-status">
               {notice && (
                 <p className="success-note" role="status">
                   {notice}
@@ -274,15 +227,75 @@ export function Profile() {
               )}
             </div>
           )}
-        </form>
-        {!isPlatformAdmin && (
-          <ProfileVault
-            membershipId={vaultMembershipId}
-            canUpload={canManageUsers}
-            uploadedByName={session?.displayName || email}
-            ready={ready}
-          />
-        )}
+          <form id="user-profile-form" onSubmit={onSubmit}>
+            {!data.linked && !isPlatformAdmin && (
+              <p className="staff-inline-note" role="status">
+                No workforce consultant record is linked to {workEmail}. You can still edit and save
+                the basic profile below.
+              </p>
+            )}
+
+            <div className="consultant-profile-grid">
+              <section className="gft-surface home-panel consultant-panel">
+                <header className="home-panel-head">
+                  <h2>Personal</h2>
+                </header>
+                <div className="consultant-profile-fields">
+                  {renderField("Preferred name", "preferred_name")}
+                  {renderField("Legal first name", "legal_first_name")}
+                  {renderField("Legal last name", "legal_last_name")}
+                  {renderField("Employee number", "employee_number")}
+                  <div>
+                    <dt>Status</dt>
+                    <dd>{data.status || "—"}</dd>
+                  </div>
+                  {!isPlatformAdmin && (
+                    <div>
+                      <dt>Company</dt>
+                      <dd>{companyAlias}</dd>
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              <section className="gft-surface home-panel consultant-panel">
+                <header className="home-panel-head">
+                  <h2>Contact</h2>
+                </header>
+                <div className="consultant-profile-fields">
+                  <div>
+                    <dt>Work email</dt>
+                    <dd>{workEmail}</dd>
+                  </div>
+                  {renderField("Phone", "phone")}
+                </div>
+              </section>
+
+              <section className="gft-surface home-panel consultant-panel">
+                <header className="home-panel-head">
+                  <h2>Mailing address</h2>
+                </header>
+                <div className="consultant-profile-fields">
+                  {renderField("Address line 1", "address_line1")}
+                  {renderField("Address line 2", "address_line2")}
+                  {renderField("City", "city")}
+                  {renderField("State / region", "region")}
+                  {renderField("ZIP / postal", "postal_code")}
+                  {renderField("Country", "country")}
+                </div>
+              </section>
+            </div>
+          </form>
+          {!isPlatformAdmin && (
+            <ProfileVault
+              membershipId={vaultMembershipId}
+              canUpload={canAddVaultDocument}
+              uploadedByName={session?.displayName || email}
+              ready={ready}
+              addOpen={vaultAddOpen}
+              onAddOpenChange={setVaultAddOpen}
+            />
+          )}
         </>
       )}
     </section>

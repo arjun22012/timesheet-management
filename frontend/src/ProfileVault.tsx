@@ -143,15 +143,18 @@ export function ProfileVault({
   canUpload,
   uploadedByName,
   ready,
+  addOpen,
+  onAddOpenChange,
 }: {
   membershipId?: string | null;
   canUpload: boolean;
   uploadedByName: string;
   ready: boolean;
+  addOpen: boolean;
+  onAddOpenChange: (open: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const queryKey = ["vault-documents", membershipId ?? "me"];
-  const [open, setOpen] = useState(false);
   const [documentType, setDocumentType] = useState("");
   const [expiryDate, setExpiryDate] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -176,7 +179,7 @@ export function ProfileVault({
       });
     },
     onSuccess: () => {
-      setOpen(false);
+      onAddOpenChange(false);
       setDocumentType("");
       setExpiryDate("");
       setFile(null);
@@ -186,7 +189,7 @@ export function ProfileVault({
   });
 
   const closeDialog = () => {
-    setOpen(false);
+    onAddOpenChange(false);
     setDocumentType("");
     setExpiryDate("");
     setFile(null);
@@ -211,11 +214,6 @@ export function ProfileVault({
     <section className="gft-surface home-panel consultant-panel vault-panel">
       <header className="home-panel-head vault-panel-head">
         <h2>Document vault</h2>
-        {canUpload && (
-          <button type="button" onClick={() => setOpen(true)}>
-            Add document
-          </button>
-        )}
       </header>
 
       {documents.isLoading && <p className="muted home-panel-pad">Loading documents…</p>}
@@ -267,7 +265,7 @@ export function ProfileVault({
       )}
 
       <FeatureDialog
-        open={open}
+        open={canUpload && addOpen}
         title="Add document"
         description="PDF or any format · under 5 MB"
         onClose={closeDialog}
