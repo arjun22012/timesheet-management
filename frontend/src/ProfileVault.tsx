@@ -52,8 +52,14 @@ function VaultPreview({
     fetchVaultDocumentBlob(membershipId, document.id, true)
       .then(({ blob, mime }) => {
         if (cancelled) return;
-        objectUrl = URL.createObjectURL(blob);
-        setPreview({ url: objectUrl, mime: mime || document.detected_mime });
+        const previewMime =
+          document.detected_mime && document.detected_mime !== "application/octet-stream"
+            ? document.detected_mime
+            : mime;
+        const typed =
+          blob.type === previewMime ? blob : new Blob([blob], { type: previewMime });
+        objectUrl = URL.createObjectURL(typed);
+        setPreview({ url: objectUrl, mime: previewMime });
       })
       .catch((cause: unknown) => {
         if (!cancelled) setError(cause instanceof Error ? cause.message : "Preview unavailable");
@@ -81,11 +87,18 @@ function VaultPreview({
   }
   if (preview.mime === "application/pdf") {
     return (
-      <iframe
+      <object
         className="vault-preview-frame"
-        title={`Preview of ${document.original_filename}`}
-        src={preview.url}
-      />
+        data={preview.url}
+        type="application/pdf"
+        aria-label={`Preview of ${document.original_filename}`}
+      >
+        <iframe
+          className="vault-preview-frame"
+          title={`Preview of ${document.original_filename}`}
+          src={preview.url}
+        />
+      </object>
     );
   }
   return (

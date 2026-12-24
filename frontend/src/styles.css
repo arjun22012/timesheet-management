@@ -4961,4 +4961,21 @@ button.mapping-feature-button:hover,
   .vault-table-wrap {
     overflow-x: auto;
   }
+  .vault-table thead {
+    display: none;
+  }
+  .vault-table,
+  .vault-table tbody,
+  .vault-table tr,
+  .vault-table td {
+    display: block;
+    width: 100%;
+  }
+  .vault-table tr {
+    border-bottom: 1px solid var(--line);
+    padding: 0.75rem 0;
+  }
+  .vault-table td {
+    padding: 0.25rem 0;
+  }
 }
