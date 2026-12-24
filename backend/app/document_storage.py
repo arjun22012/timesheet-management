@@ -239,6 +239,76 @@ def store_vault_file(
     )
 
 
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def store_xlsx_file(
+    data: bytes,
+    original_filename: str,
+    object_key: str,
+    settings: Settings,
+) -> StoredDocument:
+    """Store a private .xlsx file (template or filled timesheet)."""
+    if not data:
+        raise HTTPException(status_code=422, detail="Uploaded file is empty")
+    if len(data) >= settings.document_max_bytes:
+        raise HTTPException(status_code=413, detail="Uploaded file must be under 5 MB")
+    if not data.startswith(b"PK"):
+        raise HTTPException(status_code=422, detail="Upload an Excel .xlsx file")
+    if data.startswith(b"MZ") or b"<script" in data[:4096].lower():
+        raise HTTPException(status_code=422, detail="Executable or polyglot content was rejected")
+    filename = safe_filename(original_filename, ".xlsx")
+    checksum = hashlib.sha256(data).hexdigest()
+
+    if settings.document_storage_backend == "local":
+        destination = settings.document_storage_path / object_key
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_suffix(f"{destination.suffix}.tmp")
+        temporary.write_bytes(data)
+        temporary.replace(destination)
+        return StoredDocument(
+            object_key=object_key,
+            safe_filename=filename,
+            detected_mime=XLSX_MIME,
+            byte_size=len(data),
+            checksum_sha256=checksum,
+            path=destination,
+            backend="local",
+        )
+
+    if settings.document_storage_backend == "s3":
+        client = _s3_client(settings)
+        bucket = _s3_bucket(settings)
+        try:
+            client.put_object(
+                Bucket=bucket,
+                Key=object_key,
+                Body=data,
+                ContentType=XLSX_MIME,
+                Metadata={"checksum-sha256": checksum, "safe-filename": filename[:180]},
+            )
+        except Exception as error:  # noqa: BLE001
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Object storage upload failed: {error}",
+            ) from error
+        local_path = _write_temp(data, ".xlsx")
+        return StoredDocument(
+            object_key=object_key,
+            safe_filename=filename,
+            detected_mime=XLSX_MIME,
+            byte_size=len(data),
+            checksum_sha256=checksum,
+            path=local_path,
+            backend="s3",
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail="Configured object-storage adapter is not available in this slice",
+    )
+
+
 def validate_and_store(
     stream: BinaryIO,
     original_filename: str,

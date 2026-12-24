@@ -44,6 +44,8 @@ import { Staff } from "./Staff";
 import { Employee360 } from "./Employee360";
 import { Timesheets } from "./Timesheets";
 import { ConsultantTimesheets } from "./ConsultantTimesheets";
+import { EmployeeTimesheetsGate } from "./ExcelTimesheets";
+import { PlatformInhouseStudents } from "./PlatformInhouseStudents";
 import { Profile } from "./Profile";
 import { Notifications } from "./Notifications";
 import { Audit } from "./Audit";
@@ -442,6 +444,14 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/platform/inhouse-students"
+        element={
+          <RequireAuth personas={["platform_admin"]}>
+            <PlatformInhouseStudents />
+          </RequireAuth>
+        }
+      />
+      <Route
         path="/staff"
         element={
           <RequireAuth personas={["company_admin"]} roles={["COMPANY_ADMIN"]}>
@@ -651,7 +661,7 @@ function TimesheetsRoute() {
     (permissionSet.has("timesheets.fill") &&
       !permissionSet.has("timesheets.manage") &&
       !isAdmin);
-  if (isEmployee) return <ConsultantTimesheets />;
+  if (isEmployee) return <EmployeeTimesheetsGate />;
   return <Timesheets />;
 }
 

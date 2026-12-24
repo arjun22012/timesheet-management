@@ -35,6 +35,7 @@ class MembershipSummary(BaseModel):
     tenant_name: str
     role: str
     permissions: list[str] = []
+    workforce_type: str = "CLIENT"
 
 
 class LoginRequest(BaseModel):
@@ -58,6 +59,7 @@ class LoginResult(BaseModel):
     tenant_slug: str | None = None
     membership_role: str | None = None
     permissions: list[str] = []
+    workforce_type: str | None = None
     memberships: list[MembershipSummary]
     access_token: str
     token_type: str = "bearer"
@@ -121,6 +123,7 @@ def _memberships_for(user: User, db: Session) -> list[MembershipSummary]:
             tenant_name=tenant.display_name,
             role=membership.role,
             permissions=sorted(membership_permissions(db, membership)),
+            workforce_type=(membership.workforce_type or "CLIENT").upper(),
         )
         for membership, tenant in rows
     ]
@@ -182,6 +185,7 @@ def _login_result(user: User, settings: Settings, db: Session) -> LoginResult:
         tenant_slug=primary.tenant_slug if primary else None,
         membership_role=primary.role if primary else None,
         permissions=list(primary.permissions) if primary else [],
+        workforce_type=primary.workforce_type if primary else None,
         memberships=[] if actor.is_platform_admin else summaries,
         access_token=token,
         app_name=settings.app_name,

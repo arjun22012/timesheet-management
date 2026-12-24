@@ -176,11 +176,13 @@ export type LoginResult = {
   tenant_slug: string | null;
   membership_role: string | null;
   permissions?: string[];
+  workforce_type?: string | null;
   memberships: Array<{
     tenant_slug: string;
     tenant_name: string;
     role: string;
     permissions?: string[];
+    workforce_type?: string;
   }>;
   access_token: string;
   token_type: string;
@@ -1920,6 +1922,7 @@ export type MembershipTenant = {
   role: string;
   status: string;
   permissions?: string[];
+  workforce_type?: string;
 };
 
 export type AgingBucket = {
@@ -1960,6 +1963,7 @@ export type StaffMember = {
   invited_at: string;
   accepted_at: string | null;
   permissions?: string[];
+  workforce_type?: string;
 };
 
 export type StaffInviteResult = {
@@ -2055,7 +2059,13 @@ export function listStaff(email: string): Promise<StaffMember[]> {
 
 export function inviteStaff(
   email: string,
-  payload: { email: string; display_name: string; role: string; password?: string },
+  payload: {
+    email: string;
+    display_name: string;
+    role: string;
+    password?: string;
+    workforce_type?: string;
+  },
 ): Promise<StaffInviteResult> {
   return request(`/t/${activeTenantSlug()}/staff/invitations`, {
     method: "POST",
@@ -2234,3 +2244,117 @@ export function fetchInvoiceAging(email: string): Promise<InvoiceAgingReport> {
     headers: { "X-User-Email": email },
   });
 }
+
+export type ExcelTimesheetContext = {
+  workforce_type: string;
+  uses_excel: boolean;
+  period_start: string;
+  period_end: string;
+  period_source: string;
+  template_ready: boolean;
+};
+
+export type ExcelTimesheetRow = {
+  date: string;
+  hours: number | null;
+  notes: string | null;
+};
+
+export type ExcelTimesheet = {
+  id: string;
+  membership_id: string;
+  period_start: string;
+  period_end: string;
+  original_filename: string;
+  uploaded_at: string;
+  scanned_rows: ExcelTimesheetRow[];
+};
+
+export type PlatformExcelTemplate = {
+  id: string;
+  original_filename: string;
+  uploaded_at: string;
+  byte_size: number;
+};
+
+export type InhouseStudent = {
+  membership_id: string;
+  tenant_slug: string;
+  tenant_name: string;
+  email: string;
+  display_name: string;
+  workforce_type: string;
+  status: string;
+  profile: UserProfile;
+  timesheets: ExcelTimesheet[];
+};
+
+export const getExcelTimesheetContext = (): Promise<ExcelTimesheetContext> =>
+  tenantRequest("/excel-timesheets/context");
+
+export const listMyExcelTimesheets = (): Promise<ExcelTimesheet[]> =>
+  tenantRequest("/excel-timesheets");
+
+export async function downloadExcelTemplate(): Promise<void> {
+  const response = await fetch(`${API_ROOT}/t/${activeTenantSlug()}/excel-timesheets/template`, {
+    headers: authHeaders(activeUserEmail()),
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    invalidateSessionIfUnauthorized(response.status, problem?.detail);
+    throw new ApiError(response.status, problem?.detail);
+  }
+  const blob = await response.blob();
+  const filename =
+    response.headers.get("content-disposition")?.match(/filename="?([^"]+)/)?.[1] ??
+    "timesheet-template.xlsx";
+  const url = URL.createObjectURL(blob);
+  const link = window.document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function uploadExcelTimesheet(file: File): Promise<ExcelTimesheet> {
+  const sizeError = uploadSizeError(file);
+  if (sizeError) throw new Error(sizeError);
+  const data = new FormData();
+  data.set("file", file);
+  const response = await fetch(`${API_ROOT}/t/${activeTenantSlug()}/excel-timesheets`, {
+    method: "POST",
+    headers: authHeaders(activeUserEmail()),
+    body: data,
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    invalidateSessionIfUnauthorized(response.status, problem?.detail);
+    throw new ApiError(response.status, problem?.detail);
+  }
+  return (await response.json()) as ExcelTimesheet;
+}
+
+export const getPlatformExcelTemplate = (): Promise<PlatformExcelTemplate | null> =>
+  request("/platform/excel-template");
+
+export async function uploadPlatformExcelTemplate(file: File): Promise<PlatformExcelTemplate> {
+  const sizeError = uploadSizeError(file);
+  if (sizeError) throw new Error(sizeError);
+  const data = new FormData();
+  data.set("file", file);
+  const response = await fetch(`${API_ROOT}/platform/excel-template`, {
+    method: "POST",
+    headers: authHeaders(activePlatformEmail()),
+    body: data,
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    invalidateSessionIfUnauthorized(response.status, problem?.detail);
+    throw new ApiError(response.status, problem?.detail);
+  }
+  return (await response.json()) as PlatformExcelTemplate;
+}
+
+export const listPlatformInhouseStudents = (): Promise<InhouseStudent[]> =>
+  request("/platform/inhouse-students");
+

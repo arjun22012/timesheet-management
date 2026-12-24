@@ -26,6 +26,7 @@ class MembershipTenant(BaseModel):
     role: str
     status: str
     permissions: list[str] = []
+    workforce_type: str = "CLIENT"
 
 
 class AgingBucket(BaseModel):
@@ -151,6 +152,7 @@ def list_memberships(
             role=membership.role,
             status=tenant.status.value if hasattr(tenant.status, "value") else str(tenant.status),
             permissions=sorted(membership_permissions(db, membership)),
+            workforce_type=(membership.workforce_type or "CLIENT").upper(),
         )
         for membership, tenant in rows
     ]

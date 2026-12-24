@@ -14,6 +14,10 @@ const NAV_ICONS: Record<string, { tone: string; path: string }> = {
     tone: "rail-platform",
     path: "M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5z",
   },
+  "/platform/inhouse-students": {
+    tone: "rail-workforce",
+    path: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M17 8a2.5 2.5 0 1 0 0-5",
+  },
   "/home": {
     tone: "rail-home",
     path: "M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1v-10.5z",

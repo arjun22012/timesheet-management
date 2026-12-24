@@ -35,6 +35,7 @@ from app.permissions import (
     require_permission,
 )
 from app.roles import ensure_system_roles, resolve_tenant_role
+from app.excel_timesheet import normalize_workforce_type
 from app.security import Actor, get_actor, resolve_tenant
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}/staff", tags=["staff credentials"])
@@ -45,6 +46,7 @@ class StaffInviteRequest(BaseModel):
     display_name: str = Field(min_length=2, max_length=160)
     role: str = Field(min_length=2, max_length=40)
     password: str | None = Field(default=None, min_length=8, max_length=200)
+    workforce_type: str | None = Field(default=None, max_length=20)
 
     @field_validator("email", mode="before")
     @classmethod
@@ -80,6 +82,7 @@ class StaffMemberRead(BaseModel):
     invited_at: datetime
     accepted_at: datetime | None
     permissions: list[str] = Field(default_factory=list)
+    workforce_type: str = "CLIENT"
 
 
 class StaffInviteResult(BaseModel):
@@ -89,6 +92,7 @@ class StaffInviteResult(BaseModel):
     role_code: str
     role_label: str
     status: str
+    workforce_type: str = "CLIENT"
     invitation_preview: str | None = None
     invite_url: str | None = None
     email_sent: bool = True
@@ -174,6 +178,7 @@ def _member_read(
         invited_at=membership.invited_at,
         accepted_at=membership.accepted_at,
         permissions=_member_permissions(membership, roles),
+        workforce_type=(membership.workforce_type or "CLIENT").upper(),
     )
 
 
@@ -247,6 +252,9 @@ def invite_staff(
     set_tenant_context(db, str(context.tenant.id))
     tenant_role = _assign_role(db, context.tenant.id, payload.role)
     membership_role = effective_membership_role(tenant_role)
+    workforce_type = "CLIENT"
+    if membership_role not in ELEVATED_ROLE_CODES:
+        workforce_type = normalize_workforce_type(payload.workforce_type or "CLIENT")
 
     if payload.email == actor.user.email.lower():
         raise HTTPException(
@@ -282,6 +290,7 @@ def invite_staff(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Pending invite already exists with role {membership.role}",
             )
+        membership.workforce_type = workforce_type
     else:
         membership = Membership(
             tenant_id=context.tenant.id,
@@ -289,6 +298,7 @@ def invite_staff(
             role=membership_role,
             custom_role_id=tenant_role.id,
             status=MembershipStatus.INVITED,
+            workforce_type=workforce_type,
         )
         db.add(membership)
         db.flush()
@@ -325,6 +335,7 @@ def invite_staff(
             role_code=tenant_role.code,
             role_label=tenant_role.display_name,
             status=membership.status.value,
+            workforce_type=membership.workforce_type or "CLIENT",
             invitation_preview=None,
             invite_url=None,
             email_sent=False,
@@ -395,6 +406,7 @@ def invite_staff(
         role_code=tenant_role.code,
         role_label=tenant_role.display_name,
         status=membership.status.value,
+        workforce_type=membership.workforce_type or "CLIENT",
         invitation_preview=delivery.preview_path,
         invite_url=invite_url,
         email_sent=delivery.sent,

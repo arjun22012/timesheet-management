@@ -204,6 +204,7 @@ class Membership(Base):
     tenant: Mapped[Tenant] = relationship()
     user: Mapped[User] = relationship()
     custom_role: Mapped[TenantRole | None] = relationship()
+    workforce_type: Mapped[str] = mapped_column(String(20), default="CLIENT")
 
 
 class Invitation(Base):
@@ -457,3 +458,50 @@ class Vendor(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
+
+
+class ExcelTimesheetTemplate(Base):
+    """The GFT Excel timesheet template uploaded by the platform superadmin."""
+
+    __tablename__ = "excel_timesheet_templates"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    object_key: Mapped[str] = mapped_column(String(500))
+    original_filename: Mapped[str] = mapped_column(String(255))
+    safe_filename: Mapped[str] = mapped_column(String(255))
+    detected_mime: Mapped[str] = mapped_column(String(120))
+    byte_size: Mapped[int] = mapped_column(Integer)
+    checksum_sha256: Mapped[str] = mapped_column(String(64))
+    uploaded_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ExcelTimesheet(Base):
+    """Scanned Excel timesheet for one Inhouse or Student membership."""
+
+    __tablename__ = "excel_timesheets"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "membership_id",
+            "period_start",
+            "period_end",
+            name="uq_excel_timesheets_membership_period",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    membership_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memberships.id"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    period_start: Mapped[date] = mapped_column(Date)
+    period_end: Mapped[date] = mapped_column(Date)
+    object_key: Mapped[str] = mapped_column(String(500))
+    original_filename: Mapped[str] = mapped_column(String(255))
+    safe_filename: Mapped[str] = mapped_column(String(255))
+    detected_mime: Mapped[str] = mapped_column(String(120))
+    byte_size: Mapped[int] = mapped_column(Integer)
+    checksum_sha256: Mapped[str] = mapped_column(String(64))
+    scanned_rows: Mapped[list[dict[str, object]]] = mapped_column(JSON)
+    uploaded_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

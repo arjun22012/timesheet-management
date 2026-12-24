@@ -15,6 +15,7 @@ export type AuthSession = {
   permissions: string[];
   isPlatformAdmin: boolean;
   accessToken: string;
+  workforceType?: string | null;
 };
 
 const STORAGE_KEY = "gftconnect.auth.session";
@@ -295,7 +296,10 @@ export function navItemsForSession(session: AuthSession | null): NavItem[] {
   // Super admin is always credentials-only — even if a leftover tenant membership
   // is attached to the login response or a stale local session.
   if (session.isPlatformAdmin || session.persona === "platform_admin") {
-    return [{ to: "/platform", label: "Credentials" }];
+    return [
+      { to: "/platform", label: "Credentials" },
+      { to: "/platform/inhouse-students", label: "Inhouse and students" },
+    ];
   }
 
   const granted = permissionsForSession(session);

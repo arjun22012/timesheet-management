@@ -128,6 +128,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           permissions: isPlatformAdmin ? [] : permissions,
           isPlatformAdmin,
           accessToken: result.access_token,
+          workforceType: isPlatformAdmin ? null : result.workforce_type ?? "CLIENT",
         };
         setAuthSession(nextSession);
         return nextSession;
@@ -395,6 +396,7 @@ export function ResetPasswordPage() {
         permissions,
         isPlatformAdmin: result.is_platform_admin,
         accessToken: result.access_token,
+        workforceType: result.workforce_type ?? "CLIENT",
       };
       setAuthSession(nextSession);
       navigate(PERSONA_HOME[nextSession.persona], { replace: true });
@@ -516,6 +518,7 @@ export function TenantPicker() {
             tenantName: next.tenant_name,
             membershipRole: next.role,
             permissions,
+            workforceType: next.workforce_type ?? "CLIENT",
             persona: personaFromMembership(session.isPlatformAdmin, next.role, permissions),
           });
           window.location.assign("/home");

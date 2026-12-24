@@ -87,6 +87,10 @@ describe("Invite user dialog", () => {
     expect(screen.getByLabelText("Full name")).toBeVisible();
     expect(screen.getByLabelText("Corporate email")).toBeVisible();
     expect(screen.getByLabelText("Role")).toBeVisible();
+    expect(await screen.findByLabelText("Type")).toBeVisible();
+    expect(screen.getByRole("option", { name: "Inhouse" })).toBeVisible();
+    expect(screen.getByRole("option", { name: "Student" })).toBeVisible();
+    expect(screen.getByRole("option", { name: "Client" })).toBeVisible();
     expect(screen.getByLabelText("Set a password")).toBeVisible();
     expect(screen.getByLabelText("Send an invitation link")).toBeVisible();
     expect(screen.getByRole("button", { name: "Send invitation" })).toBeVisible();

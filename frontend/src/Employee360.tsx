@@ -21,6 +21,7 @@ import { AddEmployeeDialog } from "./AddEmployeeDialog";
 import { useAuth } from "./auth";
 import { permissionsForSession } from "./authSession";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
+import { showsWorkforceType, WORKFORCE_TYPE_OPTIONS } from "./workforceTypes";
 import {
   FeatureDialog,
   FeatureHub,
@@ -277,6 +278,7 @@ export function Employee360() {
   const [displayName, setDisplayName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [role, setRole] = useState("");
+  const [workforceType, setWorkforceType] = useState("CLIENT");
   const [inviteMethod, setInviteMethod] = useState<"password" | "invite">("invite");
   const [invitePassword, setInvitePassword] = useState("");
   const [invitePasswordErrors, setInvitePasswordErrors] = useState<string[]>([]);
@@ -491,10 +493,12 @@ export function Employee360() {
         display_name: displayName.trim(),
         role,
         password: inviteMethod === "password" ? invitePassword : undefined,
+        workforce_type: showsWorkforceType(role, roles.data ?? []) ? workforceType : "CLIENT",
       }),
     onSuccess: (result) => {
       setDisplayName("");
       setInviteEmail("");
+      setWorkforceType("CLIENT");
       setInvitePassword("");
       setInvitePasswordErrors([]);
       setLastInviteEmail(result.email);
@@ -727,6 +731,22 @@ export function Employee360() {
                 ))}
               </select>
             </label>
+            {showsWorkforceType(role, roles.data ?? []) && (
+              <label className="field">
+                <span>Type</span>
+                <select
+                  value={workforceType}
+                  onChange={(event) => setWorkforceType(event.target.value)}
+                  required
+                >
+                  {WORKFORCE_TYPE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <fieldset className="field form-span">
               <legend>Sign-in method</legend>
               <label className="checkbox">

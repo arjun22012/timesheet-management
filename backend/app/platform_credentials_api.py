@@ -15,8 +15,10 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.database import get_db, set_tenant_context
 from app.mail import Mail, Mailer
+from app.document_storage import delete_object_key
 from app.models import (
     AuditEvent,
+    ExcelTimesheet,
     Invitation,
     Membership,
     MembershipStatus,
@@ -971,6 +973,7 @@ def delete_platform_credential(
     membership_id: uuid.UUID,
     actor: Actor = Depends(require_platform_admin),
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> PlatformCredentialWriteResult:
     row = db.execute(
         select(Membership, User, Tenant)
@@ -993,6 +996,12 @@ def delete_platform_credential(
             Membership.id != membership.id,
         )
     ).all()
+    excel_rows = list(
+        db.scalars(select(ExcelTimesheet).where(ExcelTimesheet.membership_id == membership.id)).all()
+    )
+    excel_keys = [row.object_key for row in excel_rows]
+    for excel_row in excel_rows:
+        db.delete(excel_row)
     db.delete(membership)
     if not remaining:
         # Free the unique email so another credential can reuse the address.
@@ -1009,6 +1018,8 @@ def delete_platform_credential(
         )
     )
     db.commit()
+    for object_key in excel_keys:
+        delete_object_key(object_key, settings)
     return PlatformCredentialWriteResult(
         membership_id=membership_id,
         email=email,
