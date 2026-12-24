@@ -105,4 +105,28 @@ describe("Invite user dialog", () => {
     expect(await screen.findByText("Password must include at least three numbers.")).toBeVisible();
     expect(api.inviteStaff).not.toHaveBeenCalled();
   });
+
+  it("keeps the signed-in admin Active when editing their own credential", async () => {
+    api.listStaff.mockResolvedValue([
+      {
+        membership_id: "mem-admin",
+        email: "admin@example.com",
+        display_name: "Company Admin",
+        role: "COMPANY_ADMIN",
+        role_code: "COMPANY_ADMIN",
+        role_label: "Company Administrator",
+        status: "ACTIVE",
+        invited_at: "2026-01-01T00:00:00Z",
+        accepted_at: "2026-01-01T00:00:00Z",
+        permissions: ["users.manage"],
+      },
+    ]);
+    renderStaff();
+    fireEvent.click(screen.getByRole("listitem", { name: "Company directory" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const status = await screen.findByLabelText("Status");
+    expect(status).toBeDisabled();
+    expect(status).toHaveValue("ACTIVE");
+    expect(screen.queryByRole("option", { name: "Invited" })).not.toBeInTheDocument();
+  });
 });

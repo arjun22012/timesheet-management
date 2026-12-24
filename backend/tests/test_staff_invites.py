@@ -281,3 +281,106 @@ def test_staff_password_create_rejects_a_password_that_misses_the_policy(
     emails = {row["email"] for row in listed.json()}
     assert "weak.user@example.com" not in emails
     assert len(list((tmp_path / "mail").glob("*.eml"))) == before
+
+
+def test_admin_cannot_invite_self_and_invite_still_resolves_tenant(
+    client: TestClient, tmp_path: Path
+) -> None:
+    slug, token = _active_company(client, "Self Status Co", "self.status.admin@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    listed = client.get(f"/api/v1/t/{slug}/staff", headers=headers)
+    assert listed.status_code == 200
+    admin_row = next(row for row in listed.json() if row["email"] == "self.status.admin@example.com")
+
+    blocked = client.patch(
+        f"/api/v1/t/{slug}/staff/{admin_row['membership_id']}",
+        headers=headers,
+        json={"status": "INVITED"},
+    )
+    assert blocked.status_code == 409
+    assert "own membership status" in blocked.json()["detail"].lower()
+
+    invited = client.post(
+        f"/api/v1/t/{slug}/staff/invitations",
+        headers=headers,
+        json={
+            "email": "self.status.consultant@example.com",
+            "display_name": "Self Status Consultant",
+            "role": "OPERATIONS_MANAGER",
+        },
+    )
+    assert invited.status_code == 201
+    assert invited.json()["status"] == "INVITED"
+    staff = client.get(f"/api/v1/t/{slug}/staff", headers=headers)
+    assert staff.status_code == 200
+    assert any(row["email"] == "self.status.consultant@example.com" for row in staff.json())
+
+
+def test_last_admin_cannot_be_set_invited_by_another_admin(client: TestClient) -> None:
+    slug, token = _active_company(client, "Last Admin Co", "last.admin.owner@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    created = client.post(
+        f"/api/v1/t/{slug}/staff/invitations",
+        headers=headers,
+        json={
+            "email": "last.admin.second@example.com",
+            "display_name": "Second Admin",
+            "role": "COMPANY_ADMIN",
+            "password": "SecondAdmin-Pass-2026!",
+        },
+    )
+    assert created.status_code == 201
+    second_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "last.admin.second@example.com", "password": "SecondAdmin-Pass-2026!"},
+    )
+    assert second_login.status_code == 200
+    second_headers = {"Authorization": f"Bearer {second_login.json()['access_token']}"}
+
+    listed = client.get(f"/api/v1/t/{slug}/staff", headers=headers)
+    owner = next(row for row in listed.json() if row["email"] == "last.admin.owner@example.com")
+    demote_owner = client.patch(
+        f"/api/v1/t/{slug}/staff/{owner['membership_id']}",
+        headers=second_headers,
+        json={"status": "INVITED"},
+    )
+    assert demote_owner.status_code == 200
+
+    remaining = client.get(f"/api/v1/t/{slug}/staff", headers=second_headers)
+    second = next(row for row in remaining.json() if row["email"] == "last.admin.second@example.com")
+    blocked = client.patch(
+        f"/api/v1/t/{slug}/staff/{second['membership_id']}",
+        headers=second_headers,
+        json={"status": "INVITED"},
+    )
+    assert blocked.status_code == 409
+
+
+def test_invited_membership_cannot_password_login(client: TestClient) -> None:
+    slug, _ = _active_company(client, "Pending Login Co", "pending.login.owner@example.com")
+    headers = admin_headers("platform-pending-login")
+    created = client.post(
+        "/api/v1/platform/credentials",
+        headers=headers,
+        json={
+            "tenant_slug": slug,
+            "email": "pending.login.user@example.com",
+            "display_name": "Pending User",
+            "role": "OPERATIONS_MANAGER",
+            "password": "PendingUser-Pass-2026!",
+            "send_invite": False,
+        },
+    )
+    assert created.status_code == 201
+    invited = client.patch(
+        f"/api/v1/platform/credentials/{created.json()['membership_id']}",
+        headers=headers,
+        json={"status": "INVITED"},
+    )
+    assert invited.status_code == 200
+    denied = client.post(
+        "/api/v1/auth/login",
+        json={"email": "pending.login.user@example.com", "password": "PendingUser-Pass-2026!"},
+    )
+    assert denied.status_code == 403
+    assert "pending" in denied.json()["detail"].lower()

@@ -94,6 +94,9 @@ export function Staff() {
   const [editRole, setEditRole] = useState("");
   const [editStatus, setEditStatus] = useState("ACTIVE");
   const [editPassword, setEditPassword] = useState("");
+  const editingSelf = Boolean(
+    editing && email && editing.email.toLowerCase() === email.toLowerCase(),
+  );
   const [editPasswordErrors, setEditPasswordErrors] = useState<string[]>([]);
   const [permissionDrafts, setPermissionDrafts] = useState<Record<string, string[]>>({});
   const [nameDrafts, setNameDrafts] = useState<Record<string, string>>({});
@@ -248,7 +251,7 @@ export function Staff() {
       updateStaffMember(email, editing!.membership_id, {
         display_name: editName,
         role: editRole,
-        status: editStatus,
+        status: editingSelf ? "ACTIVE" : editStatus,
         password: editPassword.trim() || undefined,
       }),
     onSuccess: (result) => {
@@ -1055,11 +1058,12 @@ export function Staff() {
                 <label className="field">
                   <span>Status</span>
                   <select
-                    value={editStatus}
+                    value={editingSelf ? "ACTIVE" : editStatus}
                     onChange={(event) => setEditStatus(event.target.value)}
+                    disabled={editingSelf}
                   >
                     <option value="ACTIVE">Active</option>
-                    <option value="INVITED">Invited</option>
+                    {!editingSelf && <option value="INVITED">Invited</option>}
                   </select>
                 </label>
                 <label className="field">

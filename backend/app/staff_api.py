@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
@@ -27,6 +27,7 @@ from app.models import (
 from app.passwords import hash_password, require_password_policy
 from app.permissions import (
     ELEVATED_PERMISSIONS,
+    ELEVATED_ROLE_CODES,
     effective_membership_role,
     permissions_for_role_code,
     permissions_for_tenant_role,
@@ -174,6 +175,26 @@ def _member_read(
         accepted_at=membership.accepted_at,
         permissions=_member_permissions(membership, roles),
     )
+
+
+def _active_elevated_count(
+    db: Session,
+    tenant_id: uuid.UUID,
+    *,
+    exclude_membership_id: uuid.UUID | None = None,
+) -> int:
+    query = (
+        select(func.count())
+        .select_from(Membership)
+        .where(
+            Membership.tenant_id == tenant_id,
+            Membership.status == MembershipStatus.ACTIVE,
+            Membership.role.in_(tuple(ELEVATED_ROLE_CODES)),
+        )
+    )
+    if exclude_membership_id is not None:
+        query = query.where(Membership.id != exclude_membership_id)
+    return int(db.scalar(query) or 0)
 
 
 def _assign_role(db: Session, tenant_id: uuid.UUID, role_code: str) -> TenantRole:
@@ -414,10 +435,55 @@ def update_staff_member(
         user.display_name = payload.display_name
     if payload.role is not None:
         tenant_role = _assign_role(db, context.tenant.id, payload.role)
-        membership.role = effective_membership_role(tenant_role)
+        next_role = effective_membership_role(tenant_role)
+        if (
+            membership.status == MembershipStatus.ACTIVE
+            and membership.role in ELEVATED_ROLE_CODES
+            and next_role not in ELEVATED_ROLE_CODES
+            and _active_elevated_count(
+                db, context.tenant.id, exclude_membership_id=membership.id
+            )
+            == 0
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Cannot change the last active Company Administrator "
+                    "or Operations Manager to a non-admin role"
+                ),
+            )
+        membership.role = next_role
         membership.custom_role_id = tenant_role.id
     if payload.status is not None:
-        membership.status = MembershipStatus(payload.status)
+        try:
+            next_status = MembershipStatus(payload.status)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail="Unknown membership status") from error
+        if membership.user_id == actor.user.id and next_status != MembershipStatus.ACTIVE:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "You cannot change your own membership status. "
+                    "Ask another company administrator if this login should be invited again."
+                ),
+            )
+        if (
+            membership.status == MembershipStatus.ACTIVE
+            and next_status != MembershipStatus.ACTIVE
+            and membership.role in ELEVATED_ROLE_CODES
+            and _active_elevated_count(
+                db, context.tenant.id, exclude_membership_id=membership.id
+            )
+            == 0
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Cannot remove or invite the last active Company Administrator "
+                    "or Operations Manager for this company"
+                ),
+            )
+        membership.status = next_status
         if membership.status == MembershipStatus.ACTIVE and membership.accepted_at is None:
             membership.accepted_at = datetime.now(UTC)
     if payload.password is not None:

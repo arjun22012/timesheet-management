@@ -241,6 +241,20 @@ def login(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="This account is blocked. Contact your company administrator.",
                 )
+            invited = db.scalar(
+                select(Membership.id).where(
+                    Membership.user_id == user.id,
+                    Membership.status == MembershipStatus.INVITED,
+                ).limit(1)
+            )
+            if invited is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=(
+                        "This invitation is still pending. "
+                        "Open the invitation link to finish setup."
+                    ),
+                )
     return _login_result(user, settings, db)
 
 
