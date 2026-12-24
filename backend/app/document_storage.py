@@ -143,6 +143,101 @@ def _write_temp(data: bytes, extension: str) -> Path:
 
 PDF_ONLY_MIME = {"application/pdf": ".pdf"}
 
+VAULT_MIME_BY_SUFFIX = {
+    ".pdf": "application/pdf",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".txt": "text/plain",
+    ".csv": "text/csv",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+
+def _vault_extension(filename: str) -> str:
+    suffix = Path(filename).suffix.lower()
+    if re.fullmatch(r"\.[a-z0-9]{1,8}", suffix or ""):
+        return suffix
+    return ".bin"
+
+
+def store_vault_file(
+    stream: BinaryIO,
+    original_filename: str,
+    tenant_id: uuid.UUID,
+    membership_id: uuid.UUID,
+    document_id: uuid.UUID,
+    settings: Settings,
+) -> StoredDocument:
+    """Store a profile-vault file of any format, reusing the private storage backend."""
+    data = stream.read(settings.document_max_bytes)
+    if not data:
+        raise HTTPException(status_code=422, detail="Uploaded file is empty")
+    extra = stream.read(1)
+    if extra or len(data) >= settings.document_max_bytes:
+        raise HTTPException(status_code=413, detail="Uploaded file must be under 5 MB")
+    if data.startswith(b"MZ") or b"<script" in data[:4096].lower():
+        raise HTTPException(status_code=422, detail="Executable or polyglot content was rejected")
+
+    extension = _vault_extension(original_filename)
+    detected_mime = sniff_mime(data) or VAULT_MIME_BY_SUFFIX.get(extension, "application/octet-stream")
+    object_key = f"vault/{tenant_id}/{membership_id}/{document_id}{extension}"
+    filename = safe_filename(original_filename, extension)
+    checksum = hashlib.sha256(data).hexdigest()
+
+    if settings.document_storage_backend == "local":
+        destination = settings.document_storage_path / object_key
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_suffix(f"{destination.suffix}.tmp")
+        temporary.write_bytes(data)
+        temporary.replace(destination)
+        return StoredDocument(
+            object_key=object_key,
+            safe_filename=filename,
+            detected_mime=detected_mime,
+            byte_size=len(data),
+            checksum_sha256=checksum,
+            path=destination,
+            backend="local",
+        )
+
+    if settings.document_storage_backend == "s3":
+        client = _s3_client(settings)
+        bucket = _s3_bucket(settings)
+        try:
+            client.put_object(
+                Bucket=bucket,
+                Key=object_key,
+                Body=data,
+                ContentType=detected_mime,
+                Metadata={"checksum-sha256": checksum, "safe-filename": filename[:180]},
+            )
+        except Exception as error:  # noqa: BLE001
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Object storage upload failed: {error}",
+            ) from error
+        local_path = _write_temp(data, extension)
+        return StoredDocument(
+            object_key=object_key,
+            safe_filename=filename,
+            detected_mime=detected_mime,
+            byte_size=len(data),
+            checksum_sha256=checksum,
+            path=local_path,
+            backend="s3",
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail="Configured object-storage adapter is not available in this slice",
+    )
+
 
 def validate_and_store(
     stream: BinaryIO,

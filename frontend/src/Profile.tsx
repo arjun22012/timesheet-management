@@ -14,6 +14,7 @@ import {
 } from "./api";
 import { useAuth } from "./auth";
 import { getAuthSession, setAuthSession } from "./authSession";
+import { ProfileVault } from "./ProfileVault";
 import { useCompanyAlias } from "./useCompanyAlias";
 
 const EMPTY_FORM: UserProfileUpdate = {
@@ -65,6 +66,7 @@ export function Profile() {
     Boolean(session?.isPlatformAdmin) || session?.persona === "platform_admin";
   const canManageUsers = Boolean(session?.permissions?.includes("users.manage"));
   const viewingOther = Boolean(membershipId && canManageUsers && !isPlatformAdmin);
+  const vaultMembershipId = viewingOther ? membershipId : null;
   const ready = Boolean(
     email && (isPlatformAdmin || session?.tenantSlug) && (!membershipId || viewingOther),
   );
@@ -184,6 +186,7 @@ export function Profile() {
       )}
 
       {ready && !profile.isLoading && data && (
+        <>
         <form onSubmit={onSubmit}>
           {!data.linked && !isPlatformAdmin && (
             <p className="staff-inline-note" role="status">
@@ -272,6 +275,15 @@ export function Profile() {
             </div>
           )}
         </form>
+        {!isPlatformAdmin && (
+          <ProfileVault
+            membershipId={vaultMembershipId}
+            canUpload={canManageUsers}
+            uploadedByName={session?.displayName || email}
+            ready={ready}
+          />
+        )}
+        </>
       )}
     </section>
   );

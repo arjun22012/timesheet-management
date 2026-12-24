@@ -35,6 +35,10 @@ const api = vi.hoisted(() => ({
   getStaffUserProfile: vi.fn(),
   updateStaffUserProfile: vi.fn(),
   listMemberships: vi.fn(),
+  listVaultDocuments: vi.fn(),
+  uploadVaultDocument: vi.fn(),
+  fetchVaultDocumentBlob: vi.fn(),
+  downloadVaultDocument: vi.fn(),
 }));
 
 vi.mock("./api", async () => {
@@ -95,6 +99,7 @@ describe("Profile", () => {
       ...linkedProfile,
       preferred_name: "Casey Updated",
     });
+    api.listVaultDocuments.mockResolvedValue([]);
     api.listMemberships.mockResolvedValue([
       {
         tenant_id: "tenant-1",
@@ -128,6 +133,8 @@ describe("Profile", () => {
     expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
     expect(screen.queryByLabelText("Preferred name")).not.toBeInTheDocument();
     expect(screen.queryByText(/Refer a Friend/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Document vault" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Add document" })).not.toBeInTheDocument();
   });
 
   it("lets an unlinked admin edit after Edit and cancel without saving", async () => {
@@ -174,6 +181,7 @@ describe("Profile", () => {
     await waitFor(() => {
       expect(api.updateMyUserProfile).toHaveBeenCalled();
     });
+    expect(screen.getByRole("button", { name: "Add document" })).toBeVisible();
   });
 
   it("falls back to Company when the alias is missing", async () => {

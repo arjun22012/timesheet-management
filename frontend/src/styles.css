@@ -4925,8 +4925,40 @@ button.mapping-feature-button:hover,
 .consultant-empty {
   padding: 1.5rem 1rem 1.75rem;
 }
+.vault-panel-head {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.vault-table-wrap {
+  padding: 0 1rem 1rem;
+}
+.vault-preview-image,
+.vault-preview-frame {
+  background: #f4f7fb;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  display: block;
+  height: 4.5rem;
+  max-width: 7.5rem;
+  object-fit: contain;
+  width: 7.5rem;
+}
+.vault-preview-file {
+  display: grid;
+  gap: 0.15rem;
+  max-width: 12rem;
+}
+.vault-upload-form {
+  display: grid;
+  gap: 0.85rem;
+}
 @media (max-width: 980px) {
   .consultant-profile-grid {
     grid-template-columns: 1fr;
+  }
+  .vault-table-wrap {
+    overflow-x: auto;
   }
 }

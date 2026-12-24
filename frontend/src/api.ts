@@ -807,6 +807,122 @@ export const updatePlatformUserProfile = (payload: UserProfileUpdate): Promise<U
 export const getStaffUserProfile = (membershipId: string): Promise<UserProfile> =>
   tenantRequest(`/staff/${membershipId}/profile`);
 
+export const VAULT_DOCUMENT_TYPES = [
+  "Offer letter",
+  "Passport",
+  "Employment agreement",
+  "Visa copy",
+  "MSA",
+  "PO",
+  "I9",
+  "NDA",
+  "NCA",
+  "W9",
+  "E-Verify",
+  "W4",
+  "Photo ID (Driving license / State ID)",
+  "Resume",
+  "Bank copy (bank details)",
+  "Work authorization",
+] as const;
+
+export type VaultDocumentType = (typeof VAULT_DOCUMENT_TYPES)[number];
+
+export const VAULT_EXPIRY_TYPES: ReadonlySet<string> = new Set([
+  "Passport",
+  "Visa copy",
+  "MSA",
+  "PO",
+  "Photo ID (Driving license / State ID)",
+  "Work authorization",
+]);
+
+export interface VaultDocument {
+  id: string;
+  membership_id: string;
+  document_type: string;
+  original_filename: string;
+  detected_mime: string;
+  byte_size: number;
+  expiry_date: string | null;
+  uploaded_at: string;
+  uploaded_by: string;
+  uploaded_by_name: string;
+}
+
+function vaultBase(membershipId?: string | null): string {
+  return membershipId ? `/staff/${membershipId}/vault-documents` : "/me/vault-documents";
+}
+
+export const listVaultDocuments = (membershipId?: string | null): Promise<VaultDocument[]> =>
+  tenantRequest(vaultBase(membershipId));
+
+export async function uploadVaultDocument(
+  membershipId: string | null | undefined,
+  payload: { document_type: string; expiry_date?: string; file: File },
+): Promise<VaultDocument> {
+  const sizeError = uploadSizeError(payload.file);
+  if (sizeError) throw new Error(sizeError);
+  const data = new FormData();
+  data.set("document_type", payload.document_type);
+  if (payload.expiry_date) data.set("expiry_date", payload.expiry_date);
+  data.set("file", payload.file);
+  const response = await fetch(`${API_ROOT}/t/${activeTenantSlug()}${vaultBase(membershipId)}`, {
+    method: "POST",
+    headers: authHeaders(activeUserEmail()),
+    body: data,
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    invalidateSessionIfUnauthorized(response.status, problem?.detail);
+    throw new ApiError(response.status, problem?.detail);
+  }
+  return response.json() as Promise<VaultDocument>;
+}
+
+export async function fetchVaultDocumentBlob(
+  membershipId: string | null | undefined,
+  documentId: string,
+  inline = false,
+): Promise<{ blob: Blob; filename: string; mime: string }> {
+  const query = inline ? "?inline=true" : "";
+  const response = await fetch(
+    `${API_ROOT}/t/${activeTenantSlug()}${vaultBase(membershipId)}/${documentId}/download${query}`,
+    { headers: authHeaders(activeUserEmail()) },
+  );
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    invalidateSessionIfUnauthorized(response.status, problem?.detail);
+    throw new ApiError(response.status, problem?.detail);
+  }
+  const blob = await response.blob();
+  const filename =
+    response.headers.get("content-disposition")?.match(/filename="?([^"]+)/)?.[1] ?? "document";
+  return { blob, filename, mime: blob.type || "application/octet-stream" };
+}
+
+export async function downloadVaultDocument(
+  membershipId: string | null | undefined,
+  documentId: string,
+): Promise<void> {
+  const { blob, filename } = await fetchVaultDocumentBlob(membershipId, documentId, false);
+  const url = URL.createObjectURL(blob);
+  const link = window.document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function deleteVaultDocument(
+  membershipId: string,
+  documentId: string,
+): Promise<void> {
+  await tenantRequest(`/staff/${membershipId}/vault-documents/${documentId}`, {
+    method: "DELETE",
+  });
+}
+
 export const updateStaffUserProfile = (
   membershipId: string,
   payload: UserProfileUpdate,

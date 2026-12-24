@@ -83,6 +83,39 @@ class UserBasicProfile(Base):
     )
 
 
+class PersonVaultDocument(Base):
+    """Private document stored on one person's company profile."""
+
+    __tablename__ = "person_vault_documents"
+    __table_args__ = (
+        UniqueConstraint("id", "tenant_id", name="uq_person_vault_documents_id_tenant"),
+        UniqueConstraint("tenant_id", "object_key", name="uq_person_vault_documents_tenant_object_key"),
+        CheckConstraint(
+            "document_type IN ("
+            "'Offer letter', 'Passport', 'Employment agreement', 'Visa copy', "
+            "'MSA', 'PO', 'I9', 'NDA', 'NCA', 'W9', 'E-Verify', 'W4', "
+            "'Photo ID (Driving license / State ID)', 'Resume', "
+            "'Bank copy (bank details)', 'Work authorization')",
+            name="ck_person_vault_documents_type",
+        ),
+        CheckConstraint("byte_size > 0 AND byte_size < 5242880", name="ck_person_vault_documents_size"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id"), index=True)
+    membership_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memberships.id"), index=True)
+    document_type: Mapped[str] = mapped_column(String(80))
+    object_key: Mapped[str] = mapped_column(String(500))
+    original_filename: Mapped[str] = mapped_column(String(255))
+    safe_filename: Mapped[str] = mapped_column(String(255))
+    detected_mime: Mapped[str] = mapped_column(String(120))
+    byte_size: Mapped[int] = mapped_column(Integer)
+    checksum_sha256: Mapped[str] = mapped_column(String(64))
+    expiry_date: Mapped[date | None] = mapped_column(Date)
+    uploaded_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class CompanyApplication(Base):
     __tablename__ = "company_applications"
 
