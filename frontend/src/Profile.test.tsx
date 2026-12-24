@@ -133,6 +133,7 @@ describe("Profile", () => {
     expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
     expect(screen.queryByLabelText("Preferred name")).not.toBeInTheDocument();
     expect(screen.queryByText(/Refer a Friend/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No workforce consultant record is linked/i)).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Document vault" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Add document" })).not.toBeInTheDocument();
     const details = screen.getByRole("heading", { name: "Personal" });
@@ -167,8 +168,10 @@ describe("Profile", () => {
     renderProfile();
 
     await waitFor(() => {
-      expect(screen.getByRole("status")).toHaveTextContent(/still edit and save/i);
+      expect(screen.getByRole("heading", { name: "Personal" })).toBeVisible();
     });
+    expect(screen.queryByText(/No workforce consultant record is linked/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/still edit and save the basic profile/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Legal last name")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(screen.getByLabelText("Legal last name")).toBeEnabled();

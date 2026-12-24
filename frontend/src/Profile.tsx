@@ -228,13 +228,6 @@ export function Profile() {
             </div>
           )}
           <form id="user-profile-form" onSubmit={onSubmit}>
-            {!data.linked && !isPlatformAdmin && (
-              <p className="staff-inline-note" role="status">
-                No workforce consultant record is linked to {workEmail}. You can still edit and save
-                the basic profile below.
-              </p>
-            )}
-
             <div className="consultant-profile-grid">
               <section className="gft-surface home-panel consultant-panel">
                 <header className="home-panel-head">
