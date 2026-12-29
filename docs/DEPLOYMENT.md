@@ -20,7 +20,7 @@ Brand: **GFT Connect**.
 | Layer | Hosting |
 | --- | --- |
 | Web UI (Vite SPA) | **Cloudflare Pages** |
-| API (FastAPI) | Cloudflare Containers, or any Linux host/container (Fly, Railway, Render) |
+| API (FastAPI) | **Render** free web service (`render.yaml`), or any Linux host/container |
 | Database | **Neon Postgres** (pooled `DATABASE_URL`) |
 | Object storage | Neon Object Storage (`AWS_*` from `neon deploy`) or S3-compatible |
 | Mail | SMTP provider (required when `WORKFORCE_ENVIRONMENT=production`) |
@@ -47,7 +47,7 @@ WORKFORCE_SESSION_SECRET=<random-32+-chars>
 WORKFORCE_FRONTEND_URL=https://app.yourdomain.com
 WORKFORCE_ENVIRONMENT=production
 WORKFORCE_DEV_AUTH_ENABLED=false
-# Prefer HTTPS mail on Railway (SMTP to Gmail times out).
+# Use HTTPS mail: Render's free plan and Railway block SMTP.
 # Option A — Brevo free (verify sender email; no custom domain; ~300/day):
 WORKFORCE_MAIL_BACKEND=brevo
 WORKFORCE_BREVO_API_KEY=<xkeysib-…>
@@ -76,7 +76,22 @@ pip install .
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-Or deploy `backend/` with the included `render.yaml` (Render) / `railway.toml` (Railway).
+### Render (free plan)
+
+`render.yaml` in the repository root describes the service. In the Render dashboard choose
+**New > Blueprint**, connect this repository, pick the branch, enter the values it asks for,
+then choose **Deploy Blueprint**. Things to know:
+
+- The build runs `alembic upgrade head`, so a failed migration stops the deploy and the
+  previous version stays live.
+- `WORKFORCE_DATABASE_URL` must be the Neon pooled URL, not the localhost one from a laptop `.env`.
+- `WORKFORCE_SUPER_ADMIN_PASSWORD` must be the current password. The API resets the stored
+  super-admin password to this value.
+- The service sleeps after 15 idle minutes, and the next request takes about a minute.
+- SMTP ports are blocked and the disk is wiped on restart, so keep `brevo` mail and `s3` storage.
+- `RENDER_API_KEY` in the gitignored `.env` is only for deploy scripts. The API does not read it.
+
+`railway.toml` remains for Railway.
 
 Set `WORKFORCE_FRONTEND_URL=https://gft-connect.pages.dev` and
 `WORKFORCE_CORS_ORIGINS=https://gft-connect.pages.dev` so the Cloudflare UI can call the API.

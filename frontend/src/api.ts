@@ -158,7 +158,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (trimmed.startsWith("<!") || trimmed.startsWith("<html")) {
     throw new Error(
       `API returned HTML instead of JSON for ${path}. ` +
-        "Check VITE_API_ROOT points at the Railway API (/api/v1), not the Pages host.",
+        "Check VITE_API_ROOT points at the API (/api/v1), not the Pages host.",
     );
   }
   try {

@@ -1,16 +1,31 @@
-# One-click API host on Render: https://render.com/deploy
+# GFT Connect API on Render's free plan. Setup steps: docs/DEPLOYMENT.md
+# `sync: false` values are secrets. Enter them in the Render dashboard, never here.
 services:
   - type: web
     name: gft-connect-api
     runtime: python
-    rootDir: backend
+    # Same AWS region as the Neon database and file bucket (us-east-2, Ohio).
+    # Render can't change a service's region after it is created.
+    region: ohio
     plan: free
-    buildCommand: pip install .
+    rootDir: backend
+    # Free services have no pre-deploy step. Migrating here instead of in startCommand
+    # keeps the wake-up after an idle spin-down short.
+    buildCommand: pip install . && python -m alembic upgrade head
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/v1/health
+    autoDeployTrigger: commit
+    buildFilter:
+      paths:
+        - backend/**
+        - render.yaml
+      ignoredPaths:
+        - backend/tests/**
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.14
       - key: WORKFORCE_ENVIRONMENT
-        value: development
+        value: production
       - key: WORKFORCE_APP_NAME
         value: GFT Connect
       - key: WORKFORCE_FRONTEND_URL
@@ -21,17 +36,43 @@ services:
         value: "false"
       - key: WORKFORCE_SEED_DEMO_DATA
         value: "false"
+      # Render's free plan blocks SMTP ports 25, 465 and 587, so mail goes over HTTPS.
       - key: WORKFORCE_MAIL_BACKEND
-        value: file
+        value: brevo
+      # The free disk is wiped on every restart, so files live in Neon Object Storage.
       - key: WORKFORCE_DOCUMENT_STORAGE_BACKEND
-        value: local
+        value: s3
+      - key: AWS_REGION
+        value: us-east-2
+      - key: WORKFORCE_SESSION_SECRET
+        generateValue: true
+      - key: WORKFORCE_EXTRACTION_CALLBACK_SECRET
+        generateValue: true
       - key: WORKFORCE_DATABASE_URL
+        sync: false
+      # Must match the current password: the API resets the stored one to this value.
+      - key: WORKFORCE_SUPER_ADMIN_PASSWORD
         sync: false
       - key: WORKFORCE_SUPER_ADMIN_EMAIL
         sync: false
-      - key: WORKFORCE_SUPER_ADMIN_PASSWORD
-        sync: false
       - key: WORKFORCE_PLATFORM_ADMIN_EMAILS
         sync: false
-      - key: WORKFORCE_SESSION_SECRET
-        generateValue: true
+      - key: WORKFORCE_BREVO_API_KEY
+        sync: false
+      - key: WORKFORCE_SMTP_FROM
+        sync: false
+      - key: WORKFORCE_DOCUMENT_S3_BUCKET
+        sync: false
+      - key: AWS_ENDPOINT_URL_S3
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      # Used only to read details from uploaded identity documents.
+      - key: NEON_AI_GATEWAY_BASE_URL
+        sync: false
+      - key: NEON_AI_GATEWAY_TOKEN
+        sync: false
+      - key: WORKFORCE_EXTRACTION_MODEL
+        sync: false
