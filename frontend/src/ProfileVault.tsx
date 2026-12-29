@@ -1,123 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
-import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { useEffect, useRef, useState, type FormEvent } from "react";
-
-GlobalWorkerOptions.workerSrc = pdfWorker;
+import { useState, type FormEvent } from "react";
 
 import {
   VAULT_DOCUMENT_TYPES,
   VAULT_EXPIRY_TYPES,
   downloadVaultDocument,
-  fetchVaultDocumentBlob,
   listVaultDocuments,
   uploadVaultDocument,
   type VaultDocument,
 } from "./api";
+import { DocumentPreview } from "./documentPreview/DocumentPreview";
+import { DocumentThumbnail } from "./documentPreview/DocumentThumbnail";
 import { FeatureDialog } from "./FeatureWorkspace";
 import { formatIsoDateUsa, formatTimestampDateUsa } from "./format";
 import { PRIVATE_DETAILS_NOTE } from "./privateDetails";
 import { uploadSizeError } from "./uploadLimits";
-
-function PdfCanvasPreview({ url, label }: { url: string; label: string }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    const render = async () => {
-      const pdf = await getDocument({ url, disableWorkerRendering: true }).promise;
-      const page = await pdf.getPage(1);
-      const viewport = page.getViewport({ scale: 0.45 });
-      const canvas = canvasRef.current;
-      const context = canvas?.getContext("2d");
-      if (!canvas || !context || cancelled) return;
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      await page.render({ canvas, canvasContext: context, viewport }).promise;
-    };
-    render().catch(() => {
-      if (!cancelled) setFailed(true);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [url]);
-
-  if (failed) {
-    return (
-      <iframe className="vault-preview-frame" title={label} src={url} />
-    );
-  }
-  return <canvas ref={canvasRef} className="vault-preview-image" aria-label={label} />;
-}
-
-function VaultPreview({
-  membershipId,
-  platform,
-  document,
-}: {
-  membershipId?: string | null;
-  platform: boolean;
-  document: VaultDocument;
-}) {
-  const [preview, setPreview] = useState<{ url: string; mime: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let objectUrl: string | null = null;
-    let cancelled = false;
-    fetchVaultDocumentBlob(membershipId, document.id, true, platform)
-      .then(({ blob, mime }) => {
-        if (cancelled) return;
-        const previewMime =
-          document.detected_mime && document.detected_mime !== "application/octet-stream"
-            ? document.detected_mime
-            : mime;
-        const typed =
-          blob.type === previewMime ? blob : new Blob([blob], { type: previewMime });
-        objectUrl = URL.createObjectURL(typed);
-        setPreview({ url: objectUrl, mime: previewMime });
-      })
-      .catch((cause: unknown) => {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : "Preview unavailable");
-      });
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [membershipId, platform, document.id, document.detected_mime]);
-
-  if (error) {
-    return <span className="muted">{error}</span>;
-  }
-  if (!preview) {
-    return <span className="muted">Loading preview…</span>;
-  }
-  if (preview.mime.startsWith("image/")) {
-    return (
-      <img
-        className="vault-preview-image"
-        src={preview.url}
-        alt={`Preview of ${document.original_filename}`}
-      />
-    );
-  }
-  if (preview.mime === "application/pdf") {
-    return (
-      <PdfCanvasPreview
-        url={preview.url}
-        label={`Preview of ${document.original_filename}`}
-      />
-    );
-  }
-  return (
-    <div className="vault-preview-file">
-      <span className="file-name">{document.original_filename}</span>
-      <span className="muted">{preview.mime}</span>
-    </div>
-  );
-}
 
 export function ProfileVault({
   membershipId,
@@ -143,6 +40,7 @@ export function ProfileVault({
   const [expiryDate, setExpiryDate] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState<VaultDocument | null>(null);
   const needsExpiry = VAULT_EXPIRY_TYPES.has(documentType);
 
   const documents = useQuery({
@@ -236,10 +134,11 @@ export function ProfileVault({
                     {document.restricted ? (
                       <span className="muted">Hidden for your role</span>
                     ) : (
-                      <VaultPreview
+                      <DocumentThumbnail
+                        document={document}
                         membershipId={membershipId}
                         platform={platform}
-                        document={document}
+                        onOpen={setPreviewing}
                       />
                     )}
                   </td>
@@ -261,7 +160,12 @@ export function ProfileVault({
                         type="button"
                         className="secondary"
                         onClick={() =>
-                          downloadVaultDocument(membershipId, document.id, platform)
+                          downloadVaultDocument(
+                            membershipId,
+                            document.id,
+                            platform,
+                            document.original_filename,
+                          )
                         }
                       >
                         Download
@@ -273,6 +177,15 @@ export function ProfileVault({
             </tbody>
           </table>
         </div>
+      )}
+
+      {previewing && (
+        <DocumentPreview
+          document={previewing}
+          membershipId={membershipId}
+          platform={platform}
+          onClose={() => setPreviewing(null)}
+        />
       )}
 
       <FeatureDialog

@@ -1,0 +1,356 @@
+/* Preview cell in the vault table. */
+.vault-table td button.doc-thumb {
+  background: transparent;
+  border: 0;
+  color: var(--action);
+  display: inline-grid;
+  gap: 0.25rem;
+  justify-items: center;
+  padding: 0.2rem;
+  width: 7.9rem;
+}
+.doc-thumb-picture {
+  align-items: center;
+  background: #f4f7fb;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  display: flex;
+  height: 4.5rem;
+  justify-content: center;
+  overflow: hidden;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+  width: 7.5rem;
+}
+.doc-thumb:hover .doc-thumb-picture {
+  border-color: var(--action);
+  box-shadow: 0 2px 8px rgb(21 32 43 / 16%);
+}
+.doc-thumb:hover .doc-thumb-action { text-decoration: underline; }
+.doc-thumb:focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 1px;
+}
+.doc-thumb-picture canvas {
+  max-height: 100%;
+  max-width: 100%;
+}
+.doc-thumb-picture canvas[hidden] { display: none; }
+.doc-thumb-icon {
+  align-items: center;
+  color: var(--ink-muted);
+  display: grid;
+  font-size: 0.72rem;
+  font-weight: 700;
+  gap: 0.1rem;
+  justify-items: center;
+  letter-spacing: 0.04em;
+}
+.doc-thumb-icon svg {
+  fill: white;
+  height: 2.2rem;
+  stroke: var(--accent);
+  stroke-linejoin: round;
+  stroke-width: 1.4;
+  width: 2.2rem;
+}
+.doc-thumb-action { font-size: 0.85rem; }
+
+/* Pop-up. The fixed height stops it jumping while a file loads. */
+.feature-dialog-panel.doc-preview-dialog.is-xl {
+  height: min(94vh, 64rem);
+  height: min(94dvh, 64rem);
+  max-height: none;
+  max-width: min(76rem, calc(100vw - 1.5rem));
+}
+.feature-dialog-panel.doc-preview-dialog.is-xl .feature-dialog-head {
+  align-items: center;
+  padding: 0.85rem 1.25rem;
+}
+.feature-dialog-panel.doc-preview-dialog.is-xl .feature-dialog-title {
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.feature-dialog-panel.doc-preview-dialog.is-xl .feature-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+}
+.doc-preview-details {
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  gap: 1.25rem;
+  justify-content: space-between;
+  padding: 0.7rem 1.25rem;
+}
+.doc-preview-details dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 2rem;
+  margin: 0;
+  min-width: 0;
+}
+.doc-preview-details dl > div { min-width: 0; }
+.doc-preview-details dt {
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+}
+.doc-preview-details dd {
+  color: var(--ink);
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.doc-preview-details > button { flex: 0 0 auto; }
+.doc-preview-note {
+  background: #fff7e0;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 0.9rem;
+  margin: 0;
+  padding: 0.55rem 1.25rem;
+}
+.doc-preview-note.error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.doc-preview-stage {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  outline: none;
+}
+.doc-preview-message {
+  align-content: center;
+  color: var(--ink);
+  display: grid;
+  flex: 1 1 auto;
+  font-size: 1.05rem;
+  gap: 1rem;
+  justify-items: center;
+  line-height: 1.5;
+  margin: 0 auto;
+  max-width: 34rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+.doc-preview-message .error { margin: 0; }
+
+.doc-preview-tools {
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  justify-content: center;
+  padding: 0.5rem 0.75rem;
+}
+.doc-preview-tool-group {
+  align-items: center;
+  display: flex;
+  gap: 0.4rem;
+}
+.doc-preview-tool-group button {
+  line-height: 1.2;
+  min-height: 2.5rem;
+  min-width: 2.5rem;
+  padding: 0.4rem 0.7rem;
+}
+.doc-preview-tool-group button[aria-pressed="true"] {
+  background: var(--action-soft);
+  border-color: var(--action);
+}
+.doc-preview-tool-group output {
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  min-width: 3.2rem;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.doc-preview-scroller {
+  background: white;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+}
+.doc-preview-scroller.is-dark { background: #dfe5ec; }
+.doc-preview-scroller:focus-visible,
+.doc-preview-player > :focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: -3px;
+}
+
+.doc-preview-pages {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  min-width: 100%;
+  width: max-content;
+}
+.doc-preview-page {
+  background: white;
+  box-shadow: 0 1px 5px rgb(21 32 43 / 22%);
+  flex: 0 0 auto;
+}
+.doc-preview-canvas,
+.doc-preview-canvas canvas {
+  display: block;
+  height: 100%;
+  width: 100%;
+}
+.doc-preview-page-error {
+  margin: 0;
+  padding: 2rem 1rem;
+  text-align: center;
+}
+
+.doc-preview-image-frame {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  min-height: 100%;
+  min-width: 100%;
+  padding: 12px;
+  width: max-content;
+}
+.doc-preview-image-frame img {
+  display: block;
+  flex: 0 0 auto;
+  max-width: none;
+  user-select: none;
+}
+.doc-preview-image-frame img.is-zoomed { cursor: grab; }
+.doc-preview-image-frame img.is-zoomed:active { cursor: grabbing; }
+
+.doc-preview-word {
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.6;
+  margin: 0 auto;
+  max-width: 50rem;
+  overflow-wrap: anywhere;
+  padding: 1.75rem 1.5rem 3rem;
+}
+.doc-preview-word img {
+  height: auto;
+  max-width: 100%;
+}
+.doc-preview-word table {
+  border-collapse: collapse;
+  margin: 1rem 0;
+  max-width: 100%;
+}
+.doc-preview-word td,
+.doc-preview-word th {
+  border: 1px solid var(--line-strong);
+  padding: 0.4rem 0.7rem;
+  text-align: left;
+  vertical-align: top;
+}
+.doc-preview-word td > p,
+.doc-preview-word th > p { margin: 0; }
+
+.doc-preview-text {
+  color: var(--ink);
+  font-family: ui-monospace, Consolas, Menlo, monospace;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  margin: 0;
+  overflow-wrap: anywhere;
+  padding: 1.25rem 1.5rem;
+  white-space: pre-wrap;
+}
+
+.doc-preview-tabs {
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.35rem;
+  overflow-x: auto;
+  padding: 0.5rem 0.75rem;
+}
+.doc-preview-tabs button {
+  flex: 0 0 auto;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.9rem;
+}
+.doc-preview-tabs button[aria-selected="true"] {
+  background: var(--action);
+  border-color: var(--action);
+  color: white;
+}
+.doc-preview-grid {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.9rem;
+}
+.doc-preview-grid th,
+.doc-preview-grid td {
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  max-width: 24rem;
+  overflow-wrap: break-word;
+  padding: 0.35rem 0.65rem;
+  text-align: left;
+  vertical-align: top;
+  white-space: pre-wrap;
+}
+.doc-preview-grid td { min-width: 5rem; }
+.doc-preview-grid th {
+  background: var(--surface-muted);
+  color: var(--ink-muted);
+  font-weight: 600;
+  position: sticky;
+  text-align: center;
+}
+.doc-preview-grid thead th {
+  top: 0;
+  z-index: 1;
+}
+.doc-preview-grid tbody th { left: 0; }
+.doc-preview-grid thead th:first-child {
+  left: 0;
+  z-index: 2;
+}
+.doc-preview-more {
+  margin: 0;
+  padding: 0.85rem 1.25rem;
+}
+
+.doc-preview-player {
+  align-items: center;
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: center;
+  min-height: 0;
+  padding: 1rem;
+}
+.doc-preview-player.is-dark { background: #15202b; }
+.doc-preview-player audio { width: min(34rem, 100%); }
+.doc-preview-player video {
+  max-height: 100%;
+  max-width: 100%;
+}
+
+@media (max-width: 720px) {
+  .feature-dialog-panel.doc-preview-dialog.is-xl { max-width: calc(100vw - 1rem); }
+  .feature-dialog-panel.doc-preview-dialog.is-xl .feature-dialog-head { padding: 0.65rem 0.9rem; }
+  .doc-preview-details {
+    align-items: end;
+    gap: 0.75rem;
+    padding: 0.6rem 0.9rem;
+  }
+  .doc-preview-details dl { gap: 0.3rem 1rem; }
+  .doc-preview-details .is-name { flex: 1 0 100%; }
+  .doc-preview-tools { gap: 0.4rem 0.75rem; }
+  .doc-preview-word,
+  .doc-preview-text { padding: 1rem 0.9rem 2rem; }
+}

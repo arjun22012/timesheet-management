@@ -929,6 +929,8 @@ export async function downloadVaultDocument(
   membershipId: string | null | undefined,
   documentId: string,
   platform = false,
+  /** The browser can't read the name the API sends from another address. */
+  saveAs?: string,
 ): Promise<void> {
   const { blob, filename } = await fetchVaultDocumentBlob(
     membershipId,
@@ -939,7 +941,7 @@ export async function downloadVaultDocument(
   const url = URL.createObjectURL(blob);
   const link = window.document.createElement("a");
   link.href = url;
-  link.download = filename;
+  link.download = saveAs ?? filename;
   link.click();
   URL.revokeObjectURL(url);
 }
