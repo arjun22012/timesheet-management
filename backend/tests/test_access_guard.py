@@ -183,6 +183,12 @@ def test_user_lead_cannot_touch_a_company_admin(company: Company) -> None:
         assert "Company Admin" in refused.json()["detail"]
     row = _membership(company, owner)
     assert (row.role, row.status) == ("COMPANY_ADMIN", MembershipStatus.ACTIVE)
+    profile = f"{company.api}/staff/{owner}/profile"
+    renamed = {"preferred_name": "Renamed"}
+    assert company.client.get(profile, headers=lead).json()["can_edit"] is False
+    assert company.client.patch(profile, headers=lead, json=renamed).status_code == 403
+    assert company.client.get(profile, headers=company.admin).json()["can_edit"] is True
+    assert company.client.patch(profile, headers=company.admin, json=renamed).status_code == 200
     _set_status(company, owner, MembershipStatus.INVITED)
     resend = f"{company.api}/staff/{owner}/resend"
     assert company.client.post(resend, headers=lead).status_code == 403
