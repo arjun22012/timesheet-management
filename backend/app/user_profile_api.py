@@ -8,7 +8,6 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.access_guard import authority_for, refuse
 from app.database import get_db
 from app.models import Membership, User
 from app.permissions import can_read_private_details, require_permission
@@ -130,10 +129,7 @@ def get_staff_profile(
         user=user,
         tenant_id=context.tenant.id,
         membership=membership,
-        can_edit=authority_for(db, actor, context.membership).company_admin_refusal(
-            db, membership
-        )
-        is None,
+        can_edit=True,
         hide_address=_hides_address(db, context.membership, membership),
     )
 
@@ -154,8 +150,6 @@ def update_staff_profile(
         detail="User management requires users.manage permission",
     )
     membership, user = _target_membership(db, context.tenant.id, parse_uuid(membership_id))
-    # Names and phone numbers give no access, so only a Company Admin's profile is protected.
-    refuse(authority_for(db, actor, context.membership).company_admin_refusal(db, membership))
     return save_profile(
         db,
         user=user,

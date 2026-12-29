@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.access_guard import UNLIMITED, Authority, authority_for, refuse
 from app.database import get_db, set_tenant_context
 from app.models import AuditEvent, Membership, TenantRole
 from app.permissions import (
@@ -96,8 +95,6 @@ class TenantRoleRead(BaseModel):
     is_elevated: bool
     is_active: bool
     assignment_count: int = 0
-    can_grant: bool = True
-    grant_note: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -106,13 +103,9 @@ class PermissionCatalogItem(BaseModel):
     code: str
     category: str
     label: str
-    can_grant: bool = True
 
 
-def role_read(
-    row: TenantRole, assignment_count: int = 0, authority: Authority = UNLIMITED
-) -> TenantRoleRead:
-    grant_note = authority.role_refusal(row)
+def role_read(row: TenantRole, assignment_count: int = 0) -> TenantRoleRead:
     permissions = sorted(permissions_for_tenant_role(row))
     return TenantRoleRead(
         id=row.id,
@@ -124,8 +117,6 @@ def role_read(
         is_elevated=row.code in ELEVATED_ROLE_CODES,
         is_active=row.is_active,
         assignment_count=assignment_count,
-        can_grant=grant_note is None,
-        grant_note=grant_note,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
@@ -151,13 +142,7 @@ def list_permission_catalog(
 ) -> list[PermissionCatalogItem]:
     context = resolve_tenant(tenant_slug, actor, db)
     require_permission(db, context.membership, "users.manage", detail="Role management requires users.manage")
-    authority = authority_for(db, actor, context.membership)
-    return [
-        PermissionCatalogItem(
-            **item, can_grant=authority.permission_refusal([item["code"]]) is None
-        )
-        for item in permission_catalog()
-    ]
+    return [PermissionCatalogItem(**item) for item in permission_catalog()]
 
 
 @router.get("", response_model=list[TenantRoleRead])
@@ -185,8 +170,7 @@ def list_roles(
         or row.is_active
         or counts.get(row.id, 0) > 0
     ]
-    authority = authority_for(db, actor, context.membership)
-    return [role_read(row, counts.get(row.id, 0), authority) for row in visible]
+    return [role_read(row, counts.get(row.id, 0)) for row in visible]
 
 
 @router.post("", response_model=TenantRoleRead, status_code=status.HTTP_201_CREATED)
@@ -208,8 +192,6 @@ def create_role(
             status_code=422,
             detail="Select at least one permission for a custom role",
         )
-    authority = authority_for(db, actor, context.membership)
-    refuse(authority.permission_refusal(payload.permissions))
 
     existing = db.scalar(
         select(TenantRole).where(
@@ -249,7 +231,7 @@ def create_role(
     )
     db.commit()
     db.refresh(row)
-    return role_read(row, 0, authority)
+    return role_read(row, 0)
 
 
 @router.patch("/{role_id}", response_model=TenantRoleRead)
@@ -263,8 +245,6 @@ def update_role(
     context = resolve_tenant(tenant_slug, actor, db)
     require_permission(db, context.membership, "users.manage", detail="Role management requires users.manage")
     set_tenant_context(db, str(context.tenant.id))
-    # Fills in older built-in roles stored without permissions before they are compared.
-    ensure_system_roles(db, context.tenant.id)
 
     row = db.scalar(
         select(TenantRole).where(
@@ -274,8 +254,6 @@ def update_role(
     )
     if row is None:
         raise HTTPException(status_code=404, detail="Role not found")
-    authority = authority_for(db, actor, context.membership)
-    refuse(authority.role_refusal(row))
 
     if row.code in ELEVATED_ROLE_CODES or row.is_system:
         if payload.permissions is not None:
@@ -289,11 +267,6 @@ def update_role(
                 detail="Elevated system roles cannot be deactivated",
             )
 
-    if payload.permissions is not None:
-        # An emptied older built-in role would be refilled with its full default access.
-        if not payload.permissions:
-            raise HTTPException(status_code=422, detail="Select at least one permission")
-        refuse(authority.permission_refusal(payload.permissions))
     if payload.display_name is not None:
         row.display_name = payload.display_name
     if payload.description is not None:
@@ -327,7 +300,7 @@ def update_role(
     db.commit()
     db.refresh(row)
     counts = _assignment_counts(db, context.tenant.id)
-    return role_read(row, counts.get(row.id, 0), authority)
+    return role_read(row, counts.get(row.id, 0))
 
 
 @router.delete("/{role_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -340,8 +313,6 @@ def delete_role(
     context = resolve_tenant(tenant_slug, actor, db)
     require_permission(db, context.membership, "users.manage", detail="Role management requires users.manage")
     set_tenant_context(db, str(context.tenant.id))
-    # Fills in older built-in roles stored without permissions before they are compared.
-    ensure_system_roles(db, context.tenant.id)
 
     row = db.scalar(
         select(TenantRole).where(
@@ -351,8 +322,6 @@ def delete_role(
     )
     if row is None:
         raise HTTPException(status_code=404, detail="Role not found")
-    authority = authority_for(db, actor, context.membership)
-    refuse(authority.role_refusal(row))
     if row.is_system or row.code in ELEVATED_ROLE_CODES:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

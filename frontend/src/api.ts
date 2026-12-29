@@ -1983,9 +1983,6 @@ export type StaffMember = {
   accepted_at: string | null;
   permissions?: string[];
   workforce_type?: string;
-  can_manage?: boolean;
-  can_resend?: boolean;
-  manage_note?: string | null;
 };
 
 export type StaffInviteResult = {
@@ -2000,7 +1997,6 @@ export type StaffInviteResult = {
   invite_url?: string | null;
   email_sent?: boolean;
   email_error?: string | null;
-  link_by_email_only?: boolean;
 };
 
 export type TenantRole = {
@@ -2013,8 +2009,6 @@ export type TenantRole = {
   is_elevated: boolean;
   is_active: boolean;
   assignment_count: number;
-  can_grant?: boolean;
-  grant_note?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -2023,7 +2017,6 @@ export type PermissionCatalogItem = {
   code: string;
   category: string;
   label: string;
-  can_grant?: boolean;
 };
 
 export function listPermissionCatalog(email: string): Promise<PermissionCatalogItem[]> {

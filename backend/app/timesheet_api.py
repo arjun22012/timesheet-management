@@ -10,7 +10,6 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.access_guard import login_reaches_further
 from app.config import Settings, get_settings
 from app.database import get_db, set_tenant_context
 from app.document_storage import (
@@ -1115,16 +1114,6 @@ def invite_employee(
         db.add(membership)
     elif membership.role != "WORKER":
         raise HTTPException(status_code=409, detail="Email already has a non-worker tenant role")
-    elif membership.status == MembershipStatus.DISABLED:
-        raise HTTPException(
-            status_code=409,
-            detail="This person's access was turned off. Ask a Company Admin to turn it on first.",
-        )
-    # The link sets a new password, so only the owner of an account in use may receive it.
-    link_by_email_only = membership.status == MembershipStatus.ACTIVE or (
-        not actor.is_platform_admin
-        and login_reaches_further(db, user, context.tenant.id, settings)
-    )
     setup.employee_user_id = user.id
     raw_token = secrets.token_urlsafe(32)
     invitation = Invitation(
@@ -1170,8 +1159,8 @@ def invite_employee(
     return PortalInviteResult(
         status="INVITED",
         email=user.email,
-        invitation_preview=None if link_by_email_only else delivery.preview_path,
-        invite_url=None if link_by_email_only else url,
+        invitation_preview=delivery.preview_path,
+        invite_url=url,
         email_sent=delivery.sent,
         email_error=delivery.error,
     )

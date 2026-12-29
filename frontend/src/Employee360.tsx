@@ -22,12 +22,6 @@ import { useAuth } from "./auth";
 import { permissionsForSession } from "./authSession";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { canReadPrivateDetails, PRIVATE_DETAILS_NOTE } from "./privateDetails";
-import {
-  grantableRoleOptions,
-  HIDDEN_ROLES_NOTE,
-  hidesRoles,
-  invitationNotice,
-} from "./roleAccess";
 import { showsWorkforceType, WORKFORCE_TYPE_OPTIONS } from "./workforceTypes";
 import {
   FeatureDialog,
@@ -336,7 +330,18 @@ export function Employee360() {
     enabled: Boolean(email && session?.tenantSlug) && canInvite,
   });
 
-  const roleOptions = useMemo(() => grantableRoleOptions(roles.data), [roles.data]);
+  const roleOptions = useMemo(
+    () =>
+      (roles.data ?? [])
+        .filter((item) => item.is_active)
+        .map((item) => ({
+          value: item.code,
+          label: item.is_elevated
+            ? `${item.display_name} (elevated)`
+            : `${item.display_name} (${item.permissions.length} permissions)`,
+        })),
+    [roles.data],
+  );
 
   useEffect(() => {
     if (!roleOptions.some((option) => option.value === role) && roleOptions[0]) {
@@ -408,9 +413,7 @@ export function Employee360() {
                 Invite
               </button>
             )}
-            {canInvite &&
-              person.membership?.status === "INVITED" &&
-              person.membership.can_resend !== false && (
+            {canInvite && person.membership?.status === "INVITED" && (
               <button
                 type="button"
                 disabled={resend.isPending}
@@ -529,7 +532,11 @@ export function Employee360() {
       if (inviteMethod === "password" || result.status === "ACTIVE") {
         setNotice(`Account created for ${result.email}. They can sign in with the password you set.`);
       } else {
-        setNotice(invitationNotice(result));
+        setNotice(
+          result.email_sent
+            ? `Invitation sent to ${result.email}.`
+            : `Invitation created for ${result.email}. Share the enrollment link below.`,
+        );
       }
       void queryClient.invalidateQueries({ queryKey: ["employee-360", "staff"] });
       void queryClient.invalidateQueries({ queryKey: ["staff"] });
@@ -539,7 +546,7 @@ export function Employee360() {
   const resend = useMutation({
     mutationFn: (membershipId: string) => resendStaffInvite(email, membershipId),
     onSuccess: (result) => {
-      setNotice(invitationNotice(result, true));
+      setNotice(`Invitation resent to ${result.email}.`);
       setInviteLink(result.invite_url ?? result.invitation_preview ?? null);
       void queryClient.invalidateQueries({ queryKey: ["employee-360", "staff"] });
     },
@@ -739,12 +746,7 @@ export function Employee360() {
             </label>
             <label className="field">
               <span>Role</span>
-              <select
-                value={role}
-                onChange={(event) => setRole(event.target.value)}
-                required
-                aria-describedby={hidesRoles(roles.data) ? "employee-invite-role-hint" : undefined}
-              >
+              <select value={role} onChange={(event) => setRole(event.target.value)} required>
                 {roleOptions.length === 0 && <option value="">No active roles</option>}
                 {roleOptions.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -753,11 +755,6 @@ export function Employee360() {
                 ))}
               </select>
             </label>
-            {hidesRoles(roles.data) && (
-              <small id="employee-invite-role-hint" className="field-hint form-span">
-                {HIDDEN_ROLES_NOTE}
-              </small>
-            )}
             {showsWorkforceType(role, roles.data ?? []) && (
               <label className="field">
                 <span>Type</span>
@@ -944,9 +941,7 @@ export function Employee360() {
                     Invite login
                   </button>
                 )}
-                {canInvite &&
-                  selected.membership?.status === "INVITED" &&
-                  selected.membership.can_resend !== false && (
+                {canInvite && selected.membership?.status === "INVITED" && (
                   <button
                     type="button"
                     disabled={resend.isPending}
