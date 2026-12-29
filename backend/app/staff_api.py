@@ -149,7 +149,7 @@ def _role_labels(db: Session, tenant_id: uuid.UUID) -> dict[uuid.UUID, TenantRol
     }
 
 
-def _member_permissions(
+def member_permissions(
     membership: Membership,
     roles: dict[uuid.UUID, TenantRole],
 ) -> list[str]:
@@ -162,6 +162,10 @@ def _member_permissions(
     return sorted(permissions_for_role_code(role_code))
 
 
+def member_role_label(membership: Membership, custom: TenantRole | None) -> str:
+    return custom.display_name if custom else membership.role.replace("_", " ").title()
+
+
 def _member_read(
     membership: Membership,
     user: User,
@@ -169,18 +173,17 @@ def _member_read(
 ) -> StaffMemberRead:
     custom = roles.get(membership.custom_role_id) if membership.custom_role_id else None
     role_code = custom.code if custom else membership.role
-    role_label = custom.display_name if custom else membership.role.replace("_", " ").title()
     return StaffMemberRead(
         membership_id=membership.id,
         email=user.email,
         display_name=user.display_name,
         role=membership.role,
         role_code=role_code,
-        role_label=role_label,
+        role_label=member_role_label(membership, custom),
         status=membership.status.value,
         invited_at=membership.invited_at,
         accepted_at=membership.accepted_at,
-        permissions=_member_permissions(membership, roles),
+        permissions=member_permissions(membership, roles),
         workforce_type=(membership.workforce_type or "CLIENT").upper(),
     )
 

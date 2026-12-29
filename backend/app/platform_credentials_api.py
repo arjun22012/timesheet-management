@@ -24,6 +24,7 @@ from app.models import (
     MembershipStatus,
     OutboxEvent,
     Tenant,
+    TenantRole,
     TenantStatus,
     User,
 )
@@ -33,6 +34,7 @@ from app.roles import ensure_system_roles, resolve_tenant_role
 from app.schemas import US_EIN_PATTERN, normalize_ein
 from app.security import Actor, require_platform_admin
 from app.services import reserve_slug, slug_from_ein
+from app.staff_api import member_permissions, member_role_label
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform credentials"])
 
@@ -314,6 +316,8 @@ class PlatformCredentialRead(BaseModel):
     # Newest unused link of a pending invitation; empty when there is no link to use.
     invitation_expires_at: datetime | None = None
     workforce_type: str = "CLIENT"
+    role_label: str
+    permissions: list[str]
 
 
 class PlatformCredentialCreate(BaseModel):
@@ -448,7 +452,11 @@ def _pending_link_expiry(db: Session) -> dict[tuple[uuid.UUID, str], datetime]:
 
 
 def _credential_row(
-    membership: Membership, user: User, tenant: Tenant, link_expires_at: datetime | None
+    membership: Membership,
+    user: User,
+    tenant: Tenant,
+    link_expires_at: datetime | None,
+    roles: dict[uuid.UUID, TenantRole],
 ) -> PlatformCredentialRead:
     return PlatformCredentialRead(
         membership_id=membership.id,
@@ -467,6 +475,8 @@ def _credential_row(
             link_expires_at if membership.status == MembershipStatus.INVITED else None
         ),
         workforce_type=(membership.workforce_type or "CLIENT").upper(),
+        role_label=member_role_label(membership, roles.get(membership.custom_role_id)),
+        permissions=member_permissions(membership, roles),
     )
 
 
@@ -675,8 +685,11 @@ def list_platform_credentials(
         .order_by(Tenant.slug.asc(), Membership.invited_at.desc())
     ).all()
     expiry = _pending_link_expiry(db)
+    roles = {role.id: role for role in db.scalars(select(TenantRole))}
     return [
-        _credential_row(membership, user, tenant, expiry.get((tenant.id, user.email.lower())))
+        _credential_row(
+            membership, user, tenant, expiry.get((tenant.id, user.email.lower())), roles
+        )
         for membership, user, tenant in rows
     ]
 
