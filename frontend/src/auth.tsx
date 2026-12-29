@@ -12,6 +12,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, NavLink, useLocation, useNavigate, useParams } from "react-router";
 
 import {
+  ApiError,
+  ConnectionError,
   forgotPassword,
   listMemberships,
   login,
@@ -33,6 +35,7 @@ import {
 } from "./authSession";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { PublicReturn } from "./PublicReturn";
+import { useServerConnection, type ConnectionState } from "./serverConnection";
 
 export { navItemsForSession };
 
@@ -205,6 +208,18 @@ export function RequireAuth({
   return children;
 }
 
+function submitLabel(
+  pending: boolean,
+  state: ConnectionState | null,
+  connectionFailed: boolean,
+  busy: string,
+  idle: string,
+): string {
+  if (!pending) return connectionFailed ? "Try again" : idle;
+  if (state === "offline") return "Waiting for internet…";
+  return state === "connecting" ? "Connecting…" : busy;
+}
+
 function LoginForm() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -213,6 +228,8 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [connectionFailed, setConnectionFailed] = useState(false);
+  const connection = useServerConnection();
 
   const params = new URLSearchParams(location.search);
   const next = params.get("next");
@@ -226,10 +243,14 @@ function LoginForm() {
     event.preventDefault();
     setPending(true);
     setError(null);
+    setConnectionFailed(false);
     try {
-      const active = await loginWithPassword(email, password);
+      const active = await connection.run(() => loginWithPassword(email, password), {
+        retryOnce: true,
+      });
       navigate(next || PERSONA_HOME[active.persona], { replace: true });
     } catch (err) {
+      setConnectionFailed(err instanceof ConnectionError);
       setError(err instanceof Error ? err.message : "Sign-in failed");
     } finally {
       setPending(false);
@@ -252,6 +273,7 @@ function LoginForm() {
             inputMode="email"
             autoComplete="username"
             required
+            readOnly={pending}
             aria-label="Work email"
           />
         </label>
@@ -263,13 +285,15 @@ function LoginForm() {
             type="password"
             autoComplete="current-password"
             required
+            readOnly={pending}
             minLength={8}
             aria-label="Password"
           />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
+        {connection.note && <p className="connection-note" role="status">{connection.note}</p>}
         <button type="submit" disabled={pending}>
-          {pending ? "Signing in…" : "Sign in"}
+          {submitLabel(pending, connection.state, connectionFailed, "Signing in…", "Sign in")}
         </button>
         <p className="login-switch">
           <Link to="/forgot-password">Forgot password?</Link>
@@ -296,6 +320,8 @@ export function ForgotPasswordPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [connectionFailed, setConnectionFailed] = useState(false);
+  const connection = useServerConnection();
 
   if (session) {
     return <Navigate to={PERSONA_HOME[session.persona]} replace />;
@@ -305,11 +331,14 @@ export function ForgotPasswordPage() {
     event.preventDefault();
     setPending(true);
     setError(null);
+    setConnectionFailed(false);
     setMessage(null);
     try {
-      const result = await forgotPassword(email);
+      // Not repeated automatically: a lost reply would mean a second email that cancels the first link.
+      const result = await connection.run(() => forgotPassword(email), { retryOnce: false });
       setMessage(result.message);
     } catch (err) {
+      setConnectionFailed(err instanceof ConnectionError);
       setError(err instanceof Error ? err.message : "Could not start password reset");
     } finally {
       setPending(false);
@@ -331,13 +360,15 @@ export function ForgotPasswordPage() {
             type="email"
             autoComplete="username"
             required
+            readOnly={pending}
             aria-label="Work email"
           />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
+        {connection.note && <p className="connection-note" role="status">{connection.note}</p>}
         {message && <p className="success-note" role="status">{message}</p>}
         <button type="submit" disabled={pending || !email.includes("@")}>
-          {pending ? "Sending…" : "Send reset link"}
+          {submitLabel(pending, connection.state, connectionFailed, "Sending…", "Send reset link")}
         </button>
         <p className="login-switch">
           <Link to="/login">Back to sign in</Link>
@@ -355,6 +386,8 @@ export function ResetPasswordPage() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [connectionFailed, setConnectionFailed] = useState(false);
+  const connection = useServerConnection();
 
   useEffect(() => {
     if (session) {
@@ -379,8 +412,12 @@ export function ResetPasswordPage() {
     }
     setPending(true);
     setError(null);
+    setConnectionFailed(false);
     try {
-      const result = await resetPassword({ token, password });
+      // Not repeated automatically: the link works once, so a repeat after a lost reply would fail.
+      const result = await connection.run(() => resetPassword({ token, password }), {
+        retryOnce: false,
+      });
       const permissions = result.permissions ?? [];
       const nextSession: AuthSession = {
         email: result.email,
@@ -401,6 +438,14 @@ export function ResetPasswordPage() {
       setAuthSession(nextSession);
       navigate(PERSONA_HOME[nextSession.persona], { replace: true });
     } catch (err) {
+      setConnectionFailed(err instanceof ConnectionError);
+      if (connectionFailed && err instanceof ApiError && err.status === 404) {
+        setError(
+          "This link no longer works. Your new password may already be saved, so try signing in with it. " +
+            "If that fails, ask for a new link.",
+        );
+        return;
+      }
       setError(err instanceof Error ? err.message : "Could not reset password");
     } finally {
       setPending(false);
@@ -422,6 +467,7 @@ export function ResetPasswordPage() {
             type="password"
             autoComplete="new-password"
             required
+            readOnly={pending}
             minLength={8}
             aria-label="New password"
             aria-describedby="reset-password-hint"
@@ -438,13 +484,15 @@ export function ResetPasswordPage() {
             type="password"
             autoComplete="new-password"
             required
+            readOnly={pending}
             minLength={8}
             aria-label="Confirm password"
           />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
+        {connection.note && <p className="connection-note" role="status">{connection.note}</p>}
         <button type="submit" disabled={pending}>
-          {pending ? "Saving…" : "Save password"}
+          {submitLabel(pending, connection.state, connectionFailed, "Saving…", "Save password")}
         </button>
         <p className="login-switch">
           <Link to="/login">Back to sign in</Link>
