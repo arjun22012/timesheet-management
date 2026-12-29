@@ -668,7 +668,6 @@ function AppRoutes() {
               "employee",
               "timesheet_reviewer",
               "accounts",
-              "platform_admin",
             ]}
           >
             <Profile />
