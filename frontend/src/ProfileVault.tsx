@@ -15,31 +15,9 @@ import {
   type VaultDocument,
 } from "./api";
 import { FeatureDialog } from "./FeatureWorkspace";
+import { formatIsoDateUsa, formatTimestampDateUsa } from "./format";
 import { PRIVATE_DETAILS_NOTE } from "./privateDetails";
 import { uploadSizeError } from "./uploadLimits";
-
-function formatUsDate(value?: string | null): string {
-  if (!value) return "—";
-  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  if (iso) return `${iso[2]}/${iso[3]}/${iso[1]}`;
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleDateString("en-US", {
-    month: "2-digit",
-    day: "2-digit",
-    year: "numeric",
-    timeZone: "America/New_York",
-  });
-}
-
-function todayUsDate(): string {
-  return new Date().toLocaleDateString("en-US", {
-    month: "2-digit",
-    day: "2-digit",
-    year: "numeric",
-    timeZone: "America/New_York",
-  });
-}
 
 function PdfCanvasPreview({ url, label }: { url: string; label: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -135,7 +113,7 @@ function VaultPreview({
   }
   return (
     <div className="vault-preview-file">
-      <span>{document.original_filename}</span>
+      <span className="file-name">{document.original_filename}</span>
       <span className="muted">{preview.mime}</span>
     </div>
   );
@@ -266,9 +244,15 @@ export function ProfileVault({
                     )}
                   </td>
                   <td>{document.document_type}</td>
-                  <td>{formatUsDate(document.uploaded_at)}</td>
+                  <td>{formatTimestampDateUsa(document.uploaded_at)}</td>
                   <td>{document.uploaded_by_name}</td>
-                  <td>{document.restricted ? "Hidden" : formatUsDate(document.expiry_date)}</td>
+                  <td>
+                    {document.restricted
+                      ? "Hidden"
+                      : document.expiry_date
+                        ? formatIsoDateUsa(document.expiry_date)
+                        : "—"}
+                  </td>
                   <td>
                     {document.restricted ? (
                       <span className="muted">Not available</span>
@@ -338,7 +322,7 @@ export function ProfileVault({
           )}
           <label className="field">
             <span>Date uploaded</span>
-            <input value={todayUsDate()} readOnly />
+            <input value={formatTimestampDateUsa(new Date())} readOnly />
           </label>
           <label className="field">
             <span>Uploaded by</span>

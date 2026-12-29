@@ -20,6 +20,23 @@ export function formatDateTime(value: string | Date): string {
   });
 }
 
+/**
+ * The New York calendar date of a saved moment, such as an upload, as MM/DD/YYYY.
+ * For calendar dates (expiry, period, entry) use formatIsoDateUsa, which never shifts the day.
+ */
+export function formatTimestampDateUsa(value: string | Date): string {
+  // The server saves UTC; without a zone the browser would read it as local time.
+  const hasZone = typeof value !== "string" || /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
+  const date = new Date(hasZone ? value : `${value}Z`);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return formatDate(date, {
+    month: "2-digit",
+    day: "2-digit",
+    year: "numeric",
+    timeZone: "America/New_York",
+  });
+}
+
 export function formatMoney(minor: number, currency = "USD"): string {
   return new Intl.NumberFormat(APP_LOCALE, { style: "currency", currency }).format(minor / 100);
 }

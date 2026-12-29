@@ -10,6 +10,7 @@ import {
   type ExcelTimesheet,
   type InhouseStudent,
 } from "./api";
+import { formatTimestampDateUsa } from "./format";
 import { workforceTypeLabel } from "./workforceTypes";
 
 export function ExcelTemplateCard() {
@@ -43,10 +44,9 @@ export function ExcelTemplateCard() {
       )}
       {template.isSuccess &&
         (template.data ? (
-          <p>
+          <p className="file-name">
             Current template: {template.data.original_filename} (
-            {new Date(template.data.uploaded_at).toLocaleDateString("en-US")}). A new upload
-            replaces it.
+            {formatTimestampDateUsa(template.data.uploaded_at)}). A new upload replaces it.
           </p>
         ) : (
           <p>

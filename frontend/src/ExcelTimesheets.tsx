@@ -157,7 +157,7 @@ export function ExcelTimesheets() {
           <h3>
             {sheet.period_start} – {sheet.period_end}
           </h3>
-          <p>{sheet.original_filename}</p>
+          <p className="file-name">{sheet.original_filename}</p>
           <ScannedTable sheet={sheet} />
         </article>
       ))}

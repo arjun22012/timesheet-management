@@ -33,6 +33,7 @@ import {
   formatFeatureCode,
   type FeatureTile,
 } from "./FeatureWorkspace";
+import { formatTimestampDateUsa } from "./format";
 import { PRIVATE_DETAILS_NOTE } from "./privateDetails";
 import { uploadSizeError } from "./uploadLimits";
 
@@ -526,7 +527,7 @@ export function DocumentRepository() {
                 </div>
                 <div>
                   <dt>Uploaded</dt>
-                  <dd>{formatGovernDate(selectedDocument.uploaded_at)}</dd>
+                  <dd>{formatTimestampDateUsa(selectedDocument.uploaded_at)}</dd>
                 </div>
                 <div className="is-wide">
                   <dt>Description</dt>
@@ -571,7 +572,7 @@ export function DocumentRepository() {
               {versions.data && versions.data.length > 0 ? (
                 <ul className="govern-plain-list">
                   {versions.data.map((item) => (
-                    <li key={item.id}>
+                    <li key={item.id} className="file-name">
                       Version {item.version_number}: {item.original_filename}
                     </li>
                   ))}
