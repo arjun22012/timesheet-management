@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.access_guard import UNLIMITED
 from app.config import Settings, get_settings
 from app.database import get_db, set_tenant_context
 from app.excel_timesheet import EXCEL_WORKFORCE_TYPES
@@ -98,7 +99,12 @@ def invite_company_user(
 ) -> StaffInviteResult:
     tenant = _active_tenant(db, tenant_id)
     return create_staff_invitation(
-        db, tenant=tenant, actor=actor, payload=payload, settings=settings
+        db,
+        tenant=tenant,
+        actor=actor,
+        authority=UNLIMITED,
+        payload=payload,
+        settings=settings,
     )
 
 

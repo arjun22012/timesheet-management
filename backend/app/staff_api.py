@@ -12,6 +12,12 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.access_guard import (
+    Authority,
+    authority_for,
+    login_reaches_further,
+    refuse,
+)
 from app.config import Settings, get_settings
 from app.database import get_db, set_tenant_context
 from app.mail import Mail, Mailer
@@ -30,6 +36,7 @@ from app.permissions import (
     ELEVATED_PERMISSIONS,
     ELEVATED_ROLE_CODES,
     effective_membership_role,
+    has_permission,
     permissions_for_role_code,
     permissions_for_tenant_role,
     require_any_permission,
@@ -84,6 +91,9 @@ class StaffMemberRead(BaseModel):
     accepted_at: datetime | None
     permissions: list[str] = Field(default_factory=list)
     workforce_type: str = "CLIENT"
+    can_manage: bool = True
+    can_resend: bool = True
+    manage_note: str | None = None
 
 
 class StaffInviteResult(BaseModel):
@@ -98,6 +108,7 @@ class StaffInviteResult(BaseModel):
     invite_url: str | None = None
     email_sent: bool = True
     email_error: str | None = None
+    link_by_email_only: bool = False
 
 
 class StaffUpdateRequest(BaseModel):
@@ -164,7 +175,11 @@ def _member_read(
     membership: Membership,
     user: User,
     roles: dict[uuid.UUID, TenantRole],
+    *,
+    db: Session,
+    authority: Authority,
 ) -> StaffMemberRead:
+    manage_note = authority.person_refusal(db, membership)
     custom = roles.get(membership.custom_role_id) if membership.custom_role_id else None
     role_code = custom.code if custom else membership.role
     role_label = custom.display_name if custom else membership.role.replace("_", " ").title()
@@ -180,6 +195,9 @@ def _member_read(
         accepted_at=membership.accepted_at,
         permissions=_member_permissions(membership, roles),
         workforce_type=(membership.workforce_type or "CLIENT").upper(),
+        can_manage=manage_note is None,
+        can_resend=authority.activation_refusal(db, membership) is None,
+        manage_note=manage_note,
     )
 
 
@@ -201,6 +219,24 @@ def _active_elevated_count(
     if exclude_membership_id is not None:
         query = query.where(Membership.id != exclude_membership_id)
     return int(db.scalar(query) or 0)
+
+
+def _role_code(db: Session, membership: Membership) -> str:
+    role = db.get(TenantRole, membership.custom_role_id) if membership.custom_role_id else None
+    # Built-in admin roles win over a linked role, as they do when access is worked out.
+    if role is None or membership.role in ELEVATED_ROLE_CODES:
+        return membership.role
+    return role.code
+
+
+def _lets_in(membership: Membership, payload: StaffUpdateRequest) -> bool:
+    if membership.status == MembershipStatus.INVITED and payload.password is not None:
+        return True
+    return payload.status not in (
+        None,
+        membership.status.value,
+        MembershipStatus.DISABLED.value,
+    )
 
 
 def _assign_role(db: Session, tenant_id: uuid.UUID, role_code: str) -> TenantRole:
@@ -232,7 +268,17 @@ def list_staff(
         .where(Membership.tenant_id == context.tenant.id)
         .order_by(Membership.invited_at.desc())
     ).all()
-    return [_member_read(membership, user, roles) for membership, user in rows]
+    authority = authority_for(db, actor, context.membership)
+    can_manage_users = has_permission(db, context.membership, "users.manage")
+    people = [
+        _member_read(membership, user, roles, db=db, authority=authority)
+        for membership, user in rows
+    ]
+    if not can_manage_users:
+        for person in people:
+            person.can_manage = False
+            person.can_resend = False
+    return people
 
 
 @router.post("/invitations", response_model=StaffInviteResult, status_code=status.HTTP_201_CREATED)
@@ -251,7 +297,12 @@ def invite_staff(
         detail="User management requires users.manage permission",
     )
     return create_staff_invitation(
-        db, tenant=context.tenant, actor=actor, payload=payload, settings=settings
+        db,
+        tenant=context.tenant,
+        actor=actor,
+        authority=authority_for(db, actor, context.membership),
+        payload=payload,
+        settings=settings,
     )
 
 
@@ -260,12 +311,14 @@ def create_staff_invitation(
     *,
     tenant: Tenant,
     actor: Actor,
+    authority: Authority,
     payload: StaffInviteRequest,
     settings: Settings,
 ) -> StaffInviteResult:
     """Invite or create one company user. Callers must authorize the actor first."""
     set_tenant_context(db, str(tenant.id))
     tenant_role = _assign_role(db, tenant.id, payload.role)
+    refuse(authority.role_refusal(tenant_role))
     membership_role = effective_membership_role(tenant_role)
     workforce_type = "CLIENT"
     if membership_role not in ELEVATED_ROLE_CODES:
@@ -285,7 +338,10 @@ def create_staff_invitation(
         user = User(email=payload.email, display_name=payload.display_name)
         db.add(user)
         db.flush()
-    else:
+    link_by_email_only = not actor.is_platform_admin and login_reaches_further(
+        db, user, tenant.id, settings
+    )
+    if not link_by_email_only:
         user.display_name = payload.display_name
 
     membership = db.scalar(
@@ -319,11 +375,11 @@ def create_staff_invitation(
         db.flush()
 
     if payload.password:
-        if user.password_hash:
+        if user.password_hash or link_by_email_only:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
-                    "This email already has a password. "
+                    "This email already has a GFT Connect account. "
                     "Send an invitation link instead."
                 ),
             )
@@ -422,10 +478,11 @@ def create_staff_invitation(
         role_label=tenant_role.display_name,
         status=membership.status.value,
         workforce_type=membership.workforce_type or "CLIENT",
-        invitation_preview=delivery.preview_path,
-        invite_url=invite_url,
+        invitation_preview=None if link_by_email_only else delivery.preview_path,
+        invite_url=None if link_by_email_only else invite_url,
         email_sent=delivery.sent,
         email_error=delivery.error,
+        link_by_email_only=link_by_email_only,
     )
 
 
@@ -436,6 +493,7 @@ def update_staff_member(
     payload: StaffUpdateRequest,
     actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> StaffMemberRead:
     context = resolve_tenant(tenant_slug, actor, db)
     require_permission(
@@ -458,10 +516,31 @@ def update_staff_member(
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
 
+    authority = authority_for(db, actor, context.membership)
+    refuse(authority.person_refusal(db, membership))
+    tenant_role = None
+    if payload.role is not None and payload.role != _role_code(db, membership):
+        tenant_role = _assign_role(db, context.tenant.id, payload.role)
+        refuse(authority.role_refusal(tenant_role))
+    elif _lets_in(membership, payload):
+        refuse(authority.activation_refusal(db, membership))
+    if (
+        payload.password is not None
+        and user.id != actor.user.id
+        and not actor.is_platform_admin
+        and login_reaches_further(db, user, context.tenant.id, settings)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "This person also uses this login outside your company, so you can't set "
+                "their password. Ask them to use Forgot password."
+            ),
+        )
+
     if payload.display_name is not None:
         user.display_name = payload.display_name
-    if payload.role is not None:
-        tenant_role = _assign_role(db, context.tenant.id, payload.role)
+    if tenant_role is not None:
         next_role = effective_membership_role(tenant_role)
         if (
             membership.status == MembershipStatus.ACTIVE
@@ -534,7 +613,7 @@ def update_staff_member(
     db.refresh(membership)
     db.refresh(user)
     roles = _role_labels(db, context.tenant.id)
-    return _member_read(membership, user, roles)
+    return _member_read(membership, user, roles, db=db, authority=authority)
 
 
 @router.post("/{membership_id}/resend", response_model=StaffInviteResult)
@@ -570,6 +649,11 @@ def resend_staff_invite(
     user = db.get(User, membership.user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
+    authority = authority_for(db, actor, context.membership)
+    refuse(authority.activation_refusal(db, membership))
+    link_by_email_only = not actor.is_platform_admin and login_reaches_further(
+        db, user, context.tenant.id, settings
+    )
 
     roles = _role_labels(db, context.tenant.id)
     custom = roles.get(membership.custom_role_id) if membership.custom_role_id else None
@@ -654,8 +738,9 @@ def resend_staff_invite(
         role_code=role_code,
         role_label=role_label,
         status=membership.status.value,
-        invitation_preview=delivery.preview_path,
-        invite_url=invite_url,
+        invitation_preview=None if link_by_email_only else delivery.preview_path,
+        invite_url=None if link_by_email_only else invite_url,
         email_sent=delivery.sent,
         email_error=delivery.error,
+        link_by_email_only=link_by_email_only,
     )

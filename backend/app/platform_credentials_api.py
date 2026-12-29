@@ -110,12 +110,15 @@ def _ensure_email_available(
     email: str,
     *,
     for_user_id: uuid.UUID,
+    settings: Settings,
 ) -> None:
     """Block only real collisions; reclaim orphaned login rows that still hold the address."""
     conflict = _find_email_owner(db, email, exclude_user_id=for_user_id)
     if conflict is None:
         return
-    if _user_membership_count(db, conflict.id) == 0:
+    # Releasing the superadmin login would recreate it with the password on the host.
+    is_platform_login = conflict.email.lower() in settings.admin_email_set
+    if not is_platform_login and _user_membership_count(db, conflict.id) == 0:
         _release_login_email(conflict)
         db.flush()
         return
@@ -819,7 +822,15 @@ def update_platform_credential(
     if payload.display_name is not None:
         user.display_name = payload.display_name
     if payload.email is not None and not _emails_equal(payload.email, user.email):
-        _ensure_email_available(db, payload.email, for_user_id=user.id)
+        if user.email.lower() in settings.admin_email_set:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "This is a superadmin login. "
+                    "Its email is set on the server and can't be changed here."
+                ),
+            )
+        _ensure_email_available(db, payload.email, for_user_id=user.id, settings=settings)
         # Stale invite tokens still point at the prior address and break accept/login.
         _revoke_pending_invitations(db, tenant.id, previous_email, payload.email)
         user.email = payload.email.strip().lower()
@@ -1005,7 +1016,7 @@ def delete_platform_credential(
     for excel_row in excel_rows:
         db.delete(excel_row)
     db.delete(membership)
-    if not remaining:
+    if not remaining and user.email.lower() not in settings.admin_email_set:
         # Free the unique email so another credential can reuse the address.
         _release_login_email(user)
 

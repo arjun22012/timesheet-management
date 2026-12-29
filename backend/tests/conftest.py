@@ -23,6 +23,13 @@ from app.database import Base, build_engine, get_db
 from app.main import app
 from app.models import User
 from app.passwords import hash_password
+from app.rate_limit import forgot_password_limiter, login_limiter
+
+
+@pytest.fixture(autouse=True)
+def _fresh_sign_in_limits() -> None:
+    login_limiter._hits.clear()
+    forgot_password_limiter._hits.clear()
 
 
 @pytest.fixture

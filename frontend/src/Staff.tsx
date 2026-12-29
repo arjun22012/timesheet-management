@@ -12,12 +12,19 @@ import {
   resendStaffInvite,
   updateStaffMember,
   updateTenantRole,
+  type PermissionCatalogItem,
   type StaffMember,
   type TenantRole,
 } from "./api";
 import { useAuth } from "./auth";
 import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
+import {
+  grantableRoleOptions,
+  HIDDEN_ROLES_NOTE,
+  hidesRoles,
+  invitationNotice,
+} from "./roleAccess";
 import { showsWorkforceType, WORKFORCE_TYPE_OPTIONS } from "./workforceTypes";
 
 type DraftColumn = {
@@ -39,19 +46,10 @@ function formatStatus(status: string): string {
     .join(" ");
 }
 
-function roleOptions(roles: TenantRole[] | undefined) {
-  return (roles ?? [])
-    .filter((role) => role.is_active)
-    .map((role) => ({
-      value: role.code,
-      label: role.is_elevated
-        ? `${role.display_name} (elevated)`
-        : `${role.display_name} (${role.permissions.length} permissions)`,
-    }));
-}
+const PERMISSION_LOCKED_NOTE = "Your own role can't give this access.";
 
-function groupByCategory(items: Array<{ code: string; category: string; label: string }>) {
-  const groups = new Map<string, Array<{ code: string; category: string; label: string }>>();
+function groupByCategory(items: PermissionCatalogItem[]) {
+  const groups = new Map<string, PermissionCatalogItem[]>();
   for (const item of items) {
     const list = groups.get(item.category) ?? [];
     list.push(item);
@@ -138,7 +136,13 @@ export function Staff() {
     enabled: Boolean(email && session?.tenantSlug) && needCatalog,
   });
 
-  const options = roleOptions(roles.data);
+  const options = useMemo(() => grantableRoleOptions(roles.data), [roles.data]);
+  const editingRole = editing ? editing.role_code || editing.role : undefined;
+  const editOptions = useMemo(
+    () => grantableRoleOptions(roles.data, editingRole),
+    [roles.data, editingRole],
+  );
+  const someRolesHidden = hidesRoles(roles.data);
   const catalogGroups = useMemo(
     () => groupByCategory(catalog.data ?? []),
     [catalog.data],
@@ -223,12 +227,8 @@ export function Staff() {
       setInviteLink(result.invite_url ?? null);
       if (inviteMethod === "password" || result.status === "ACTIVE") {
         setNotice(`Account created for ${result.email}. They can sign in with the password you set.`);
-      } else if (result.email_sent === false) {
-        setNotice(
-          `Invitation created for ${result.email}, but email was not delivered. Share the enrollment link below (copy, email, or WhatsApp).`,
-        );
       } else {
-        setNotice(`Invitation sent to ${result.email}.`);
+        setNotice(invitationNotice(result));
       }
       queryClient.invalidateQueries({ queryKey: ["staff", email, session?.tenantSlug] });
     },
@@ -239,13 +239,7 @@ export function Staff() {
     onSuccess: (result) => {
       setLastInviteEmail(result.email);
       setInviteLink(result.invite_url ?? null);
-      if (result.email_sent === false) {
-        setNotice(
-          `Invitation renewed for ${result.email}, but email was not delivered. Share the enrollment link below (copy, email, or WhatsApp).`,
-        );
-      } else {
-        setNotice(`Invitation resent to ${result.email}.`);
-      }
+      setNotice(invitationNotice(result, true));
       queryClient.invalidateQueries({ queryKey: ["staff", email, session?.tenantSlug] });
     },
   });
@@ -560,6 +554,7 @@ export function Staff() {
                                 setMatrixError(null);
                               }}
                               aria-label={`Display name for ${item.code}`}
+                              disabled={item.can_grant === false}
                             />
                           </label>
                           <div className="role-matrix-role-meta">
@@ -569,6 +564,9 @@ export function Staff() {
                             {", "}
                             {item.assignment_count} assigned
                           </div>
+                          {item.can_grant === false && item.grant_note && (
+                            <div className="role-matrix-role-meta">{item.grant_note}</div>
+                          )}
                           <div className="role-matrix-role-actions">
                             <button
                               type="button"
@@ -581,7 +579,7 @@ export function Staff() {
                             <button
                               type="button"
                               className="ghost-ink"
-                              disabled={toggleRole.isPending}
+                              disabled={toggleRole.isPending || item.can_grant === false}
                               onClick={() => toggleRole.mutate(item)}
                             >
                               {item.is_active ? "Deactivate" : "Activate"}
@@ -589,11 +587,17 @@ export function Staff() {
                             <button
                               type="button"
                               className="ghost-ink"
-                              disabled={removeRole.isPending || item.assignment_count > 0}
+                              disabled={
+                                removeRole.isPending ||
+                                item.assignment_count > 0 ||
+                                item.can_grant === false
+                              }
                               title={
-                                item.assignment_count > 0
-                                  ? "Reassign users before deleting"
-                                  : "Delete role"
+                                item.can_grant === false
+                                  ? (item.grant_note ?? undefined)
+                                  : item.assignment_count > 0
+                                    ? "Reassign users before deleting"
+                                    : "Delete role"
                               }
                               onClick={() =>
                                 setRolePendingDelete({
@@ -683,6 +687,9 @@ export function Staff() {
                             <th scope="row" className="role-matrix-feature">
                               <span className="permission-label">{perm.label}</span>
                               <code className="permission-code">{perm.code}</code>
+                              {perm.can_grant === false && (
+                                <small className="field-hint">{PERMISSION_LOCKED_NOTE}</small>
+                              )}
                             </th>
                             {elevatedRoles.map((item) => {
                               const checked = item.permissions.includes(perm.code);
@@ -705,6 +712,7 @@ export function Staff() {
                                   <input
                                     type="checkbox"
                                     checked={checked}
+                                    disabled={item.can_grant === false || perm.can_grant === false}
                                     onChange={() => toggleExistingPermission(item.id, perm.code)}
                                     aria-label={`${displayNameForRole(item)}: ${perm.label}`}
                                   />
@@ -716,6 +724,7 @@ export function Staff() {
                                 <input
                                   type="checkbox"
                                   checked={column.permissions.includes(perm.code)}
+                                  disabled={perm.can_grant === false}
                                   onChange={() => toggleDraftPermission(column.key, perm.code)}
                                   aria-label={`${column.displayName || "New role"}: ${perm.label}`}
                                 />
@@ -817,7 +826,12 @@ export function Staff() {
               </label>
               <label className="field">
                 <span>Role</span>
-                <select value={role} onChange={(event) => setRole(event.target.value)} required>
+                <select
+                  value={role}
+                  onChange={(event) => setRole(event.target.value)}
+                  required
+                  aria-describedby={someRolesHidden ? "invite-role-hint" : undefined}
+                >
                   {options.length === 0 && <option value="">No active roles</option>}
                   {options.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -826,6 +840,11 @@ export function Staff() {
                   ))}
                 </select>
               </label>
+              {someRolesHidden && (
+                <small id="invite-role-hint" className="field-hint form-span">
+                  {HIDDEN_ROLES_NOTE}
+                </small>
+              )}
               {showsWorkforceType(role, roles.data ?? []) && (
                 <label className="field">
                   <span>Type</span>
@@ -1005,14 +1024,16 @@ export function Staff() {
                             >
                               Profile
                             </Link>
-                            <button
-                              type="button"
-                              className="ghost-ink"
-                              onClick={() => startEdit(member)}
-                            >
-                              Edit
-                            </button>
-                            {member.status === "INVITED" && (
+                            {member.can_manage !== false && (
+                              <button
+                                type="button"
+                                className="ghost-ink"
+                                onClick={() => startEdit(member)}
+                              >
+                                Edit
+                              </button>
+                            )}
+                            {member.status === "INVITED" && member.can_resend !== false && (
                               <button
                                 type="button"
                                 disabled={resend.isPending}
@@ -1025,6 +1046,9 @@ export function Staff() {
                               </button>
                             )}
                           </div>
+                          {member.can_manage === false && member.manage_note && (
+                            <small className="field-hint">{member.manage_note}</small>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -1067,14 +1091,23 @@ export function Staff() {
                 </label>
                 <label className="field">
                   <span>Role</span>
-                  <select value={editRole} onChange={(event) => setEditRole(event.target.value)}>
-                    {options.map((option) => (
+                  <select
+                    value={editRole}
+                    onChange={(event) => setEditRole(event.target.value)}
+                    aria-describedby={someRolesHidden ? "edit-role-hint" : undefined}
+                  >
+                    {editOptions.map((option) => (
                       <option key={option.value} value={option.value}>
                         {option.label}
                       </option>
                     ))}
                   </select>
                 </label>
+                {someRolesHidden && (
+                  <small id="edit-role-hint" className="field-hint form-span">
+                    {HIDDEN_ROLES_NOTE}
+                  </small>
+                )}
                 <label className="field">
                   <span>Status</span>
                   <select

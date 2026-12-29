@@ -159,6 +159,8 @@ def test_forgot_and_reset_password(client: TestClient, engine: Engine, tmp_path)
         json={"email": "admin@gftconnect.com", "password": "NewAdminPass-2026!"},
     )
     assert fresh.status_code == 200
+    # Loading the sign-in page used to put the host password back.
+    assert client.get("/api/v1/auth/status").status_code == 200
 
     with testing_session() as db:
         admin = db.scalar(select(User).where(User.email == "admin@gftconnect.com"))

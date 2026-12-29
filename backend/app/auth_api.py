@@ -9,12 +9,14 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.mail import Mail, Mailer
 from app.models import (
+    IdempotencyKey,
     Membership,
     MembershipStatus,
     PasswordResetToken,
@@ -129,6 +131,63 @@ def _memberships_for(user: User, db: Session) -> list[MembershipSummary]:
     ]
 
 
+HOST_PASSWORD_OPERATION = "super_admin.host_password"
+
+
+def _host_password_key(user: User, settings: Settings) -> str:
+    """Slow, salted fingerprint, so the stored record can't be used to guess the password."""
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        settings.super_admin_password.encode("utf-8"),
+        f"{HOST_PASSWORD_OPERATION}:{user.id}".encode("utf-8"),
+        390_000,
+    ).hex()
+
+
+def _expire_reset_links(db: Session, user: User) -> None:
+    now = datetime.now(UTC)
+    for row in db.scalars(
+        select(PasswordResetToken).where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+        )
+    ).all():
+        row.used_at = now
+
+
+def _apply_host_password(db: Session, user: User, settings: Settings) -> bool:
+    """Apply each WORKFORCE_SUPER_ADMIN_PASSWORD value once, so later resets last.
+
+    A value that was never used before is the owner's way back in. The first run on an
+    existing account only records the value, because the stored password is the current one.
+    Returns whether anything changed.
+    """
+    key = _host_password_key(user, settings)
+    used = set(
+        db.scalars(
+            select(IdempotencyKey.key).where(
+                IdempotencyKey.actor_id == user.id,
+                IdempotencyKey.operation == HOST_PASSWORD_OPERATION,
+            )
+        ).all()
+    )
+    if key in used and user.password_hash:
+        return False
+    if used or not user.password_hash:
+        user.password_hash = hash_password(settings.super_admin_password)
+        _expire_reset_links(db, user)
+    if key not in used:
+        db.add(
+            IdempotencyKey(
+                actor_id=user.id,
+                operation=HOST_PASSWORD_OPERATION,
+                key=key,
+                resource_id=str(user.id),
+            )
+        )
+    return True
+
+
 def ensure_super_admin(db: Session, settings: Settings) -> User:
     email = settings.super_admin_email.strip().lower()
     user = db.scalar(select(User).where(User.email == email))
@@ -136,20 +195,11 @@ def ensure_super_admin(db: Session, settings: Settings) -> User:
         user = User(
             email=email,
             display_name=settings.super_admin_name,
-            password_hash=hash_password(settings.super_admin_password),
             email_verified=True,
         )
         db.add(user)
-        db.commit()
-        db.refresh(user)
-        return user
-    # Keep the bootstrap super-admin password in sync with WORKFORCE_SUPER_ADMIN_PASSWORD.
-    changed = False
-    if not user.password_hash or not verify_password(
-        settings.super_admin_password, user.password_hash
-    ):
-        user.password_hash = hash_password(settings.super_admin_password)
-        changed = True
+        db.flush()
+    changed = _apply_host_password(db, user, settings)
     if not user.display_name:
         user.display_name = settings.super_admin_name
         changed = True
@@ -157,7 +207,12 @@ def ensure_super_admin(db: Session, settings: Settings) -> User:
         user.email_verified = True
         changed = True
     if changed:
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            # Another request recorded the same value first.
+            db.rollback()
+            return db.scalars(select(User).where(User.email == email)).one()
         db.refresh(user)
     return user
 
@@ -313,16 +368,7 @@ def forgot_password(
         return {"status": "ok", "message": message}
 
     now = datetime.now(UTC)
-    pending = list(
-        db.scalars(
-            select(PasswordResetToken).where(
-                PasswordResetToken.user_id == user.id,
-                PasswordResetToken.used_at.is_(None),
-            )
-        ).all()
-    )
-    for row in pending:
-        row.used_at = now
+    _expire_reset_links(db, user)
 
     raw_token = secrets.token_urlsafe(32)
     db.add(

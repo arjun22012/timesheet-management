@@ -190,13 +190,24 @@ def test_operations_manager_can_list_staff_but_not_invite(
 def test_non_admin_cannot_invite_staff(client: TestClient, tmp_path: Path) -> None:
     slug, admin_token = _active_company(client, "Gate Co", "gate.admin@example.com")
     admin_headers_auth = {"Authorization": f"Bearer {admin_token}"}
+    # New companies have no built-in Worker role, so the admin creates one to assign.
+    role = client.post(
+        f"/api/v1/t/{slug}/roles",
+        headers=admin_headers_auth,
+        json={
+            "code": "TIMESHEET_WORKER",
+            "display_name": "Timesheet Worker",
+            "permissions": ["timesheets.read", "timesheets.fill"],
+        },
+    )
+    assert role.status_code == 201, role.text
     invite = client.post(
         f"/api/v1/t/{slug}/staff/invitations",
         headers=admin_headers_auth,
         json={
             "email": "worker.only@example.com",
             "display_name": "Worker Only",
-            "role": "WORKER",
+            "role": "TIMESHEET_WORKER",
         },
     )
     assert invite.status_code == 201
@@ -217,7 +228,7 @@ def test_non_admin_cannot_invite_staff(client: TestClient, tmp_path: Path) -> No
         json={
             "email": "another@example.com",
             "display_name": "Another",
-            "role": "FINANCE_MANAGER",
+            "role": "TIMESHEET_WORKER",
         },
     )
     assert denied.status_code == 403

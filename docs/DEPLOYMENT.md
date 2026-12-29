@@ -85,8 +85,11 @@ then choose **Deploy Blueprint**. Things to know:
 - The build runs `alembic upgrade head`, so a failed migration stops the deploy and the
   previous version stays live.
 - `WORKFORCE_DATABASE_URL` must be the Neon pooled URL, not the localhost one from a laptop `.env`.
-- `WORKFORCE_SUPER_ADMIN_PASSWORD` must be the current password. The API resets the stored
-  super-admin password to this value.
+- `WORKFORCE_SUPER_ADMIN_PASSWORD` sets the super admin's first password. After that, a password
+  changed by reset email or in the app lasts through sign-ins and restarts.
+- Locked out with no access to the super admin's email? Change `WORKFORCE_SUPER_ADMIN_PASSWORD`
+  to a value never used there before and let the API restart. That value becomes the password and
+  unused reset links stop working. A value used before does nothing.
 - The service sleeps after 15 idle minutes, and the next request takes about a minute.
 - SMTP ports are blocked and the disk is wiped on restart, so keep `brevo` mail and `s3` storage.
 - `RENDER_API_KEY` in the gitignored `.env` is only for deploy scripts. The API does not read it.

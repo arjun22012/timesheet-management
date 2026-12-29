@@ -50,7 +50,7 @@ services:
         generateValue: true
       - key: WORKFORCE_DATABASE_URL
         sync: false
-      # Must match the current password: the API resets the stored one to this value.
+      # Sets the first password. Later, only a value never used here before replaces the stored one.
       - key: WORKFORCE_SUPER_ADMIN_PASSWORD
         sync: false
       - key: WORKFORCE_SUPER_ADMIN_EMAIL
