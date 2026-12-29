@@ -219,17 +219,24 @@ describe("restricted files", () => {
     uploaded_by_name: "Admin",
   };
 
-  it("explains a hidden passport in the vault and keeps other files open", async () => {
+  it("explains hidden identity files in the vault and keeps other files open", async () => {
     authState.session = sessionFor("CUSTOM", ["users.manage"]);
+    const hidden = [
+      "Passport",
+      "Visa copy",
+      "Photo ID (Driving license / State ID)",
+      "I9",
+      "Work authorization",
+    ];
     api.listVaultDocuments.mockResolvedValue([
-      {
+      ...hidden.map((type) => ({
         ...vaultRow,
-        id: "passport",
-        document_type: "Passport",
-        original_filename: "Passport",
+        id: type,
+        document_type: type,
+        original_filename: type,
         expiry_date: null,
         restricted: true,
-      },
+      })),
       {
         ...vaultRow,
         id: "resume",
@@ -251,11 +258,13 @@ describe("restricted files", () => {
       />,
     );
     expect(await screen.findByText(PRIVATE_DETAILS_NOTE)).toBeVisible();
-    expect(screen.getByText("Hidden for your role")).toBeVisible();
+    for (const word of ["photo ID", "I9", "work authorization"]) {
+      expect(PRIVATE_DETAILS_NOTE).toContain(word);
+    }
+    expect(screen.getAllByText("Hidden for your role")).toHaveLength(hidden.length);
     expect(screen.getAllByRole("button", { name: "Download" })).toHaveLength(1);
     const opened = api.fetchVaultDocumentBlob.mock.calls.map((call) => call[1]);
-    expect(opened).not.toContain("passport");
-    expect(opened).toContain("resume");
+    expect(new Set(opened)).toEqual(new Set(["resume"]));
   });
 
   it("hides the home address and leaves it out when saving", async () => {

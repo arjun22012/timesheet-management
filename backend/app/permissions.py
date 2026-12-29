@@ -12,8 +12,8 @@ from app.models import Membership, TenantRole
 
 PRIVATE_DETAILS_PERMISSION = "workforce.private.read"
 PRIVATE_DETAILS_DENIED = (
-    "Your role can't view passport, visa, or home address details. "
-    "Ask a company admin if you need access."
+    "Your role can't view home address, passport, visa, photo ID, I9, or work authorization "
+    "details. Ask a company admin if you need access."
 )
 IDENTITY_DOCUMENT_TYPES: frozenset[str] = frozenset({"PASSPORT", "VISA"})
 
@@ -30,7 +30,8 @@ PERMISSION_DEFINITIONS: tuple[tuple[str, str, str], ...] = (
     (
         PRIVATE_DETAILS_PERMISSION,
         "Workforce",
-        "View passport, visa, and home address details, including passport and visa files",
+        "View passport, visa, and home address details, and open passport, visa, photo ID, I9, "
+        "and work authorization files",
     ),
     ("documents.read", "Documents", "View document repository"),
     ("documents.upload", "Documents", "Upload and replace repository documents"),

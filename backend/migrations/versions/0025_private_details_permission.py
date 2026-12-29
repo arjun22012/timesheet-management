@@ -4,6 +4,9 @@ Compliance Manager memberships linked to a tenant_roles row read their permissio
 that row, so without this they would lose passport and visa access. Other stored roles
 are left alone: a company admin has to grant them the permission.
 
+Rows with an empty list are skipped because ensure_system_roles fills those with the full
+defaults, which include this permission. Adding it here would stop that.
+
 Revision ID: 0025
 Revises: 0024
 """
@@ -26,6 +29,7 @@ def upgrade() -> None:
             UPDATE tenant_roles
             SET permissions = permissions || CAST('["workforce.private.read"]' AS jsonb)
             WHERE code IN ('COMPANY_ADMIN', 'COMPLIANCE_MANAGER')
+              AND permissions <> CAST('[]' AS jsonb)
               AND NOT permissions @> CAST('["workforce.private.read"]' AS jsonb)
             """
         )

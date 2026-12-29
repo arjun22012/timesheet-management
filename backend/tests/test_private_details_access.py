@@ -28,6 +28,8 @@ PASSPORT_PDF = (
     b"%PDF-1.4\nPassport number: P998877\nGiven names: Casey\nSurname: Traveller\n"
     b"Nationality code: GB\nDate of expiry: 2031-08-20\n%%EOF"
 )
+PHOTO_ID = "Photo ID (Driving license / State ID)"
+PRIVATE_VAULT_TYPES = ("Passport", "Visa copy", PHOTO_ID, "I9", "Work authorization")
 WIDE_PERMISSIONS = [
     "users.manage",
     "workforce.read",
@@ -114,7 +116,7 @@ def confirm_body() -> dict[str, object]:
 
 def test_permission_is_separate_and_labelled(company: Company) -> None:
     labels = {code: label for code, _category, label in PERMISSION_DEFINITIONS}
-    for word in ("passport", "visa", "home address"):
+    for word in ("passport", "visa", "home address", "photo ID", "I9", "work authorization"):
         assert word in labels[PRIVATE_DETAILS_PERMISSION]
     operations_id, _ = company.member("operations", "OPERATIONS_MANAGER")
     with Session(company.engine) as db:
@@ -281,43 +283,65 @@ def test_people_keep_their_own_files(company: Company) -> None:
     )
     assert row["restricted"] is False
 
-    vault = company.vault_upload(owner_id, "Passport", company.admin)
-    assert vault.status_code == 201, vault.text
+    for document_type in PRIVATE_VAULT_TYPES:
+        vault = company.vault_upload(owner_id, document_type, company.admin)
+        assert vault.status_code == 201, vault.text
     for base in (f"{api}/me", f"{api}/staff/{owner_id}"):
         listed = client.get(f"{base}/vault-documents", headers=owner).json()
-        assert [item["restricted"] for item in listed] == [False]
-        assert listed[0]["expiry_date"] == "2030-01-31"
-        opened = client.get(
-            f"{base}/vault-documents/{listed[0]['id']}/download?inline=true", headers=owner
-        )
-        assert opened.status_code == 200
+        assert {item["document_type"] for item in listed} == set(PRIVATE_VAULT_TYPES)
+        for item in listed:
+            assert item["restricted"] is False
+            assert item["original_filename"] == "P998877.pdf"
+            # An I9 has no expiry date.
+            assert item["expiry_date"] == (
+                None if item["document_type"] == "I9" else "2030-01-31"
+            )
+            opened = client.get(
+                f"{base}/vault-documents/{item['id']}/download?inline=true", headers=owner
+            )
+            assert opened.status_code == 200
     profile = client.get(f"{api}/me/profile", headers=owner).json()
     assert profile["address_line1"] == "40 Private Street"
 
 
-@pytest.mark.parametrize("allowed", [False, True])
-def test_vault_and_home_address_for_user_managers(company: Company, allowed: bool) -> None:
+@pytest.mark.parametrize(
+    ("who", "allowed"), [("custom", False), ("custom", True), ("company_admin", True)]
+)
+def test_vault_and_home_address_for_user_managers(
+    company: Company, who: str, allowed: bool
+) -> None:
     extra = [PRIVATE_DETAILS_PERMISSION] if allowed else []
-    _, manager = company.custom_member("manager", WIDE_PERMISSIONS + extra)
+    if who == "company_admin":
+        manager = company.admin
+    else:
+        _, manager = company.custom_member("manager", WIDE_PERMISSIONS + extra)
     owner_id, owner = company.member("casey", "WORKER")
     company.worker(owner["X-User-Email"])
     client, api = company.client, company.api
     base = f"{api}/staff/{owner_id}/vault-documents"
 
-    for document_type in ("Passport", "Visa copy", "Resume"):
+    for document_type in (*PRIVATE_VAULT_TYPES, "Resume"):
         saved = company.vault_upload(owner_id, document_type, manager)
         assert saved.status_code == 201, saved.text
     rows = {row["document_type"]: row for row in client.get(base, headers=manager).json()}
-    for document_type in ("Passport", "Visa copy"):
+    for document_type in PRIVATE_VAULT_TYPES:
         row = rows[document_type]
         assert row["restricted"] is not allowed
-        assert (row["expiry_date"] == "2030-01-31") is allowed
+        expected_expiry = "2030-01-31" if allowed and document_type != "I9" else None
+        assert row["expiry_date"] == expected_expiry
         assert ("P998877" in row["original_filename"]) is allowed
         for query in ("", "?inline=true"):
             opened = client.get(f"{base}/{row['id']}/download{query}", headers=manager)
             assert opened.status_code == (200 if allowed else 403)
     resume = client.get(f"{base}/{rows['Resume']['id']}/download", headers=manager)
     assert resume.status_code == 200
+    # Operations and Compliance Manager can't open other people's vaults at all.
+    for role in ("OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"):
+        _, reader = company.member(role.lower(), role)
+        assert client.get(base, headers=reader).status_code == 403
+        for row in rows.values():
+            opened = client.get(f"{base}/{row['id']}/download", headers=reader)
+            assert opened.status_code == 403
 
     profile_url = f"{api}/staff/{owner_id}/profile"
     profile = client.get(profile_url, headers=manager).json()
@@ -360,18 +384,22 @@ def test_superadmin_keeps_people_details_and_documents(client: TestClient, engin
     assert address.status_code == 200, address.text
     assert address.json()["address_line1"] == "1 Main Street"
     assert address.json()["address_hidden"] is False
-    uploaded = client.post(
-        f"{base}/vault-documents",
-        headers=PLATFORM,
-        data={"document_type": "Passport", "expiry_date": "2030-01-31"},
-        files={"file": ("passport.pdf", BytesIO(PDF), "application/pdf")},
-    )
-    assert uploaded.status_code == 201, uploaded.text
-    row = client.get(f"{base}/vault-documents", headers=PLATFORM).json()[0]
-    assert row["restricted"] is False
-    assert row["expiry_date"] == "2030-01-31"
-    download = f"{base}/vault-documents/{row['id']}/download"
-    assert client.get(download, headers=PLATFORM).status_code == 200
+    for document_type in PRIVATE_VAULT_TYPES:
+        uploaded = client.post(
+            f"{base}/vault-documents",
+            headers=PLATFORM,
+            data={"document_type": document_type, "expiry_date": "2030-01-31"},
+            files={"file": ("private.pdf", BytesIO(PDF), "application/pdf")},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+    rows = client.get(f"{base}/vault-documents", headers=PLATFORM).json()
+    assert {row["document_type"] for row in rows} == set(PRIVATE_VAULT_TYPES)
+    for row in rows:
+        assert row["restricted"] is False
+        assert row["original_filename"] == "private.pdf"
+        assert row["expiry_date"] == (None if row["document_type"] == "I9" else "2030-01-31")
+        download = f"{base}/vault-documents/{row['id']}/download"
+        assert client.get(download, headers=PLATFORM).status_code == 200
 
     for headers in (operations, admin):
         for url in (base, f"{base}/profile", f"{base}/vault-documents", download):

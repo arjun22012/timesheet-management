@@ -50,7 +50,15 @@ VAULT_EXPIRY_TYPES: frozenset[str] = frozenset(
     }
 )
 
-VAULT_IDENTITY_TYPES: frozenset[str] = frozenset({"Passport", "Visa copy"})
+VAULT_IDENTITY_TYPES: frozenset[str] = frozenset(
+    {
+        "Passport",
+        "Visa copy",
+        "Photo ID (Driving license / State ID)",
+        "I9",
+        "Work authorization",
+    }
+)
 
 
 class VaultDocumentRead(BaseModel):

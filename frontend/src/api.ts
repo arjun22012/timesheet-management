@@ -852,7 +852,7 @@ export interface VaultDocument {
   uploaded_at: string;
   uploaded_by: string;
   uploaded_by_name: string;
-  /** The signed-in role can't open this passport or visa file. */
+  /** The signed-in role can't open this private identity file. */
   restricted?: boolean;
 }
 
