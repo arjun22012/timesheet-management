@@ -2,13 +2,13 @@ import uuid
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
 from app.api import router
 from app.audit_api import router as audit_router
 from app.billing_api import router as billing_router
 from app.config import get_settings
 from app.dashboard_api import router as dashboard_router
+from app.error_handling import UnexpectedErrorMiddleware
 from app.auth_api import router as auth_router
 from app.notifications_api import router as notifications_router
 from app.mapping_api import router as mapping_router
@@ -35,6 +35,8 @@ app = FastAPI(
     docs_url="/api/docs" if settings.environment != "production" else None,
     redoc_url=None,
 )
+# Added before CORSMiddleware so that it runs inside it.
+app.add_middleware(UnexpectedErrorMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_cors_origins,
@@ -86,18 +88,3 @@ async def correlation_id(request: Request, call_next):  # type: ignore[no-untype
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     return response
-
-
-@app.exception_handler(Exception)
-async def unhandled_error(request: Request, exception: Exception) -> JSONResponse:
-    correlation_id = request.headers.get("X-Correlation-ID") or str(uuid.uuid4())
-    return JSONResponse(
-        status_code=500,
-        content={
-            "type": "about:blank",
-            "title": "Internal server error",
-            "status": 500,
-            "detail": "An unexpected error occurred",
-            "correlationId": correlation_id,
-        },
-    )

@@ -84,6 +84,7 @@ function problemMessage(detail: unknown, status: number): string {
     const message = (detail as { message?: unknown }).message;
     if (typeof message === "string" && message.trim()) return message;
   }
+  if (status >= 500) return "Something went wrong on our side. Please try again.";
   return `Request failed (${status})`;
 }
 
@@ -128,17 +129,29 @@ export function invalidateSessionIfUnauthorized(status: number, detail: unknown)
   clearAuthSession();
 }
 
-function networkFailureMessage(path: string, init?: RequestInit, cause?: unknown): string {
-  const method = (init?.method ?? "GET").toUpperCase();
-  const detail =
-    cause instanceof Error && cause.message && cause.message !== "Failed to fetch"
-      ? cause.message
-      : null;
-  return (
-    `Network error on ${method} ${path}` +
-    (detail ? `: ${detail}` : "") +
-    ". The API may be unreachable, blocked by CORS, or the request method may be disallowed."
-  );
+/** The request got no usable answer. `answered` means the server replied but the reply was cut off. */
+export class ConnectionError extends Error {
+  answered: boolean;
+
+  constructor(answered = false) {
+    super(
+      navigator.onLine === false
+        ? "You're offline. Check your internet connection and try again."
+        : "We couldn't connect. Check your internet connection and try again.",
+    );
+    this.name = "ConnectionError";
+    this.answered = answered;
+  }
+}
+
+/** Sends no custom headers, so the browser needs no preflight and a sleeping server wakes at once. */
+export async function checkHealth(signal?: AbortSignal): Promise<boolean> {
+  try {
+    const response = await fetch(`${API_ROOT}/health`, { cache: "no-store", signal });
+    return response.ok;
+  } catch {
+    return false;
+  }
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -152,8 +165,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         ...init?.headers,
       },
     });
-  } catch (cause) {
-    throw new Error(networkFailureMessage(path, init, cause));
+  } catch {
+    throw new ConnectionError();
   }
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: unknown } | null;
@@ -163,7 +176,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 204) {
     return undefined as T;
   }
-  const text = await response.text();
+  const text = await response.text().catch(() => {
+    throw new ConnectionError(true);
+  });
   if (!text) {
     return undefined as T;
   }

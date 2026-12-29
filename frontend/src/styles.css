@@ -613,6 +613,13 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .button-row { display: flex; flex-wrap: wrap; gap: 0.7rem; }
 .success { border-left: 4px solid var(--accent); max-width: 720px; }
 .success-note { overflow-wrap: anywhere; }
+.connection-note {
+  background: var(--action-soft);
+  border-radius: var(--radius-sm);
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+}
 code {
   background: #e8eef2;
   border-radius: 0.25rem;
