@@ -11,13 +11,13 @@ import { Staff } from "./Staff";
 const session: AuthSession = {
   email: "people.lead@example.com",
   displayName: "People Lead",
-  persona: "company_staff",
+  persona: "company_admin",
   tenantSlug: "example",
   membershipRole: "PEOPLE_LEAD",
   permissions: ["users.manage"],
   isPlatformAdmin: false,
   accessToken: "token",
-} as AuthSession;
+};
 
 vi.mock("./auth", () => ({ useAuth: () => ({ session, logout: vi.fn() }) }));
 
