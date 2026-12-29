@@ -303,6 +303,7 @@ export function navItemsForSession(session: AuthSession | null): NavItem[] {
       { to: "/platform/invite", label: "Invite user" },
       { to: "/platform/inhouse-students", label: "Inhouse and students" },
       { to: "/platform/timesheets", label: "Timesheets" },
+      { to: "/platform/companies", label: "Companies" },
       { to: "/platform/credentials", label: "Credentials" },
       { to: "/platform/applications", label: "Company applications" },
       { to: "/profile", label: "Profile" },

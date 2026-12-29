@@ -125,6 +125,23 @@ class CompanyApplicationRead(BaseModel):
     created_at: datetime
 
 
+class CompanyApplicationDetail(CompanyApplicationRead):
+    """Everything the applicant entered. Superadmin only; the public form never returns it."""
+
+    registration_number: str
+    address_line1: str
+    city: str
+    region: str | None
+    postal_code: str
+    country: str
+    timezone: str
+    currency: str
+    operating_countries: list[str]
+    terms_version: str
+    terms_accepted_at: datetime
+    reviewed_at: datetime | None
+
+
 class DecisionRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=1000)
 

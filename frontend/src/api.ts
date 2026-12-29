@@ -22,6 +22,19 @@ export interface CompanyApplication {
   tenant_id: string | null;
   tenant_status?: TenantLifecycleStatus | null;
   created_at: string;
+  /** The fields below come only with the superadmin's list. */
+  registration_number?: string;
+  address_line1?: string;
+  city?: string;
+  region?: string | null;
+  postal_code?: string;
+  country?: string;
+  timezone?: string;
+  currency?: string;
+  operating_countries?: string[];
+  terms_version?: string;
+  terms_accepted_at?: string;
+  reviewed_at?: string | null;
 }
 
 export interface Tenant {
@@ -285,9 +298,15 @@ export function clearApplication(
   });
 }
 
-export function activateTenant(
-  tenantId: string,
-): Promise<{ tenant: Tenant; invitation_preview: string | null }> {
+export type TenantActivationResult = {
+  tenant: Tenant;
+  invitation_preview: string | null;
+  invite_url?: string | null;
+  email_sent?: boolean;
+  email_error?: string | null;
+};
+
+export function activateTenant(tenantId: string): Promise<TenantActivationResult> {
   return request(`/platform/tenants/${tenantId}/activate`, {
     method: "POST",
     headers: {
@@ -2144,8 +2163,23 @@ export type PlatformCredential = {
   has_password: boolean;
   invited_at: string;
   accepted_at: string | null;
+  /** End of the newest unused link of an INVITED person; null when there is no link to use. */
+  invitation_expires_at?: string | null;
   workforce_type?: string;
 };
+
+export type PlatformActivity = {
+  id: string;
+  action: string;
+  subject: string | null;
+  company: string | null;
+  actor: string | null;
+  created_at: string;
+};
+
+export function listPlatformActivity(): Promise<PlatformActivity[]> {
+  return request("/platform/activity");
+}
 
 export type PlatformCredentialWriteResult = {
   membership_id: string;

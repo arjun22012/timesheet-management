@@ -151,6 +151,8 @@ export function FeatureDialog({
     const focusPanel = () => {
       const panel = panelRef.current;
       if (!panel || !isTop()) return;
+      // Keep the field someone already reached, so typing never lands in another one.
+      if (panel.contains(document.activeElement)) return;
       // Prefer body controls so Close does not steal first focus.
       const body = panel.querySelector<HTMLElement>(".feature-dialog-body");
       const first =

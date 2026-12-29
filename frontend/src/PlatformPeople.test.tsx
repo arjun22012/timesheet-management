@@ -195,17 +195,14 @@ describe("superadmin people pages", () => {
     expect(api.invitePlatformUser).not.toHaveBeenCalled();
   });
 
-  it("lists people and links to details and timesheets", async () => {
+  it("lists people with a link to their details, without timesheets or the template", async () => {
     open("/platform/inhouse-students");
     expect(await screen.findByRole("link", { name: "Ina House" })).toHaveAttribute(
       "href",
       "/platform/inhouse-students/mem-ina",
     );
-    expect(screen.getByRole("link", { name: "Timesheets for Ina House" })).toHaveAttribute(
-      "href",
-      "/platform/timesheets?person=mem-ina",
-    );
-    expect(screen.getByRole("button", { name: "Upload template" })).toBeDisabled();
+    expect(screen.queryByRole("link", { name: /timesheets for/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Upload template" })).not.toBeInTheDocument();
   });
 
   it("opens a person like a consultant profile using the platform routes", async () => {
@@ -216,24 +213,22 @@ describe("superadmin people pages", () => {
     expect(screen.getByRole("button", { name: "Add document" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Document vault" })).toBeVisible();
     expect(screen.getByText("Inhouse")).toBeVisible();
-    expect(screen.getByText("Payroll")).toBeVisible();
+    expect(screen.queryByText("Payroll")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View timesheets" })).toHaveAttribute(
+      "href",
+      "/platform/timesheets?person=mem-ina",
+    );
     expect(api.getPlatformPersonProfile).toHaveBeenCalledWith("mem-ina");
     expect(api.listVaultDocuments).toHaveBeenCalledWith("mem-ina", true);
   });
 
-  it("shows timesheets and narrows to one person", async () => {
-    const stu = { ...ina, membership_id: "mem-stu", display_name: "Stu Dent", timesheets: [] };
-    api.listPlatformInhouseStudents.mockResolvedValue([ina, stu]);
-    const everyone = open("/platform/timesheets");
-    expect(await screen.findByRole("heading", { name: "Ina House" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Stu Dent" })).toBeVisible();
-    expect(screen.getByText(/No timesheet uploaded yet\. Stu Dent signs in/)).toBeVisible();
-    everyone.unmount();
-
-    open("/platform/timesheets?person=mem-stu");
-    expect(await screen.findByRole("heading", { name: "Stu Dent" })).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Ina House" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Show everyone" })).toBeVisible();
+  it("links to Register company when there is no company", async () => {
+    api.listPlatformTenants.mockResolvedValue([]);
+    open("/platform/invite");
+    expect(await screen.findByRole("link", { name: "Register a company" })).toHaveAttribute(
+      "href",
+      "/platform/companies?new=1",
+    );
   });
 
   it("says what to do next with no people and no template", async () => {

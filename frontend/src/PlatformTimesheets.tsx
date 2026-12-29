@@ -1,16 +1,35 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link } from "react-router";
 
 import {
   downloadPlatformExcelTimesheet,
   getPlatformExcelTemplate,
-  listPlatformInhouseStudents,
   uploadPlatformExcelTemplate,
   type ExcelTimesheet,
   type InhouseStudent,
 } from "./api";
 import { formatTimestampDateUsa } from "./format";
+import {
+  comparePeriods,
+  countLabel,
+  isCurrentPeriod,
+  peopleCompanyOptions,
+  periodKey,
+  PERSON_TYPE_OPTIONS,
+  totalHours,
+  useAddressFilters,
+  usePlatformPeople,
+} from "./platformData";
+import {
+  EmptyState,
+  FilterBar,
+  FilterSelect,
+  LoadError,
+  Loading,
+  PageHeader,
+  Panel,
+} from "./platformUi";
 import { workforceTypeLabel } from "./workforceTypes";
 
 export function ExcelTemplateCard() {
@@ -32,55 +51,50 @@ export function ExcelTemplateCard() {
   });
 
   return (
-    <article className="card form-section" id="template">
-      <div className="form-section-heading">
-        <h2>Excel template</h2>
-      </div>
-      {template.isLoading && <p className="muted">Loading template…</p>}
-      {template.error && (
-        <p className="error" role="alert">
-          {(template.error as Error).message}
-        </p>
-      )}
-      {template.isSuccess &&
-        (template.data ? (
-          <p className="file-name">
-            Current template: {template.data.original_filename} (
-            {formatTimestampDateUsa(template.data.uploaded_at)}). A new upload replaces it.
-          </p>
-        ) : (
-          <p>
-            No template uploaded yet. Choose the GFT Excel file below and select Upload template.
-            Until then, Inhouse employees and students cannot download a timesheet.
-          </p>
-        ))}
-      <form
-        className="form-grid"
-        onSubmit={(event) => {
-          event.preventDefault();
-          upload.mutate();
-        }}
-      >
-        <label className="field form-span">
-          <span>Template file</span>
-          <input
-            type="file"
-            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-          />
-        </label>
-        <div className="form-actions form-span">
+    <Panel title="Excel template" id="template">
+      <div className="platform-panel-body platform-template">
+        {template.isPending && <Loading>Loading template…</Loading>}
+        {template.error && (
+          <LoadError error={template.error} onRetry={() => void template.refetch()} />
+        )}
+        {template.isSuccess &&
+          (template.data ? (
+            <p className="file-name">
+              Current template: {template.data.original_filename} (
+              {formatTimestampDateUsa(template.data.uploaded_at)}). A new upload replaces it.
+            </p>
+          ) : (
+            <p>
+              No template uploaded yet. Choose the GFT Excel file below and select Upload template.
+              Until then, Inhouse employees and students cannot download a timesheet.
+            </p>
+          ))}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            upload.mutate(undefined, { onSuccess: () => form.reset() });
+          }}
+        >
+          <label className="field">
+            <span>Template file</span>
+            <input
+              type="file"
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            />
+          </label>
           <button type="submit" disabled={!file || upload.isPending}>
             {upload.isPending ? "Uploading…" : "Upload template"}
           </button>
-        </div>
-      </form>
-      {upload.error && (
-        <p className="error" role="alert">
-          {(upload.error as Error).message}
-        </p>
-      )}
-    </article>
+        </form>
+        {upload.error && (
+          <p className="error" role="alert">
+            {upload.error.message}
+          </p>
+        )}
+      </div>
+    </Panel>
   );
 }
 
@@ -93,114 +107,233 @@ export function NoPeople() {
   );
 }
 
-function Sheet({ sheet }: { sheet: ExcelTimesheet }) {
-  const download = useMutation({
-    mutationFn: () => downloadPlatformExcelTimesheet(sheet.id, sheet.original_filename),
-  });
+function PersonLink({ person }: { person: InhouseStudent }) {
   return (
-    <div className="platform-sheet">
-      <div className="platform-sheet-head">
-        <p>
-          {sheet.period_start} – {sheet.period_end} · {sheet.original_filename}
-        </p>
-        <button
-          type="button"
-          className="secondary"
-          disabled={download.isPending}
-          onClick={() => download.mutate()}
-        >
-          Download
-        </button>
-      </div>
-      {download.error && (
-        <p className="error" role="alert">
-          {(download.error as Error).message}
-        </p>
-      )}
-      <div className="table-wrap">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th scope="col">Date</th>
-              <th scope="col">Hours</th>
-              <th scope="col">Notes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sheet.scanned_rows.map((row, index) => (
-              <tr key={`${row.date}-${index}`}>
-                <td>{row.date}</td>
-                <td>{row.hours ?? ""}</td>
-                <td>{row.notes ?? ""}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <Link to={`/platform/inhouse-students/${person.membership_id}`}>{person.display_name}</Link>
   );
 }
 
-export function PersonTimesheets({ person }: { person: InhouseStudent }) {
-  if (person.timesheets.length === 0) {
-    return (
-      <p>
-        No timesheet uploaded yet. {person.display_name} signs in, opens Timesheets, downloads the
-        template, fills it in and uploads it.
-      </p>
-    );
-  }
+function SheetRow({ person, sheet }: { person: InhouseStudent; sheet: ExcelTimesheet }) {
+  const [open, setOpen] = useState(false);
+  const download = useMutation({
+    mutationFn: () => downloadPlatformExcelTimesheet(sheet.id, sheet.original_filename),
+  });
+  const about = `${person.display_name}, ${sheet.period_start} to ${sheet.period_end}`;
   return (
-    <div>
-      {person.timesheets.map((sheet) => (
-        <Sheet key={sheet.id} sheet={sheet} />
-      ))}
-    </div>
+    <>
+      <tr>
+        <td data-label="Person">
+          <PersonLink person={person} />
+          <span className="muted">{workforceTypeLabel(person.workforce_type)}</span>
+        </td>
+        <td data-label="Company">{person.tenant_name}</td>
+        <td data-label="Period">
+          {sheet.period_start} – {sheet.period_end}
+        </td>
+        <td data-label="Hours">{totalHours(sheet)}</td>
+        <td data-label="File">
+          {sheet.original_filename}
+          <span className="muted">Uploaded {formatTimestampDateUsa(sheet.uploaded_at)}</span>
+        </td>
+        <td data-label="Actions">
+          <div className="platform-row-actions" role="group" aria-label={about}>
+            <button
+              type="button"
+              className="ghost-ink"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+            >
+              {open ? "Hide entries" : "View entries"}
+            </button>
+            <button
+              type="button"
+              className="ghost-ink"
+              disabled={download.isPending}
+              onClick={() => download.mutate()}
+            >
+              {download.isPending ? "Downloading…" : "Download"}
+            </button>
+          </div>
+          {download.error && (
+            <p className="error" role="alert">
+              {download.error.message}
+            </p>
+          )}
+        </td>
+      </tr>
+      {open && (
+        <tr className="platform-entries">
+          <td colSpan={6}>
+            {sheet.scanned_rows.length === 0 ? (
+              <p>No entries could be read from this file. Download it to see the original.</p>
+            ) : (
+              <table aria-label={`Entries for ${about}`}>
+                <thead>
+                  <tr>
+                    <th scope="col">Date</th>
+                    <th scope="col">Hours</th>
+                    <th scope="col">Notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sheet.scanned_rows.map((row, index) => (
+                    <tr key={`${row.date}-${index}`}>
+                      <td>{row.date}</td>
+                      <td>{row.hours ?? ""}</td>
+                      <td>{row.notes ?? ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 
 export function PlatformTimesheets() {
-  const [searchParams] = useSearchParams();
-  const selected = searchParams.get("person");
-  const people = useQuery({
-    queryKey: ["platform", "inhouse-students"],
-    queryFn: listPlatformInhouseStudents,
-    staleTime: 0,
-  });
-  const rows = (people.data ?? []).filter(
-    (person) => !selected || person.membership_id === selected,
+  const filters = useAddressFilters();
+  const people = usePlatformPeople();
+  const personId = filters.get("person");
+  const type = filters.get("type");
+  const company = filters.get("company");
+  const period = filters.get("period");
+
+  const all = people.data ?? [];
+  const inScope = all.filter(
+    (person) =>
+      (!personId || person.membership_id === personId) &&
+      (!type || person.workforce_type === type) &&
+      (!company || person.tenant_slug === company),
   );
+  const inPeriod = (sheet: ExcelTimesheet) =>
+    !period || (period === "current" ? isCurrentPeriod(sheet) : periodKey(sheet) === period);
+  const uploads = inScope
+    .flatMap((person) => person.timesheets.filter(inPeriod).map((sheet) => ({ person, sheet })))
+    .sort(
+      (a, b) =>
+        comparePeriods(a.sheet, b.sheet) ||
+        a.person.display_name.localeCompare(b.person.display_name),
+    );
+  const missing = inScope.filter((person) => !person.timesheets.some(inPeriod));
+  const periods = new Map(
+    all
+      .flatMap((person) => person.timesheets)
+      .sort(comparePeriods)
+      .map((sheet) => [periodKey(sheet), `${sheet.period_start} – ${sheet.period_end}`]),
+  );
+  const personGone =
+    people.isSuccess && personId && !all.some((person) => person.membership_id === personId);
 
   return (
-    <section className="page-stack">
-      <header className="staff-welcome">
-        <h1>Timesheets</h1>
-        <p>Excel timesheets from Inhouse employees and students.</p>
-      </header>
+    <section className="page-stack platform-page">
+      <PageHeader
+        icon="/platform/timesheets"
+        title="Timesheets"
+        description="The Excel template, and the timesheets Inhouse employees and students upload."
+      />
       <ExcelTemplateCard />
-      {selected && <Link to="/platform/timesheets">Show everyone</Link>}
-      {people.isLoading && <p className="muted">Loading timesheets…</p>}
-      {people.error && (
-        <p className="error" role="alert">
-          {(people.error as Error).message}
-        </p>
+      <FilterBar
+        count={people.isSuccess ? countLabel(uploads.length, "timesheet", "timesheets") : undefined}
+        onClear={
+          personId || type || company || period
+            ? () => filters.set({ person: "", type: "", company: "", period: "" })
+            : undefined
+        }
+      >
+        <FilterSelect
+          label="Person"
+          all="Everyone"
+          value={personId}
+          options={all
+            .map((person) => ({ value: person.membership_id, label: person.display_name }))
+            .sort((a, b) => a.label.localeCompare(b.label))}
+          onChange={(value) => filters.set({ person: value })}
+        />
+        <FilterSelect
+          label="Type"
+          all="Inhouse and students"
+          value={type}
+          options={PERSON_TYPE_OPTIONS}
+          onChange={(value) => filters.set({ type: value })}
+        />
+        <FilterSelect
+          label="Company"
+          all="All companies"
+          value={company}
+          options={peopleCompanyOptions(all)}
+          onChange={(value) => filters.set({ company: value })}
+        />
+        <FilterSelect
+          label="Period"
+          all="Any period"
+          value={period}
+          options={[
+            { value: "current", label: "Current period" },
+            ...[...periods].map(([value, label]) => ({ value, label })),
+          ]}
+          onChange={(value) => filters.set({ period: value })}
+        />
+      </FilterBar>
+      <Panel title="Uploaded timesheets">
+        {people.isPending && <Loading>Loading timesheets…</Loading>}
+        {people.error && <LoadError error={people.error} onRetry={() => void people.refetch()} />}
+        {people.isSuccess && uploads.length === 0 && (
+          <EmptyState>
+            {all.length === 0 ? (
+              <NoPeople />
+            ) : personGone ? (
+              <>
+                <p>This person is no longer listed.</p>
+                <Link to="/platform/timesheets">Show everyone</Link>
+              </>
+            ) : (
+              <p>No uploaded timesheet matches these filters.</p>
+            )}
+          </EmptyState>
+        )}
+        {uploads.length > 0 && (
+          <table className="data-table platform-table">
+            <thead>
+              <tr>
+                <th scope="col">Person</th>
+                <th scope="col">Company</th>
+                <th scope="col">Period</th>
+                <th scope="col">Hours</th>
+                <th scope="col">File</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {uploads.map(({ person, sheet }) => (
+                <SheetRow key={sheet.id} person={person} sheet={sheet} />
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Panel>
+      {missing.length > 0 && (
+        <Panel
+          title={period ? "No timesheet for this period" : "No timesheet uploaded yet"}
+          note={countLabel(missing.length, "person", "people")}
+        >
+          <p className="platform-panel-body muted">
+            They sign in, open Timesheets, download the template, fill it in and upload it.
+          </p>
+          <ul className="platform-list">
+            {missing.map((person) => (
+              <li key={person.membership_id}>
+                <PersonLink person={person} />
+                <span className="muted">
+                  {workforceTypeLabel(person.workforce_type)} · {person.tenant_name}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
       )}
-      {people.isSuccess && people.data.length === 0 && <NoPeople />}
-      {people.isSuccess && people.data.length > 0 && rows.length === 0 && (
-        <p>This person is no longer listed.</p>
-      )}
-      {rows.map((person) => (
-        <article key={person.membership_id} className="card form-section">
-          <div className="form-section-heading">
-            <h2>{person.display_name}</h2>
-            <p>
-              {workforceTypeLabel(person.workforce_type)} · {person.tenant_name}
-            </p>
-          </div>
-          <Link to={`/platform/inhouse-students/${person.membership_id}`}>Open details</Link>
-          <PersonTimesheets person={person} />
-        </article>
-      ))}
     </section>
   );
 }

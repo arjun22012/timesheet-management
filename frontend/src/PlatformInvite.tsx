@@ -9,6 +9,7 @@ import {
   type StaffInviteResult,
 } from "./api";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
+import { PageHeader, ShareLink } from "./platformUi";
 import {
   showsWorkforceType,
   usesExcelTimesheet,
@@ -39,7 +40,6 @@ export function PlatformInvite() {
   const [method, setMethod] = useState<InviteMethod>("invite");
   const [password, setPassword] = useState("");
   const [passwordErrors, setPasswordErrors] = useState<string[]>([]);
-  const [copied, setCopied] = useState<string | null>(null);
 
   const tenants = useQuery({ queryKey: ["platform-tenants"], queryFn: listPlatformTenants });
   const companies = (tenants.data ?? []).filter((tenant) => tenant.status === "ACTIVE");
@@ -79,27 +79,18 @@ export function PlatformInvite() {
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
-    setCopied(null);
     const errors = method === "password" ? passwordPolicyErrors(password) : [];
     setPasswordErrors(errors);
     if (errors.length === 0) invite.mutate();
   }
 
-  async function copyLink(link: string) {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied("Enrollment link copied.");
-    } catch {
-      setCopied("Select the enrollment link and copy it manually.");
-    }
-  }
-
   return (
-    <section className="page-stack">
-      <header className="staff-welcome">
-        <h1>Invite user</h1>
-        <p>Add a person to a company and choose their type.</p>
-      </header>
+    <section className="page-stack platform-page">
+      <PageHeader
+        icon="/platform/invite"
+        title="Invite user"
+        description="Add a person to a company and choose their type."
+      />
       <article className="card form-section">
         <div className="form-section-heading">
           <h2>User details</h2>
@@ -112,7 +103,7 @@ export function PlatformInvite() {
           )}
           {tenants.isSuccess && companies.length === 0 && (
             <p className="form-span">
-              No active company yet. <Link to="/platform/credentials">Register a company</Link> first.
+              No active company yet. <Link to="/platform/companies?new=1">Register a company</Link> first.
             </p>
           )}
           <label className="field">
@@ -263,25 +254,8 @@ export function PlatformInvite() {
             </div>
           )}
           {result?.invite_url && (
-            <div className="field form-span">
-              <label className="field">
-                <span>Enrollment link</span>
-                <input
-                  value={result.invite_url}
-                  readOnly
-                  onFocus={(event) => event.target.select()}
-                />
-              </label>
-              <div className="row-actions">
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => void copyLink(result.invite_url!)}
-                >
-                  Copy link
-                </button>
-                {copied && <span role="status">{copied}</span>}
-              </div>
+            <div className="form-span">
+              <ShareLink key={result.invite_url} url={result.invite_url} />
             </div>
           )}
           <div className="form-actions form-span">

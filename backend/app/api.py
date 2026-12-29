@@ -13,6 +13,7 @@ from app.schemas import (
     ActivationResult,
     CompanyApplicationClearResult,
     CompanyApplicationCreate,
+    CompanyApplicationDetail,
     CompanyApplicationRead,
     DecisionRequest,
     HealthResponse,
@@ -93,13 +94,13 @@ def submit_company_application(
 
 @router.get(
     "/platform/company-applications",
-    response_model=list[CompanyApplicationRead],
+    response_model=list[CompanyApplicationDetail],
     tags=["platform administration"],
 )
 def list_company_applications(
     _: Actor = Depends(require_platform_admin),
     db: Session = Depends(get_db),
-) -> list[CompanyApplicationRead]:
+) -> list[CompanyApplicationDetail]:
     applications = list(
         db.scalars(select(CompanyApplication).order_by(CompanyApplication.created_at.desc())).all()
     )
@@ -111,7 +112,7 @@ def list_company_applications(
             for tenant in db.scalars(select(Tenant).where(Tenant.id.in_(tenant_ids))).all()
         }
     return [
-        CompanyApplicationRead.model_validate(application).model_copy(
+        CompanyApplicationDetail.model_validate(application).model_copy(
             update={
                 "tenant_status": (
                     tenants_by_id[application.tenant_id].status

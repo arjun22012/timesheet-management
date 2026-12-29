@@ -15,6 +15,7 @@ from app.mapping_api import router as mapping_router
 from app.operations_api import router as operations_router
 from app.repository_api import internal_router as repository_internal_router
 from app.repository_api import router as repository_router
+from app.platform_activity_api import router as platform_activity_router
 from app.platform_credentials_api import router as platform_credentials_router
 from app.platform_people_api import router as platform_people_router
 from app.roles_api import router as roles_router
@@ -73,6 +74,7 @@ app.include_router(person_vault_router)
 app.include_router(excel_timesheet_router)
 app.include_router(excel_platform_router)
 app.include_router(platform_people_router)
+app.include_router(platform_activity_router)
 
 
 @app.middleware("http")
