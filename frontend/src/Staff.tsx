@@ -17,6 +17,7 @@ import {
 } from "./api";
 import { useAuth } from "./auth";
 import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
+import { invitationNotice } from "./invitationNotice";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { showsWorkforceType, WORKFORCE_TYPE_OPTIONS } from "./workforceTypes";
 
@@ -223,12 +224,8 @@ export function Staff() {
       setInviteLink(result.invite_url ?? null);
       if (inviteMethod === "password" || result.status === "ACTIVE") {
         setNotice(`Account created for ${result.email}. They can sign in with the password you set.`);
-      } else if (result.email_sent === false) {
-        setNotice(
-          `Invitation created for ${result.email}, but email was not delivered. Share the enrollment link below (copy, email, or WhatsApp).`,
-        );
       } else {
-        setNotice(`Invitation sent to ${result.email}.`);
+        setNotice(invitationNotice(result));
       }
       queryClient.invalidateQueries({ queryKey: ["staff", email, session?.tenantSlug] });
     },
@@ -239,13 +236,7 @@ export function Staff() {
     onSuccess: (result) => {
       setLastInviteEmail(result.email);
       setInviteLink(result.invite_url ?? null);
-      if (result.email_sent === false) {
-        setNotice(
-          `Invitation renewed for ${result.email}, but email was not delivered. Share the enrollment link below (copy, email, or WhatsApp).`,
-        );
-      } else {
-        setNotice(`Invitation resent to ${result.email}.`);
-      }
+      setNotice(invitationNotice(result, true));
       queryClient.invalidateQueries({ queryKey: ["staff", email, session?.tenantSlug] });
     },
   });

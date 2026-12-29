@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.database import get_db, set_tenant_context
+from app.login_ownership import password_is_off_limits, shareable_link
 from app.mail import Mail, Mailer
 from app.models import (
     AuditEvent,
@@ -98,6 +99,7 @@ class StaffInviteResult(BaseModel):
     invite_url: str | None = None
     email_sent: bool = True
     email_error: str | None = None
+    link_by_email_only: bool = False
 
 
 class StaffUpdateRequest(BaseModel):
@@ -318,12 +320,13 @@ def create_staff_invitation(
         db.add(membership)
         db.flush()
 
+    by_email_only = password_is_off_limits(db, actor, user, membership, settings)
     if payload.password:
-        if user.password_hash:
+        if user.password_hash or by_email_only:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
-                    "This email already has a password. "
+                    "This email already has a GFT Connect login. "
                     "Send an invitation link instead."
                 ),
             )
@@ -422,10 +425,7 @@ def create_staff_invitation(
         role_label=tenant_role.display_name,
         status=membership.status.value,
         workforce_type=membership.workforce_type or "CLIENT",
-        invitation_preview=delivery.preview_path,
-        invite_url=invite_url,
-        email_sent=delivery.sent,
-        email_error=delivery.error,
+        **shareable_link(delivery, invite_url, by_email_only=by_email_only),
     )
 
 
@@ -436,6 +436,7 @@ def update_staff_member(
     payload: StaffUpdateRequest,
     actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> StaffMemberRead:
     context = resolve_tenant(tenant_slug, actor, db)
     require_permission(
@@ -457,6 +458,16 @@ def update_staff_member(
     user = db.get(User, membership.user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
+    if payload.password is not None and password_is_off_limits(
+        db, actor, user, membership, settings
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "This person already uses this login elsewhere, so you can't set its password. "
+                "Ask them to use Forgot password on the sign-in page."
+            ),
+        )
 
     if payload.display_name is not None:
         user.display_name = payload.display_name
@@ -511,7 +522,12 @@ def update_staff_member(
                 ),
             )
         membership.status = next_status
-        if membership.status == MembershipStatus.ACTIVE and membership.accepted_at is None:
+        # Only the owner of a login already in use can accept for it.
+        if (
+            membership.status == MembershipStatus.ACTIVE
+            and membership.accepted_at is None
+            and not password_is_off_limits(db, actor, user, membership, settings)
+        ):
             membership.accepted_at = datetime.now(UTC)
     if payload.password is not None:
         user.password_hash = hash_password(payload.password)
@@ -570,6 +586,7 @@ def resend_staff_invite(
     user = db.get(User, membership.user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
+    by_email_only = password_is_off_limits(db, actor, user, membership, settings)
 
     roles = _role_labels(db, context.tenant.id)
     custom = roles.get(membership.custom_role_id) if membership.custom_role_id else None
@@ -654,8 +671,5 @@ def resend_staff_invite(
         role_code=role_code,
         role_label=role_label,
         status=membership.status.value,
-        invitation_preview=delivery.preview_path,
-        invite_url=invite_url,
-        email_sent=delivery.sent,
-        email_error=delivery.error,
+        **shareable_link(delivery, invite_url, by_email_only=by_email_only),
     )

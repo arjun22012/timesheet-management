@@ -1,4 +1,5 @@
 import uuid
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
@@ -248,12 +249,14 @@ def accept(
     token: str,
     payload: InvitationAcceptRequest,
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, str]:
     membership = accept_invitation(
         db,
         token,
         password=payload.password,
         display_name=payload.display_name,
+        valid_for=timedelta(hours=settings.invitation_ttl_hours),
     )
     return {"status": membership.status.value}
 

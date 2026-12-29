@@ -109,6 +109,7 @@ class PortalInviteResult(BaseModel):
     invite_url: str | None = None
     email_sent: bool = True
     email_error: str | None = None
+    link_by_email_only: bool = False
 
 
 class PeriodRequest(BaseModel):

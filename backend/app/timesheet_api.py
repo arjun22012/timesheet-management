@@ -19,6 +19,7 @@ from app.document_storage import (
     validate_and_store,
 )
 from app.mail import Mail, Mailer
+from app.login_ownership import login_used_elsewhere, shareable_link
 from app.models import (
     AuditEvent,
     Client,
@@ -1114,6 +1115,11 @@ def invite_employee(
         db.add(membership)
     elif membership.role != "WORKER":
         raise HTTPException(status_code=409, detail="Email already has a non-worker tenant role")
+    # Setting up timesheets gives no right to anyone's password, so any login in use counts here.
+    by_email_only = not actor.is_platform_admin and (
+        user.password_hash is not None
+        or login_used_elsewhere(db, user, context.tenant.id, settings)
+    )
     setup.employee_user_id = user.id
     raw_token = secrets.token_urlsafe(32)
     invitation = Invitation(
@@ -1159,10 +1165,7 @@ def invite_employee(
     return PortalInviteResult(
         status="INVITED",
         email=user.email,
-        invitation_preview=delivery.preview_path,
-        invite_url=url,
-        email_sent=delivery.sent,
-        email_error=delivery.error,
+        **shareable_link(delivery, url, by_email_only=by_email_only),
     )
 
 

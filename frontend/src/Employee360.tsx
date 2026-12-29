@@ -20,6 +20,7 @@ import {
 import { AddEmployeeDialog } from "./AddEmployeeDialog";
 import { useAuth } from "./auth";
 import { permissionsForSession } from "./authSession";
+import { invitationNotice } from "./invitationNotice";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { canReadPrivateDetails, PRIVATE_DETAILS_NOTE } from "./privateDetails";
 import { showsWorkforceType, WORKFORCE_TYPE_OPTIONS } from "./workforceTypes";
@@ -532,11 +533,7 @@ export function Employee360() {
       if (inviteMethod === "password" || result.status === "ACTIVE") {
         setNotice(`Account created for ${result.email}. They can sign in with the password you set.`);
       } else {
-        setNotice(
-          result.email_sent
-            ? `Invitation sent to ${result.email}.`
-            : `Invitation created for ${result.email}. Share the enrollment link below.`,
-        );
+        setNotice(invitationNotice(result));
       }
       void queryClient.invalidateQueries({ queryKey: ["employee-360", "staff"] });
       void queryClient.invalidateQueries({ queryKey: ["staff"] });
@@ -546,7 +543,7 @@ export function Employee360() {
   const resend = useMutation({
     mutationFn: (membershipId: string) => resendStaffInvite(email, membershipId),
     onSuccess: (result) => {
-      setNotice(`Invitation resent to ${result.email}.`);
+      setNotice(invitationNotice(result, true));
       setInviteLink(result.invite_url ?? result.invitation_preview ?? null);
       void queryClient.invalidateQueries({ queryKey: ["employee-360", "staff"] });
     },

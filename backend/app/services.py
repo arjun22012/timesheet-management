@@ -391,7 +391,9 @@ def accept_invitation(
     *,
     password: str | None = None,
     display_name: str | None = None,
+    valid_for: timedelta,
 ) -> Membership:
+    from app.login_ownership import link_is_outdated
     from app.passwords import hash_password
 
     token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
@@ -424,6 +426,15 @@ def accept_invitation(
     )
     if membership is None:
         raise HTTPException(status_code=404, detail="Invitation is invalid or expired")
+    # Whoever sent the link may still hold a copy of it.
+    if link_is_outdated(db, user, invitation.expires_at.replace(tzinfo=UTC) - valid_for):
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "This link was sent before you started using this login, so it no longer works. "
+                "Ask for a new invitation."
+            ),
+        )
     policy_errors = password_policy_errors(password or "")
     if policy_errors:
         raise HTTPException(status_code=400, detail=" ".join(policy_errors))

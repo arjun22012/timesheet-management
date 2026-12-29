@@ -1997,6 +1997,7 @@ export type StaffInviteResult = {
   invite_url?: string | null;
   email_sent?: boolean;
   email_error?: string | null;
+  link_by_email_only?: boolean;
 };
 
 export type TenantRole = {
