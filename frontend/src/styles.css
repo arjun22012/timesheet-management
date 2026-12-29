@@ -3037,7 +3037,7 @@ a.staff-user:hover .staff-user-name {
   .platform-metrics { gap: 0.6rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .platform-metric { min-height: 0; padding: 0.75rem; }
   .platform-shortcuts { grid-template-columns: minmax(0, 1fr); }
-  .platform-page > .platform-notice { top: 7.5rem; }
+  .platform-page > .platform-notice { top: 8.5rem; }
   .platform-filters .field,
   .platform-filters .platform-search { flex-basis: 100%; max-width: none; }
   /* A wide table becomes one labelled card per row. */
