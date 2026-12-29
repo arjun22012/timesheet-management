@@ -10,6 +10,13 @@ from sqlalchemy.orm import Session
 
 from app.models import Membership, TenantRole
 
+PRIVATE_DETAILS_PERMISSION = "workforce.private.read"
+PRIVATE_DETAILS_DENIED = (
+    "Your role can't view passport, visa, or home address details. "
+    "Ask a company admin if you need access."
+)
+IDENTITY_DOCUMENT_TYPES: frozenset[str] = frozenset({"PASSPORT", "VISA"})
+
 # (code, category, label)
 PERMISSION_DEFINITIONS: tuple[tuple[str, str, str], ...] = (
     ("users.manage", "Users", "Invite and manage company users and roles"),
@@ -20,10 +27,15 @@ PERMISSION_DEFINITIONS: tuple[tuple[str, str, str], ...] = (
     ("workforce.read", "Workforce", "View employees and projects"),
     ("workforce.manage", "Workforce", "Create and update employees and projects"),
     ("workforce.documents", "Workforce", "Upload and attach workforce documents"),
+    (
+        PRIVATE_DETAILS_PERMISSION,
+        "Workforce",
+        "View passport, visa, and home address details, including passport and visa files",
+    ),
     ("documents.read", "Documents", "View document repository"),
     ("documents.upload", "Documents", "Upload and replace repository documents"),
     ("documents.governance", "Documents", "Categories, retention, legal hold, disposal"),
-    ("documents.verify", "Documents", "Verify identity and private document fields"),
+    ("documents.verify", "Documents", "Confirm details read from documents"),
     ("timesheets.read", "Timesheets", "View timesheets"),
     ("timesheets.manage", "Timesheets", "Set up, generate, and administer timesheets"),
     ("timesheets.fill", "Timesheets", "Fill and submit own timesheets"),
@@ -43,7 +55,10 @@ PERMISSION_CODES: frozenset[str] = ALL_PERMISSIONS
 ELEVATED_ROLE_CODES: frozenset[str] = frozenset({"COMPANY_ADMIN", "OPERATIONS_MANAGER"})
 
 COMPANY_ADMIN_PERMISSIONS: frozenset[str] = ALL_PERMISSIONS
-OPERATIONS_MANAGER_PERMISSIONS: frozenset[str] = ALL_PERMISSIONS - {"users.manage"}
+OPERATIONS_MANAGER_PERMISSIONS: frozenset[str] = ALL_PERMISSIONS - {
+    "users.manage",
+    PRIVATE_DETAILS_PERMISSION,
+}
 
 ELEVATED_PERMISSIONS: dict[str, frozenset[str]] = {
     "COMPANY_ADMIN": COMPANY_ADMIN_PERMISSIONS,
@@ -59,6 +74,7 @@ LEGACY_ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
         {
             "workforce.read",
             "workforce.documents",
+            PRIVATE_DETAILS_PERMISSION,
             "documents.read",
             "documents.upload",
             "documents.governance",
@@ -178,6 +194,16 @@ def require_any_permission(
 ) -> None:
     if not has_any_permission(db, membership, permissions):
         raise HTTPException(status_code=403, detail=detail)
+
+
+def can_read_private_details(db: Session, membership: Membership) -> bool:
+    return has_permission(db, membership, PRIVATE_DETAILS_PERMISSION)
+
+
+def require_private_details(db: Session, membership: Membership) -> None:
+    require_permission(
+        db, membership, PRIVATE_DETAILS_PERMISSION, detail=PRIVATE_DETAILS_DENIED
+    )
 
 
 def is_elevated_membership(membership: Membership) -> bool:

@@ -15,7 +15,7 @@ from app.config import Settings, get_settings
 from app.database import get_db
 from app.document_storage import delete_object_key, discard_stored, resolve_document_path, store_vault_file
 from app.models import AuditEvent, Membership, PersonVaultDocument, User
-from app.permissions import has_permission
+from app.permissions import can_read_private_details, has_permission, require_private_details
 from app.security import Actor, get_actor, parse_uuid, resolve_tenant
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["person document vault"])
@@ -50,6 +50,8 @@ VAULT_EXPIRY_TYPES: frozenset[str] = frozenset(
     }
 )
 
+VAULT_IDENTITY_TYPES: frozenset[str] = frozenset({"Passport", "Visa copy"})
+
 
 class VaultDocumentRead(BaseModel):
     id: uuid.UUID
@@ -62,6 +64,8 @@ class VaultDocumentRead(BaseModel):
     uploaded_at: datetime
     uploaded_by: uuid.UUID
     uploaded_by_name: str
+    # True when private fields were removed because the reader's role can't see them.
+    restricted: bool = False
 
 
 def _audit(
@@ -106,6 +110,29 @@ def _require_vault_read(db: Session, actor_membership: Membership, owner: Member
     if _can_manage_vault(db, actor_membership):
         return
     raise HTTPException(status_code=403, detail="You can only open your own document vault")
+
+
+def _hides_identity_files(
+    db: Session, actor_membership: Membership, owner: Membership
+) -> bool:
+    if actor_membership.id == owner.id:
+        return False
+    return not can_read_private_details(db, actor_membership)
+
+
+def _hide_identity_fields(rows: list[VaultDocumentRead]) -> list[VaultDocumentRead]:
+    return [
+        row.model_copy(
+            update={
+                "original_filename": row.document_type,
+                "expiry_date": None,
+                "restricted": True,
+            }
+        )
+        if row.document_type in VAULT_IDENTITY_TYPES
+        else row
+        for row in rows
+    ]
 
 
 def _require_vault_write(db: Session, actor_membership: Membership) -> None:
@@ -309,7 +336,10 @@ def list_staff_vault_documents(
     context = resolve_tenant(tenant_slug, actor, db)
     owner = _target_membership(db, context.tenant.id, parse_uuid(membership_id))
     _require_vault_read(db, context.membership, owner)
-    return _list_for_membership(db, context.tenant.id, owner.id)
+    rows = _list_for_membership(db, context.tenant.id, owner.id)
+    if _hides_identity_files(db, context.membership, owner):
+        return _hide_identity_fields(rows)
+    return rows
 
 
 @router.post(
@@ -356,6 +386,10 @@ def download_staff_vault_document(
     owner = _target_membership(db, context.tenant.id, parse_uuid(membership_id))
     _require_vault_read(db, context.membership, owner)
     row = _owned_document(db, context.tenant.id, owner.id, document_id)
+    if row.document_type in VAULT_IDENTITY_TYPES and _hides_identity_files(
+        db, context.membership, owner
+    ):
+        require_private_details(db, context.membership)
     return _file_response(row, settings, inline=inline)
 
 

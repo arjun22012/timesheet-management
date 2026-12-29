@@ -93,6 +93,8 @@ class RepositoryDocumentRead(BaseModel):
     metadata_json: dict[str, object]
     current_version_id: uuid.UUID | None
     uploaded_at: datetime
+    # True when private fields were removed because the reader's role can't see them.
+    restricted: bool = False
 
 
 class DocumentVersionRead(BaseModel):

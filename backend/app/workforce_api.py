@@ -72,7 +72,13 @@ from app.workforce_schemas import (
 )
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["workforce and projects"])
-from app.permissions import require_any_permission, require_permission
+from app.permissions import (
+    IDENTITY_DOCUMENT_TYPES,
+    can_read_private_details,
+    require_any_permission,
+    require_permission,
+    require_private_details,
+)
 
 
 def require_role(db, membership, permission: str, detail: str) -> None:
@@ -274,6 +280,17 @@ def update_worker(
                 ),
             )
     private_data = {name: data.pop(name) for name in list(data) if name in PRIVATE_FIELD_NAMES}
+    if private_data:
+        require_private_details(db, context.membership)
+    # A worker's email decides whose profile shows the home address, so linking a worker
+    # to your own sign-in would reveal it.
+    new_email = (data.get("work_email") or "").strip().lower()
+    if (
+        new_email
+        and new_email == actor.user.email.strip().lower()
+        and new_email != worker.work_email.strip().lower()
+    ):
+        require_private_details(db, context.membership)
     for name, value in data.items():
         setattr(worker, name, value)
     worker.version += 1
@@ -316,12 +333,7 @@ def read_worker_private(
     db: Session = Depends(get_db),
 ) -> WorkerPrivateDetails:
     context = resolve_tenant(tenant_slug, actor, db)
-    require_roles(
-        db,
-        context.membership,
-        ("workforce.read", "workforce.manage", "documents.verify"),
-        "worker.private.read permission required",
-    )
+    require_private_details(db, context.membership)
     private = db.scalar(
         select(WorkerPrivateDetails).where(
             WorkerPrivateDetails.worker_id == worker_id,
@@ -1767,9 +1779,14 @@ def upload_worker_document(
         upload=file,
         settings=settings,
     )
+    extracted = ExtractionRead.model_validate(extraction) if extraction else None
+    if extracted and not can_read_private_details(db, context.membership):
+        extracted = extracted.model_copy(
+            update={"proposed_expiry_date": None, "proposed_fields": None}
+        )
     return DocumentUploadResult(
         document=DocumentRead.model_validate(document),
-        extraction=ExtractionRead.model_validate(extraction) if extraction else None,
+        extraction=extracted,
     )
 
 
@@ -1837,6 +1854,8 @@ def confirm_expiry(
     )
     if extraction is None or document is None:
         raise HTTPException(status_code=404, detail="Extraction not found")
+    if document.document_type in IDENTITY_DOCUMENT_TYPES:
+        require_private_details(db, context.membership)
     extraction.proposed_expiry_date = payload.expiry_date
     if payload.applied_fields:
         merged = dict(extraction.proposed_fields or {})
@@ -1952,6 +1971,8 @@ def download_document(
     )
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
+    if document.document_type in IDENTITY_DOCUMENT_TYPES:
+        require_private_details(db, context.membership)
     path = resolve_document_path(document.object_key, settings)
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Document content not found")

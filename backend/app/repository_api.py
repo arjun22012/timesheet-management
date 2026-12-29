@@ -53,7 +53,12 @@ from app.workforce_models import (
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["document repository"])
 internal_router = APIRouter(prefix="/internal/v1", tags=["internal extraction"])
-from app.permissions import require_permission
+from app.permissions import (
+    IDENTITY_DOCUMENT_TYPES,
+    can_read_private_details,
+    require_permission,
+    require_private_details,
+)
 
 
 def require_role(db, membership, permission: str, detail: str) -> None:
@@ -420,10 +425,14 @@ def search_documents(
     expires_before: date | None = None,
     actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
-) -> list[Document]:
+) -> list[RepositoryDocumentRead]:
     context = resolve_tenant(tenant_slug, actor, db)
     require_role(db, context.membership, "documents.read", "Document repository read required")
     statement = select(Document).where(Document.tenant_id == context.tenant.id)
+    private_details = can_read_private_details(db, context.membership)
+    if not private_details and (query or expires_before):
+        # A match would reveal the hidden description or expiry date.
+        statement = statement.where(Document.document_type.not_in(IDENTITY_DOCUMENT_TYPES))
     if query:
         pattern = f"%{query[:100]}%"
         statement = statement.where(
@@ -437,7 +446,25 @@ def search_documents(
         statement = statement.where(Document.status == status_filter)
     if expires_before:
         statement = statement.where(Document.expiration_date <= expires_before)
-    return list(db.scalars(statement.order_by(Document.updated_at.desc())).all())
+    rows = [
+        RepositoryDocumentRead.model_validate(document)
+        for document in db.scalars(statement.order_by(Document.updated_at.desc())).all()
+    ]
+    if private_details:
+        return rows
+    return [
+        row.model_copy(
+            update={
+                "description": None,
+                "expiration_date": None,
+                "metadata_json": {},
+                "restricted": True,
+            }
+        )
+        if row.document_type in IDENTITY_DOCUMENT_TYPES
+        else row
+        for row in rows
+    ]
 
 
 @router.patch("/documents/{document_id}", response_model=RepositoryDocumentRead)
@@ -460,6 +487,9 @@ def update_repository_document(
     )
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
+    if document.document_type in IDENTITY_DOCUMENT_TYPES:
+        # Otherwise relabelling a passport as a contract would unlock its download.
+        require_private_details(db, context.membership)
     updates = payload.model_dump(exclude_unset=True)
     category_id = updates.get("category_id", document.category_id)
     document_type = updates.get("document_type", document.document_type)
@@ -507,6 +537,14 @@ def list_versions(
 ) -> list[DocumentVersion]:
     context = resolve_tenant(tenant_slug, actor, db)
     require_role(db, context.membership, "documents.read", "Document repository read required")
+    document_type = db.scalar(
+        select(Document.document_type).where(
+            Document.id == document_id,
+            Document.tenant_id == context.tenant.id,
+        )
+    )
+    if document_type in IDENTITY_DOCUMENT_TYPES:
+        require_private_details(db, context.membership)
     return list(
         db.scalars(
             select(DocumentVersion)
