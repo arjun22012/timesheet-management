@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useLocation, useNavigate } from "react-router";
 
 import {
   activateTenant,
@@ -13,8 +14,6 @@ import {
 import { useAuth } from "./auth";
 import { FeatureDialog } from "./FeatureWorkspace";
 import { PlatformCredentials } from "./PlatformCredentials";
-
-type PlatformTab = "credentials" | "applications";
 
 function ApplicationCard({
   application,
@@ -155,7 +154,9 @@ function ApplicationCard({
 export function PlatformAdmin() {
   const { session } = useAuth();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<PlatformTab>("credentials");
+  const location = useLocation();
+  const navigate = useNavigate();
+  const tab = location.pathname === "/platform/applications" ? "applications" : "credentials";
   const [pendingClear, setPendingClear] = useState<CompanyApplication | null>(null);
   const applications = useQuery({
     queryKey: ["platform", "applications"],
@@ -227,7 +228,7 @@ export function PlatformAdmin() {
           type="button"
           className={tab === "credentials" ? "active" : ""}
           aria-pressed={tab === "credentials"}
-          onClick={() => setTab("credentials")}
+          onClick={() => navigate("/platform/credentials")}
         >
           Credentials
         </button>
@@ -235,7 +236,7 @@ export function PlatformAdmin() {
           type="button"
           className={tab === "applications" ? "active" : ""}
           aria-pressed={tab === "applications"}
-          onClick={() => setTab("applications")}
+          onClick={() => navigate("/platform/applications")}
         >
           Company applications
           {pendingCount > 0 ? ` (${pendingCount})` : ""}

@@ -105,7 +105,7 @@ class PermissionCatalogItem(BaseModel):
     label: str
 
 
-def _to_read(row: TenantRole, assignment_count: int = 0) -> TenantRoleRead:
+def role_read(row: TenantRole, assignment_count: int = 0) -> TenantRoleRead:
     permissions = sorted(permissions_for_tenant_role(row))
     return TenantRoleRead(
         id=row.id,
@@ -170,7 +170,7 @@ def list_roles(
         or row.is_active
         or counts.get(row.id, 0) > 0
     ]
-    return [_to_read(row, counts.get(row.id, 0)) for row in visible]
+    return [role_read(row, counts.get(row.id, 0)) for row in visible]
 
 
 @router.post("", response_model=TenantRoleRead, status_code=status.HTTP_201_CREATED)
@@ -231,7 +231,7 @@ def create_role(
     )
     db.commit()
     db.refresh(row)
-    return _to_read(row, 0)
+    return role_read(row, 0)
 
 
 @router.patch("/{role_id}", response_model=TenantRoleRead)
@@ -300,7 +300,7 @@ def update_role(
     db.commit()
     db.refresh(row)
     counts = _assignment_counts(db, context.tenant.id)
-    return _to_read(row, counts.get(row.id, 0))
+    return role_read(row, counts.get(row.id, 0))
 
 
 @router.delete("/{role_id}", status_code=status.HTTP_204_NO_CONTENT)

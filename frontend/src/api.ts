@@ -852,16 +852,22 @@ export interface VaultDocument {
   uploaded_by_name: string;
 }
 
-function vaultBase(membershipId?: string | null): string {
-  return membershipId ? `/staff/${membershipId}/vault-documents` : "/me/vault-documents";
+/** `platform` opens an Inhouse or Student vault through the superadmin routes. */
+function vaultPath(membershipId?: string | null, platform = false): string {
+  if (platform) return `/platform/inhouse-students/${membershipId}/vault-documents`;
+  const owner = membershipId ? `/staff/${membershipId}` : "/me";
+  return `/t/${activeTenantSlug()}${owner}/vault-documents`;
 }
 
-export const listVaultDocuments = (membershipId?: string | null): Promise<VaultDocument[]> =>
-  tenantRequest(vaultBase(membershipId));
+export const listVaultDocuments = async (
+  membershipId?: string | null,
+  platform = false,
+): Promise<VaultDocument[]> => request(vaultPath(membershipId, platform));
 
 export async function uploadVaultDocument(
   membershipId: string | null | undefined,
   payload: { document_type: string; expiry_date?: string; file: File },
+  platform = false,
 ): Promise<VaultDocument> {
   const sizeError = uploadSizeError(payload.file);
   if (sizeError) throw new Error(sizeError);
@@ -869,7 +875,7 @@ export async function uploadVaultDocument(
   data.set("document_type", payload.document_type);
   if (payload.expiry_date) data.set("expiry_date", payload.expiry_date);
   data.set("file", payload.file);
-  const response = await fetch(`${API_ROOT}/t/${activeTenantSlug()}${vaultBase(membershipId)}`, {
+  const response = await fetch(`${API_ROOT}${vaultPath(membershipId, platform)}`, {
     method: "POST",
     headers: authHeaders(activeUserEmail()),
     body: data,
@@ -886,10 +892,11 @@ export async function fetchVaultDocumentBlob(
   membershipId: string | null | undefined,
   documentId: string,
   inline = false,
+  platform = false,
 ): Promise<{ blob: Blob; filename: string; mime: string }> {
   const query = inline ? "?inline=true" : "";
   const response = await fetch(
-    `${API_ROOT}/t/${activeTenantSlug()}${vaultBase(membershipId)}/${documentId}/download${query}`,
+    `${API_ROOT}${vaultPath(membershipId, platform)}/${documentId}/download${query}`,
     { headers: authHeaders(activeUserEmail()) },
   );
   if (!response.ok) {
@@ -906,8 +913,14 @@ export async function fetchVaultDocumentBlob(
 export async function downloadVaultDocument(
   membershipId: string | null | undefined,
   documentId: string,
+  platform = false,
 ): Promise<void> {
-  const { blob, filename } = await fetchVaultDocumentBlob(membershipId, documentId, false);
+  const { blob, filename } = await fetchVaultDocumentBlob(
+    membershipId,
+    documentId,
+    false,
+    platform,
+  );
   const url = URL.createObjectURL(blob);
   const link = window.document.createElement("a");
   link.href = url;
@@ -1973,6 +1986,7 @@ export type StaffInviteResult = {
   role_code: string;
   role_label: string;
   status: string;
+  workforce_type?: string;
   invitation_preview: string | null;
   invite_url?: string | null;
   email_sent?: boolean;
@@ -2123,6 +2137,7 @@ export type PlatformCredential = {
   has_password: boolean;
   invited_at: string;
   accepted_at: string | null;
+  workforce_type?: string;
 };
 
 export type PlatformCredentialWriteResult = {
@@ -2357,4 +2372,57 @@ export async function uploadPlatformExcelTemplate(file: File): Promise<PlatformE
 
 export const listPlatformInhouseStudents = (): Promise<InhouseStudent[]> =>
   request("/platform/inhouse-students");
+
+export const getPlatformInhouseStudent = (membershipId: string): Promise<InhouseStudent> =>
+  request(`/platform/inhouse-students/${membershipId}`);
+
+export const getPlatformPersonProfile = (membershipId: string): Promise<UserProfile> =>
+  request(`/platform/inhouse-students/${membershipId}/profile`);
+
+export const updatePlatformPersonProfile = (
+  membershipId: string,
+  payload: UserProfileUpdate,
+): Promise<UserProfile> =>
+  request(`/platform/inhouse-students/${membershipId}/profile`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
+export const listPlatformCompanyRoles = (tenantId: string): Promise<TenantRole[]> =>
+  request(`/platform/tenants/${tenantId}/roles`);
+
+export const invitePlatformUser = (
+  tenantId: string,
+  payload: {
+    email: string;
+    display_name: string;
+    role: string;
+    password?: string;
+    workforce_type?: string;
+  },
+): Promise<StaffInviteResult> =>
+  request(`/platform/tenants/${tenantId}/invitations`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export async function downloadPlatformExcelTimesheet(
+  timesheetId: string,
+  fallbackName: string,
+): Promise<void> {
+  const response = await fetch(`${API_ROOT}/platform/excel-timesheets/${timesheetId}/download`, {
+    headers: authHeaders(activePlatformEmail()),
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    invalidateSessionIfUnauthorized(response.status, problem?.detail);
+    throw new ApiError(response.status, problem?.detail);
+  }
+  const url = URL.createObjectURL(await response.blob());
+  const link = window.document.createElement("a");
+  link.href = url;
+  link.download = fallbackName;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 

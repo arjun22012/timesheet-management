@@ -14,6 +14,22 @@ const NAV_ICONS: Record<string, { tone: string; path: string }> = {
     tone: "rail-platform",
     path: "M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5z",
   },
+  "/platform/invite": {
+    tone: "rail-users",
+    path: "M15 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm10-3v6m-3-3h6",
+  },
+  "/platform/timesheets": {
+    tone: "rail-calendar",
+    path: "M7 3v2M17 3v2M4 8h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2 7h2v2H8v-2zm5 0h2v2h-2v-2zm-5 4h2v2H8v-2zm5 0h2v2h-2v-2z",
+  },
+  "/platform/credentials": {
+    tone: "rail-settings",
+    path: "M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zm2 0V8a4 4 0 0 1 8 0v3",
+  },
+  "/platform/applications": {
+    tone: "rail-docs",
+    path: "M4 5a2 2 0 0 1 2-2h7l5 5v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5zm9-1v5h5",
+  },
   "/platform/inhouse-students": {
     tone: "rail-workforce",
     path: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M17 8a2.5 2.5 0 1 0 0-5",
@@ -147,6 +163,7 @@ function SidebarNavLink({
       end={
         item.to === "/" ||
         item.to === "/home" ||
+        item.to === "/platform" ||
         item.to === "/documents" ||
         item.to.startsWith("/operations/")
       }
@@ -397,6 +414,7 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
     if (to === "/home") return location.pathname === "/home";
     if (to === "/documents") return location.pathname === "/documents";
     if (
+      to === "/platform" ||
       to === "/documents/upload" ||
       to === "/documents/settings" ||
       to === "/operations/clients" ||
@@ -411,12 +429,8 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
 
   return (
     <div
-      className={`staff-chrome ${
-        isPlatformAdmin
-          ? "platform-only"
-          : expanded
-            ? "sidebar-expanded"
-            : "sidebar-collapsed"
+      className={`staff-chrome ${expanded ? "sidebar-expanded" : "sidebar-collapsed"}${
+        isPlatformAdmin ? " platform-chrome" : ""
       }`}
     >
       <header className="staff-topbar">
@@ -470,29 +484,27 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
       </header>
 
       <div className="staff-body">
-        {!isPlatformAdmin ? (
-          <nav className="staff-sidebar" aria-label="Primary navigation">
-            <button
-              type="button"
-              className="sidebar-toggle"
-              onClick={() => setExpanded((value) => !value)}
-              aria-expanded={expanded}
-              aria-controls="staff-sidebar-links"
-              title={expanded ? "Collapse sidebar" : "Expand sidebar"}
-            >
-              <Icon d={expanded ? "M15 6 9 12l6 6" : "M9 6l6 6-6 6"} />
-              {expanded ? <span>Collapse</span> : null}
-            </button>
+        <nav className="staff-sidebar" aria-label="Primary navigation">
+          <button
+            type="button"
+            className="sidebar-toggle"
+            onClick={() => setExpanded((value) => !value)}
+            aria-expanded={expanded}
+            aria-controls="staff-sidebar-links"
+            title={expanded ? "Collapse sidebar" : "Expand sidebar"}
+          >
+            <Icon d={expanded ? "M15 6 9 12l6 6" : "M9 6l6 6-6 6"} />
+            {expanded ? <span>Collapse</span> : null}
+          </button>
 
-            <div id="staff-sidebar-links" className="sidebar-links">
-              {renderSidebarLinks({
-                navItems,
-                homeTarget,
-                resolvedActive,
-              })}
-            </div>
-          </nav>
-        ) : null}
+          <div id="staff-sidebar-links" className="sidebar-links">
+            {renderSidebarLinks({
+              navItems,
+              homeTarget,
+              resolvedActive,
+            })}
+          </div>
+        </nav>
         <div className="staff-main">{children}</div>
       </div>
     </div>

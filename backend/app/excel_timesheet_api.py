@@ -360,6 +360,36 @@ def delete_excel_template(
     db.commit()
 
 
+def read_inhouse_student(
+    db: Session, membership: Membership, user: User, tenant: Tenant
+) -> InhouseStudentRead:
+    set_tenant_context(db, str(tenant.id))
+    sheets = db.scalars(
+        select(ExcelTimesheet)
+        .where(ExcelTimesheet.membership_id == membership.id)
+        .order_by(ExcelTimesheet.period_start.desc())
+    ).all()
+    return InhouseStudentRead(
+        membership_id=membership.id,
+        tenant_slug=tenant.slug,
+        tenant_name=tenant.display_name,
+        email=user.email,
+        display_name=user.display_name,
+        workforce_type=membership.workforce_type,
+        status=membership.status.value
+        if isinstance(membership.status, MembershipStatus)
+        else str(membership.status),
+        profile=read_profile(
+            db,
+            user=user,
+            tenant_id=tenant.id,
+            membership=membership,
+            can_edit=False,
+        ),
+        timesheets=[_read_sheet(sheet) for sheet in sheets],
+    )
+
+
 @platform_router.get("/inhouse-students", response_model=list[InhouseStudentRead])
 def list_inhouse_students(
     _: Actor = Depends(require_platform_admin),
@@ -374,37 +404,9 @@ def list_inhouse_students(
             .order_by(Tenant.display_name.asc(), User.display_name.asc())
         ).all()
     )
-    result: list[InhouseStudentRead] = []
-    for membership, user, tenant in rows:
-        sheets = list(
-            db.scalars(
-                select(ExcelTimesheet)
-                .where(ExcelTimesheet.membership_id == membership.id)
-                .order_by(ExcelTimesheet.period_start.desc())
-            ).all()
-        )
-        result.append(
-            InhouseStudentRead(
-                membership_id=membership.id,
-                tenant_slug=tenant.slug,
-                tenant_name=tenant.display_name,
-                email=user.email,
-                display_name=user.display_name,
-                workforce_type=membership.workforce_type,
-                status=membership.status.value
-                if isinstance(membership.status, MembershipStatus)
-                else str(membership.status),
-                profile=read_profile(
-                    db,
-                    user=user,
-                    tenant_id=tenant.id,
-                    membership=membership,
-                    can_edit=False,
-                ),
-                timesheets=[_read_sheet(sheet) for sheet in sheets],
-            )
-        )
-    return result
+    return [
+        read_inhouse_student(db, membership, user, tenant) for membership, user, tenant in rows
+    ]
 
 
 @platform_router.get("/excel-timesheets/{timesheet_id}/download")

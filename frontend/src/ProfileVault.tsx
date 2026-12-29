@@ -75,9 +75,11 @@ function PdfCanvasPreview({ url, label }: { url: string; label: string }) {
 
 function VaultPreview({
   membershipId,
+  platform,
   document,
 }: {
   membershipId?: string | null;
+  platform: boolean;
   document: VaultDocument;
 }) {
   const [preview, setPreview] = useState<{ url: string; mime: string } | null>(null);
@@ -86,7 +88,7 @@ function VaultPreview({
   useEffect(() => {
     let objectUrl: string | null = null;
     let cancelled = false;
-    fetchVaultDocumentBlob(membershipId, document.id, true)
+    fetchVaultDocumentBlob(membershipId, document.id, true, platform)
       .then(({ blob, mime }) => {
         if (cancelled) return;
         const previewMime =
@@ -105,7 +107,7 @@ function VaultPreview({
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [membershipId, document.id, document.detected_mime]);
+  }, [membershipId, platform, document.id, document.detected_mime]);
 
   if (error) {
     return <span className="muted">{error}</span>;
@@ -140,6 +142,7 @@ function VaultPreview({
 
 export function ProfileVault({
   membershipId,
+  platform = false,
   canUpload,
   uploadedByName,
   ready,
@@ -147,6 +150,8 @@ export function ProfileVault({
   onAddOpenChange,
 }: {
   membershipId?: string | null;
+  /** Open the vault through the superadmin routes. */
+  platform?: boolean;
   canUpload: boolean;
   uploadedByName: string;
   ready: boolean;
@@ -163,7 +168,7 @@ export function ProfileVault({
 
   const documents = useQuery({
     queryKey,
-    queryFn: () => listVaultDocuments(membershipId),
+    queryFn: () => listVaultDocuments(membershipId, platform),
     enabled: ready,
   });
 
@@ -172,11 +177,15 @@ export function ProfileVault({
       if (!file) throw new Error("Choose a file to upload");
       if (!documentType) throw new Error("Select a document type");
       if (needsExpiry && !expiryDate) throw new Error("Expiry date is required");
-      return uploadVaultDocument(membershipId, {
-        document_type: documentType,
-        expiry_date: needsExpiry ? expiryDate : undefined,
-        file,
-      });
+      return uploadVaultDocument(
+        membershipId,
+        {
+          document_type: documentType,
+          expiry_date: needsExpiry ? expiryDate : undefined,
+          file,
+        },
+        platform,
+      );
     },
     onSuccess: () => {
       onAddOpenChange(false);
@@ -242,7 +251,7 @@ export function ProfileVault({
               {(documents.data ?? []).map((document) => (
                 <tr key={document.id}>
                   <td>
-                    <VaultPreview membershipId={membershipId} document={document} />
+                    <VaultPreview membershipId={membershipId} platform={platform} document={document} />
                   </td>
                   <td>{document.document_type}</td>
                   <td>{formatUsDate(document.uploaded_at)}</td>
@@ -252,7 +261,7 @@ export function ProfileVault({
                     <button
                       type="button"
                       className="secondary"
-                      onClick={() => downloadVaultDocument(membershipId, document.id)}
+                      onClick={() => downloadVaultDocument(membershipId, document.id, platform)}
                     >
                       Download
                     </button>

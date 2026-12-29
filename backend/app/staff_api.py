@@ -21,6 +21,7 @@ from app.models import (
     Membership,
     MembershipStatus,
     OutboxEvent,
+    Tenant,
     TenantRole,
     User,
 )
@@ -249,8 +250,22 @@ def invite_staff(
         "users.manage",
         detail="User management requires users.manage permission",
     )
-    set_tenant_context(db, str(context.tenant.id))
-    tenant_role = _assign_role(db, context.tenant.id, payload.role)
+    return create_staff_invitation(
+        db, tenant=context.tenant, actor=actor, payload=payload, settings=settings
+    )
+
+
+def create_staff_invitation(
+    db: Session,
+    *,
+    tenant: Tenant,
+    actor: Actor,
+    payload: StaffInviteRequest,
+    settings: Settings,
+) -> StaffInviteResult:
+    """Invite or create one company user. Callers must authorize the actor first."""
+    set_tenant_context(db, str(tenant.id))
+    tenant_role = _assign_role(db, tenant.id, payload.role)
     membership_role = effective_membership_role(tenant_role)
     workforce_type = "CLIENT"
     if membership_role not in ELEVATED_ROLE_CODES:
@@ -275,7 +290,7 @@ def invite_staff(
 
     membership = db.scalar(
         select(Membership).where(
-            Membership.tenant_id == context.tenant.id,
+            Membership.tenant_id == tenant.id,
             Membership.user_id == user.id,
         )
     )
@@ -293,7 +308,7 @@ def invite_staff(
         membership.workforce_type = workforce_type
     else:
         membership = Membership(
-            tenant_id=context.tenant.id,
+            tenant_id=tenant.id,
             user_id=user.id,
             role=membership_role,
             custom_role_id=tenant_role.id,
@@ -318,7 +333,7 @@ def invite_staff(
         membership.accepted_at = datetime.now(UTC)
         db.add(
             AuditEvent(
-                tenant_id=context.tenant.id,
+                tenant_id=tenant.id,
                 actor_id=actor.user.id,
                 action="staff.create",
                 resource_type="membership",
@@ -344,7 +359,7 @@ def invite_staff(
 
     raw_token = secrets.token_urlsafe(32)
     invitation = Invitation(
-        tenant_id=context.tenant.id,
+        tenant_id=tenant.id,
         email=user.email,
         token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
         expires_at=datetime.now(UTC) + timedelta(hours=settings.invitation_ttl_hours),
@@ -353,11 +368,11 @@ def invite_staff(
     db.flush()
     db.add(
         OutboxEvent(
-            tenant_id=context.tenant.id,
+            tenant_id=tenant.id,
             event_type="staff.invitation",
             payload={
                 "email": user.email,
-                "tenant_slug": context.tenant.slug,
+                "tenant_slug": tenant.slug,
                 "role": tenant_role.code,
                 "token": raw_token,
             },
@@ -366,7 +381,7 @@ def invite_staff(
     )
     db.add(
         AuditEvent(
-            tenant_id=context.tenant.id,
+            tenant_id=tenant.id,
             actor_id=actor.user.id,
             action="staff.invite",
             resource_type="membership",
@@ -380,17 +395,17 @@ def invite_staff(
     delivery = Mailer(settings).deliver(
         Mail(
             recipient=user.email,
-            subject=f"Join {context.tenant.display_name} on {settings.app_name}",
+            subject=f"Join {tenant.display_name} on {settings.app_name}",
             text=(
                 f"You were invited as {tenant_role.display_name} "
-                f"for {context.tenant.display_name}.\n\n"
+                f"for {tenant.display_name}.\n\n"
                 f"Set your password using this one-time link "
                 f"(expires in {settings.invitation_ttl_hours} hours):\n\n"
                 f"{invite_url}\n"
             ),
         )
     )
-    set_tenant_context(db, str(context.tenant.id))
+    set_tenant_context(db, str(tenant.id))
     event = db.scalar(
         select(OutboxEvent).where(OutboxEvent.deduplication_key == f"staff-invite:{invitation.id}")
     )

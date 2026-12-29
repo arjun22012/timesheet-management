@@ -308,6 +308,7 @@ class PlatformCredentialRead(BaseModel):
     has_password: bool
     invited_at: datetime
     accepted_at: datetime | None
+    workforce_type: str = "CLIENT"
 
 
 class PlatformCredentialCreate(BaseModel):
@@ -441,6 +442,7 @@ def _credential_row(membership: Membership, user: User, tenant: Tenant) -> Platf
         has_password=bool(user.password_hash),
         invited_at=membership.invited_at,
         accepted_at=membership.accepted_at,
+        workforce_type=(membership.workforce_type or "CLIENT").upper(),
     )
 
 
