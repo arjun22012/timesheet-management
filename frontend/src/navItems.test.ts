@@ -23,6 +23,7 @@ describe("navItemsForSession role gates", () => {
   it("limits company admin to full admin nav including users", () => {
     const paths = navItemsForSession(session("COMPANY_ADMIN")).map((item) => item.to);
     expect(paths).toContain("/staff");
+    expect(paths).toContain("/inhouse-students");
     expect(paths).toContain("/employees");
     expect(paths).toContain("/accounts");
     expect(paths).toContain("/audit");
@@ -31,6 +32,7 @@ describe("navItemsForSession role gates", () => {
   it("gives operations managers full company ops except user management", () => {
     const paths = navItemsForSession(session("OPERATIONS_MANAGER")).map((item) => item.to);
     expect(paths).not.toContain("/staff");
+    expect(paths).not.toContain("/inhouse-students");
     expect(paths).toContain("/employees");
     expect(paths).toContain("/accounts");
     expect(paths).toContain("/audit");

@@ -675,7 +675,7 @@ function EmployeeOnboarding() {
             onDelete={setPendingDeleteWorkerId}
             busyId={deleteWorkerMutation.isPending ? pendingDeleteWorkerId : null}
             searchPlaceholder="Search employees"
-            filters={<TypeFilter value={typeFilter} onChange={setTypeFilter} />}
+            filters={staff.data && <TypeFilter value={typeFilter} onChange={setTypeFilter} />}
             emptyMessage={typeFilter ? "No employee has this type." : undefined}
             records={workers.data
               ?.filter((worker) => matchesType(signInOf(worker), typeFilter))
