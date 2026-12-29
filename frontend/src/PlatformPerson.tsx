@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 
 import { getPlatformInhouseStudent } from "./api";
-import { PersonTimesheets } from "./PlatformTimesheets";
+import { LoadError, Loading } from "./platformUi";
 import { Profile } from "./Profile";
 
 export function PlatformPerson() {
@@ -18,26 +18,12 @@ export function PlatformPerson() {
       <nav className="platform-person-links" aria-label="Person pages">
         <Link to="/platform/inhouse-students">Back to Inhouse and students</Link>
         {person.data && (
-          <Link to={`/platform/timesheets?person=${membershipId}`}>Open timesheets</Link>
+          <Link to={`/platform/timesheets?person=${membershipId}`}>View timesheets</Link>
         )}
       </nav>
-      {person.isLoading && <p className="muted">Loading details…</p>}
-      {person.error && (
-        <p className="error" role="alert">
-          {(person.error as Error).message}
-        </p>
-      )}
-      {person.data && (
-        <>
-          <Profile key={membershipId} person={person.data} />
-          <article className="card form-section">
-            <div className="form-section-heading">
-              <h2>Timesheets</h2>
-            </div>
-            <PersonTimesheets person={person.data} />
-          </article>
-        </>
-      )}
+      {person.isPending && <Loading>Loading details…</Loading>}
+      {person.error && <LoadError error={person.error} onRetry={() => void person.refetch()} />}
+      {person.data && <Profile key={membershipId} person={person.data} />}
     </section>
   );
 }

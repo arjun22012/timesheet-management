@@ -45,6 +45,10 @@ import { Employee360 } from "./Employee360";
 import { Timesheets } from "./Timesheets";
 import { ConsultantTimesheets } from "./ConsultantTimesheets";
 import { EmployeeTimesheetsGate } from "./ExcelTimesheets";
+import { PlatformApplication, PlatformApplications } from "./PlatformApplications";
+import { PlatformCompanies } from "./PlatformCompanies";
+import { PlatformCredentials } from "./PlatformCredentials";
+import { PlatformHome } from "./PlatformHome";
 import { PlatformInhouseStudents } from "./PlatformInhouseStudents";
 import { PlatformInvite } from "./PlatformInvite";
 import { PlatformPerson } from "./PlatformPerson";
@@ -52,7 +56,6 @@ import { PlatformTimesheets } from "./PlatformTimesheets";
 import { Profile } from "./Profile";
 import { Notifications } from "./Notifications";
 import { Audit } from "./Audit";
-import { PlatformAdmin } from "./PlatformAdmin";
 import { StaffChrome } from "./StaffChrome";
 
 const countryCode = z.string().regex(/^[A-Za-z]{2}$/, "Use a two-letter country code");
@@ -438,17 +441,46 @@ function AppRoutes() {
           </RequireAuth>
         }
       />
-      {["/platform", "/platform/credentials", "/platform/applications"].map((path) => (
-        <Route
-          key={path}
-          path={path}
-          element={
-            <RequireAuth personas={["platform_admin"]}>
-              <PlatformAdmin />
-            </RequireAuth>
-          }
-        />
-      ))}
+      <Route
+        path="/platform"
+        element={
+          <RequireAuth personas={["platform_admin"]}>
+            <PlatformHome />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/platform/companies"
+        element={
+          <RequireAuth personas={["platform_admin"]}>
+            <PlatformCompanies />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/platform/credentials"
+        element={
+          <RequireAuth personas={["platform_admin"]}>
+            <PlatformCredentials />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/platform/applications"
+        element={
+          <RequireAuth personas={["platform_admin"]}>
+            <PlatformApplications />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/platform/applications/:applicationId"
+        element={
+          <RequireAuth personas={["platform_admin"]}>
+            <PlatformApplication />
+          </RequireAuth>
+        }
+      />
       <Route
         path="/platform/invite"
         element={

@@ -311,6 +311,8 @@ class PlatformCredentialRead(BaseModel):
     has_password: bool
     invited_at: datetime
     accepted_at: datetime | None
+    # Newest unused link of a pending invitation; empty when there is no link to use.
+    invitation_expires_at: datetime | None = None
     workforce_type: str = "CLIENT"
 
 
@@ -431,7 +433,23 @@ def _ein_conflict(db: Session, ein: str, *, exclude_id: uuid.UUID | None = None)
         raise HTTPException(status_code=409, detail="A company with this EIN already exists")
 
 
-def _credential_row(membership: Membership, user: User, tenant: Tenant) -> PlatformCredentialRead:
+def _pending_link_expiry(db: Session) -> dict[tuple[uuid.UUID, str], datetime]:
+    """Latest unused invitation expiry per company and email address."""
+    address = func.lower(Invitation.email)
+    rows = db.execute(
+        select(Invitation.tenant_id, address, func.max(Invitation.expires_at))
+        .where(Invitation.accepted_at.is_(None))
+        .group_by(Invitation.tenant_id, address)
+    ).all()
+    return {
+        (tenant_id, email): expires if expires.tzinfo else expires.replace(tzinfo=UTC)
+        for tenant_id, email, expires in rows
+    }
+
+
+def _credential_row(
+    membership: Membership, user: User, tenant: Tenant, link_expires_at: datetime | None
+) -> PlatformCredentialRead:
     return PlatformCredentialRead(
         membership_id=membership.id,
         tenant_id=tenant.id,
@@ -445,6 +463,9 @@ def _credential_row(membership: Membership, user: User, tenant: Tenant) -> Platf
         has_password=bool(user.password_hash),
         invited_at=membership.invited_at,
         accepted_at=membership.accepted_at,
+        invitation_expires_at=(
+            link_expires_at if membership.status == MembershipStatus.INVITED else None
+        ),
         workforce_type=(membership.workforce_type or "CLIENT").upper(),
     )
 
@@ -653,7 +674,11 @@ def list_platform_credentials(
         .join(Tenant, Tenant.id == Membership.tenant_id)
         .order_by(Tenant.slug.asc(), Membership.invited_at.desc())
     ).all()
-    return [_credential_row(membership, user, tenant) for membership, user, tenant in rows]
+    expiry = _pending_link_expiry(db)
+    return [
+        _credential_row(membership, user, tenant, expiry.get((tenant.id, user.email.lower())))
+        for membership, user, tenant in rows
+    ]
 
 
 @router.post(
