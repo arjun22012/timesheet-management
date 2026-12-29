@@ -53,6 +53,7 @@ from app.workforce_models import (
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["document repository"])
 internal_router = APIRouter(prefix="/internal/v1", tags=["internal extraction"])
+from app.identity_access import own_worker_document_ids, require_identity_document_access
 from app.permissions import (
     IDENTITY_DOCUMENT_TYPES,
     can_read_private_details,
@@ -430,9 +431,15 @@ def search_documents(
     require_role(db, context.membership, "documents.read", "Document repository read required")
     statement = select(Document).where(Document.tenant_id == context.tenant.id)
     private_details = can_read_private_details(db, context.membership)
+    own_ids = own_worker_document_ids(context.tenant.id, actor.user)
     if not private_details and (query or expires_before):
         # A match would reveal the hidden description or expiry date.
-        statement = statement.where(Document.document_type.not_in(IDENTITY_DOCUMENT_TYPES))
+        statement = statement.where(
+            or_(
+                Document.document_type.not_in(IDENTITY_DOCUMENT_TYPES),
+                Document.id.in_(own_ids),
+            )
+        )
     if query:
         pattern = f"%{query[:100]}%"
         statement = statement.where(
@@ -452,6 +459,7 @@ def search_documents(
     ]
     if private_details:
         return rows
+    own = set(db.scalars(own_ids).all())
     return [
         row.model_copy(
             update={
@@ -461,7 +469,7 @@ def search_documents(
                 "restricted": True,
             }
         )
-        if row.document_type in IDENTITY_DOCUMENT_TYPES
+        if row.document_type in IDENTITY_DOCUMENT_TYPES and row.id not in own
         else row
         for row in rows
     ]
@@ -537,14 +545,14 @@ def list_versions(
 ) -> list[DocumentVersion]:
     context = resolve_tenant(tenant_slug, actor, db)
     require_role(db, context.membership, "documents.read", "Document repository read required")
-    document_type = db.scalar(
-        select(Document.document_type).where(
+    document = db.scalar(
+        select(Document).where(
             Document.id == document_id,
             Document.tenant_id == context.tenant.id,
         )
     )
-    if document_type in IDENTITY_DOCUMENT_TYPES:
-        require_private_details(db, context.membership)
+    if document is not None:
+        require_identity_document_access(db, context.membership, actor.user, document)
     return list(
         db.scalars(
             select(DocumentVersion)

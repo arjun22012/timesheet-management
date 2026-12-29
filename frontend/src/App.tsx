@@ -46,6 +46,9 @@ import { Timesheets } from "./Timesheets";
 import { ConsultantTimesheets } from "./ConsultantTimesheets";
 import { EmployeeTimesheetsGate } from "./ExcelTimesheets";
 import { PlatformInhouseStudents } from "./PlatformInhouseStudents";
+import { PlatformInvite } from "./PlatformInvite";
+import { PlatformPerson } from "./PlatformPerson";
+import { PlatformTimesheets } from "./PlatformTimesheets";
 import { Profile } from "./Profile";
 import { Notifications } from "./Notifications";
 import { Audit } from "./Audit";
@@ -435,11 +438,38 @@ function AppRoutes() {
           </RequireAuth>
         }
       />
+      {["/platform", "/platform/credentials", "/platform/applications"].map((path) => (
+        <Route
+          key={path}
+          path={path}
+          element={
+            <RequireAuth personas={["platform_admin"]}>
+              <PlatformAdmin />
+            </RequireAuth>
+          }
+        />
+      ))}
       <Route
-        path="/platform"
+        path="/platform/invite"
         element={
           <RequireAuth personas={["platform_admin"]}>
-            <PlatformAdmin />
+            <PlatformInvite />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/platform/timesheets"
+        element={
+          <RequireAuth personas={["platform_admin"]}>
+            <PlatformTimesheets />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/platform/inhouse-students/:membershipId"
+        element={
+          <RequireAuth personas={["platform_admin"]}>
+            <PlatformPerson />
           </RequireAuth>
         }
       />

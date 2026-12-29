@@ -6,6 +6,11 @@ export const WORKFORCE_TYPE_OPTIONS = [
 
 export type WorkforceType = (typeof WORKFORCE_TYPE_OPTIONS)[number]["value"];
 
+export function workforceTypeLabel(value: string | null | undefined): string {
+  const code = (value || "CLIENT").toUpperCase();
+  return WORKFORCE_TYPE_OPTIONS.find((option) => option.value === code)?.label ?? code;
+}
+
 const EMPLOYEE_ROLE_CODES = new Set([
   "WORKER",
   "CONSULTANT",

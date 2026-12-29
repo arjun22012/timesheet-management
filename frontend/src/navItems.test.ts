@@ -103,7 +103,26 @@ describe("navItemsForSession role gates", () => {
     expect(paths).toEqual(["/home", "/accounts", "/notifications"]);
   });
 
-  it("keeps platform super admin on platform console only", () => {
+  const superadminPaths = [
+    "/platform",
+    "/platform/invite",
+    "/platform/inhouse-students",
+    "/platform/timesheets",
+    "/platform/credentials",
+    "/platform/applications",
+    "/profile",
+  ];
+  const superadminLabels = [
+    "Home",
+    "Invite user",
+    "Inhouse and students",
+    "Timesheets",
+    "Credentials",
+    "Company applications",
+    "Profile",
+  ];
+
+  it("gives the platform super admin the full platform menu and no company routes", () => {
     const items = navItemsForSession({
       email: "admin@platform.local",
       displayName: "Platform Admin",
@@ -114,14 +133,14 @@ describe("navItemsForSession role gates", () => {
       isPlatformAdmin: true,
       accessToken: "test.token",
     });
-    expect(items.map((item) => item.to)).toEqual(["/platform", "/platform/inhouse-students"]);
-    expect(items.map((item) => item.label)).toEqual(["Credentials", "Inhouse and students"]);
+    expect(items.map((item) => item.to)).toEqual(superadminPaths);
+    expect(items.map((item) => item.label)).toEqual(superadminLabels);
     expect(items.map((item) => item.to)).not.toContain("/");
     expect(items.map((item) => item.to)).not.toContain("/timesheets");
     expect(items.map((item) => item.to)).not.toContain("/staff");
   });
 
-  it("keeps platform super admin credentials-only even with a leftover company membership", () => {
+  it("keeps the platform menu even with a leftover company membership", () => {
     const items = navItemsForSession({
       email: "admin@gftconnect.com",
       displayName: "GFT Connect Super Admin",
@@ -133,8 +152,8 @@ describe("navItemsForSession role gates", () => {
       isPlatformAdmin: true,
       accessToken: "test.token",
     });
-    expect(items.map((item) => item.to)).toEqual(["/platform", "/platform/inhouse-students"]);
-    expect(items.map((item) => item.label)).toEqual(["Credentials", "Inhouse and students"]);
+    expect(items.map((item) => item.to)).toEqual(superadminPaths);
+    expect(items.map((item) => item.label)).toEqual(superadminLabels);
     expect(items.map((item) => item.to)).not.toContain("/home");
     expect(items.map((item) => item.to)).not.toContain("/staff");
     expect(items.map((item) => item.to)).not.toContain("/employees");

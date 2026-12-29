@@ -20,6 +20,7 @@ import {
   PASSWORD_HINT,
   passwordPolicyErrors,
 } from "./passwordPolicy";
+import { workforceTypeLabel } from "./workforceTypes";
 
 const ROLE_OPTIONS = [
   { value: "COMPANY_ADMIN", label: "Company Administrator" },
@@ -569,7 +570,14 @@ export function PlatformCredentials() {
               <tr key={row.membership_id}>
                 {showCompany ? <td>{renderCompanyCell(row)}</td> : null}
                 <td>{renderPersonCell(row)}</td>
-                <td className="credentials-role-cell">{formatRole(row.role)}</td>
+                <td className="credentials-role-cell">
+                  {formatRole(row.role)}
+                  {ELEVATED_ROLES.has(row.role) ? null : (
+                    <span className="muted credentials-type">
+                      Type: {workforceTypeLabel(row.workforce_type)}
+                    </span>
+                  )}
+                </td>
                 <td className="credentials-status-cell">
                   <span className={`badge ${row.status.toLowerCase()}`}>{row.status}</span>
                 </td>

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -58,6 +58,17 @@ function renderApp(path = "/") {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+function expectSuperadminMenu() {
+  const menu = within(screen.getByRole("navigation", { name: "Primary navigation" }));
+  expect(menu.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/platform");
+  expect(menu.getByRole("link", { name: "Invite user" })).toHaveAttribute("href", "/platform/invite");
+  expect(menu.getByRole("link", { name: "Inhouse and students" })).toHaveAttribute(
+    "href",
+    "/platform/inhouse-students",
+  );
+  expect(menu.getByRole("link", { name: "Timesheets" })).toHaveAttribute("href", "/platform/timesheets");
 }
 
 describe("company onboarding", () => {
@@ -241,10 +252,8 @@ describe("password login", () => {
     expect(screen.getByText("Add user")).toBeVisible();
     expect(screen.getByRole("navigation", { name: "Platform sections" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Company applications" })).toBeVisible();
-    expect(screen.queryByRole("navigation", { name: "Primary navigation" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Collapse|Expand sidebar/i })).not.toBeInTheDocument();
+    expectSuperadminMenu();
     expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Timesheets" })).not.toBeInTheDocument();
   });
 
   it("redirects logged-out users from protected routes to login", async () => {
@@ -427,9 +436,8 @@ describe("platform credentials screen", () => {
     ).toHaveTextContent("2 users");
     expect(screen.getByText("Register company")).toBeVisible();
     expect(screen.getByRole("button", { name: "Company applications" })).toBeVisible();
-    expect(screen.queryByRole("navigation", { name: "Primary navigation" })).not.toBeInTheDocument();
+    expectSuperadminMenu();
     expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Timesheets" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText("Company credentials"));
     await waitFor(() => {

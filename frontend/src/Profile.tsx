@@ -4,18 +4,23 @@ import { useSearchParams } from "react-router";
 
 import {
   getMyUserProfile,
+  getPlatformPersonProfile,
   getPlatformUserProfile,
   getStaffUserProfile,
   updateMyUserProfile,
+  updatePlatformPersonProfile,
   updatePlatformUserProfile,
   updateStaffUserProfile,
+  type InhouseStudent,
   type UserProfile,
   type UserProfileUpdate,
 } from "./api";
 import { useAuth } from "./auth";
 import { getAuthSession, setAuthSession } from "./authSession";
+import { PRIVATE_DETAILS_NOTE } from "./privateDetails";
 import { ProfileVault } from "./ProfileVault";
 import { useCompanyAlias } from "./useCompanyAlias";
+import { workforceTypeLabel } from "./workforceTypes";
 
 const EMPTY_FORM: UserProfileUpdate = {
   preferred_name: "",
@@ -56,29 +61,39 @@ function formFromProfile(data: UserProfile): UserProfileUpdate {
   };
 }
 
-export function Profile() {
+/** `person` shows an Inhouse employee or student to the superadmin. */
+export function Profile({ person }: { person?: InhouseStudent }) {
   const { session } = useAuth();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
-  const membershipId = searchParams.get("membership");
+  const membershipId = person ? null : searchParams.get("membership");
   const email = session?.email ?? "";
   const isPlatformAdmin =
     Boolean(session?.isPlatformAdmin) || session?.persona === "platform_admin";
   const canManageUsers = Boolean(session?.permissions?.includes("users.manage"));
   const viewingOther = Boolean(membershipId && canManageUsers && !isPlatformAdmin);
-  const vaultMembershipId = viewingOther ? membershipId : null;
+  const ownPlatformProfile = isPlatformAdmin && !person;
+  const vaultMembershipId = person?.membership_id ?? (viewingOther ? membershipId : null);
   const ready = Boolean(
     email && (isPlatformAdmin || session?.tenantSlug) && (!membershipId || viewingOther),
   );
   const companyAlias = useCompanyAlias();
+  const profileKey = [
+    "user-profile",
+    email,
+    session?.tenantSlug,
+    person?.membership_id ?? membershipId,
+    isPlatformAdmin,
+  ];
   const [form, setForm] = useState<UserProfileUpdate>(EMPTY_FORM);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [vaultAddOpen, setVaultAddOpen] = useState(false);
 
   const profile = useQuery({
-    queryKey: ["user-profile", email, session?.tenantSlug, membershipId, isPlatformAdmin],
+    queryKey: profileKey,
     queryFn: () => {
+      if (person) return getPlatformPersonProfile(person.membership_id);
       if (isPlatformAdmin) return getPlatformUserProfile();
       if (viewingOther && membershipId) return getStaffUserProfile(membershipId);
       return getMyUserProfile();
@@ -95,6 +110,7 @@ export function Profile() {
 
   const save = useMutation({
     mutationFn: (payload: UserProfileUpdate) => {
+      if (person) return updatePlatformPersonProfile(person.membership_id, payload);
       if (isPlatformAdmin) return updatePlatformUserProfile(payload);
       if (viewingOther && membershipId) return updateStaffUserProfile(membershipId, payload);
       return updateMyUserProfile(payload);
@@ -102,11 +118,10 @@ export function Profile() {
     onSuccess: (data) => {
       setNotice("Profile saved.");
       setEditing(false);
-      queryClient.setQueryData(
-        ["user-profile", email, session?.tenantSlug, membershipId, isPlatformAdmin],
-        data,
-      );
-      if (!viewingOther) {
+      queryClient.setQueryData(profileKey, data);
+      if (person) {
+        void queryClient.invalidateQueries({ queryKey: ["platform", "inhouse-students"] });
+      } else if (!viewingOther) {
         const current = getAuthSession();
         const nextName = data.preferred_name || current?.displayName;
         if (current && nextName && current.displayName !== nextName) {
@@ -117,15 +132,20 @@ export function Profile() {
   });
 
   const data = profile.data;
-  const workEmail = data?.work_email || (viewingOther ? "" : email) || "—";
+  const workEmail = data?.work_email || (viewingOther || person ? "" : email) || "—";
   const canEdit = Boolean(data?.can_edit);
-  const canAddVaultDocument = Boolean(canManageUsers && !isPlatformAdmin);
+  const canAddVaultDocument = Boolean(person || (canManageUsers && !isPlatformAdmin));
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (!editing) return;
     setNotice(null);
-    save.mutate(form);
+    if (!data?.address_hidden) {
+      save.mutate(form);
+      return;
+    }
+    const { preferred_name, legal_first_name, legal_last_name, employee_number, phone } = form;
+    save.mutate({ preferred_name, legal_first_name, legal_last_name, employee_number, phone });
   };
 
   const setField = (key: keyof UserProfileUpdate, value: string) => {
@@ -167,7 +187,7 @@ export function Profile() {
   return (
     <section className="consultant-profile">
       <header className="staff-welcome consultant-page-head profile-page-head">
-        <h1>User profile</h1>
+        <h1>{person ? person.display_name : "User profile"}</h1>
         {ready && !profile.isLoading && data && (canEdit || canAddVaultDocument) && (
           <div className="profile-page-actions">
             {canEdit &&
@@ -242,10 +262,16 @@ export function Profile() {
                     <dt>Status</dt>
                     <dd>{data.status || "—"}</dd>
                   </div>
-                  {!isPlatformAdmin && (
+                  {!ownPlatformProfile && (
                     <div>
                       <dt>Company</dt>
-                      <dd>{companyAlias}</dd>
+                      <dd>{person ? person.tenant_name : companyAlias}</dd>
+                    </div>
+                  )}
+                  {person && (
+                    <div>
+                      <dt>Type</dt>
+                      <dd>{workforceTypeLabel(person.workforce_type)}</dd>
                     </div>
                   )}
                 </div>
@@ -268,20 +294,25 @@ export function Profile() {
                 <header className="home-panel-head">
                   <h2>Mailing address</h2>
                 </header>
-                <div className="consultant-profile-fields">
-                  {renderField("Address line 1", "address_line1")}
-                  {renderField("Address line 2", "address_line2")}
-                  {renderField("City", "city")}
-                  {renderField("State / region", "region")}
-                  {renderField("ZIP / postal", "postal_code")}
-                  {renderField("Country", "country")}
-                </div>
+                {data.address_hidden ? (
+                  <p className="muted home-panel-pad">{PRIVATE_DETAILS_NOTE}</p>
+                ) : (
+                  <div className="consultant-profile-fields">
+                    {renderField("Address line 1", "address_line1")}
+                    {renderField("Address line 2", "address_line2")}
+                    {renderField("City", "city")}
+                    {renderField("State / region", "region")}
+                    {renderField("ZIP / postal", "postal_code")}
+                    {renderField("Country", "country")}
+                  </div>
+                )}
               </section>
             </div>
           </form>
-          {!isPlatformAdmin && (
+          {!ownPlatformProfile && (
             <ProfileVault
               membershipId={vaultMembershipId}
+              platform={Boolean(person)}
               canUpload={canAddVaultDocument}
               uploadedByName={session?.displayName || email}
               ready={ready}

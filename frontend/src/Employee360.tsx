@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, type Resolver } from "react-hook-form";
 import { Link, Navigate } from "react-router";
 import { z } from "zod";
 
@@ -21,6 +21,7 @@ import { AddEmployeeDialog } from "./AddEmployeeDialog";
 import { useAuth } from "./auth";
 import { permissionsForSession } from "./authSession";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
+import { canReadPrivateDetails, PRIVATE_DETAILS_NOTE } from "./privateDetails";
 import { showsWorkforceType, WORKFORCE_TYPE_OPTIONS } from "./workforceTypes";
 import {
   FeatureDialog,
@@ -52,6 +53,20 @@ const workerSchema = z.object({
   visa_status: z.string().min(2),
   visa_expiry_date: z.string(),
 });
+
+const PRIVATE_FIELDS = {
+  address_line1: true,
+  address_line2: true,
+  city: true,
+  region: true,
+  postal_code: true,
+  country: true,
+  passport_number: true,
+  passport_expiry_date: true,
+  visa_status: true,
+  visa_expiry_date: true,
+} as const;
+const publicWorkerSchema = workerSchema.omit(PRIVATE_FIELDS);
 
 type WorkerForm = z.infer<typeof workerSchema>;
 
@@ -211,6 +226,12 @@ function toWorkerPayload(value: WorkerForm) {
   };
 }
 
+function withoutPrivateFields(payload: ReturnType<typeof toWorkerPayload>) {
+  return Object.fromEntries(
+    Object.entries(payload).filter(([key]) => !(key in PRIVATE_FIELDS)),
+  );
+}
+
 function mergePeople(staff: StaffMember[] | undefined, workers: Worker[] | undefined): PersonRow[] {
   const byEmail = new Map<string, PersonRow>();
 
@@ -264,6 +285,7 @@ export function Employee360() {
   const canListStaff = canInvite || granted.has("workforce.manage");
   const canManageHr = granted.has("workforce.manage");
   const canReadHr = granted.has("workforce.read") || canManageHr;
+  const canReadPrivate = canReadPrivateDetails(session);
   // F-EP-4: timesheet-only company_admin must not deep-link into Employee 360.
   const canAccessEmployee360 = canInvite || canReadHr;
   // MTWO-80: staff path to that employee's timesheet list (no Generate inside 360).
@@ -425,17 +447,21 @@ export function Employee360() {
     return next;
   }, [canInvite, people.length]);
 
+  // A new HR record still takes these details; an existing one can't show them.
+  const hidePrivateFields = Boolean(selected?.worker) && !canReadPrivate;
   const privateDetails = useQuery({
     queryKey: ["employee-360", "private", selected?.worker?.id],
     queryFn: () => getWorkerPrivate(selected!.worker!.id),
     enabled:
       Boolean(selected?.worker?.id) &&
-      canReadHr &&
+      canReadPrivate &&
       Boolean(selected && !isAdministrationPerson(selected)),
   });
 
   const form = useForm<WorkerForm>({
-    resolver: zodResolver(workerSchema),
+    resolver: hidePrivateFields
+      ? (zodResolver(publicWorkerSchema) as unknown as Resolver<WorkerForm>)
+      : zodResolver(workerSchema),
     defaultValues: emptyWorkerForm(),
   });
 
@@ -472,7 +498,7 @@ export function Employee360() {
   }, [selected, form]);
 
   useEffect(() => {
-    if (!selected?.worker || !privateDetails.data) return;
+    if (!selected?.worker || !canReadPrivate || !privateDetails.data) return;
     const privateData = privateDetails.data;
     form.setValue("address_line1", privateData.address_line1 ?? "");
     form.setValue("address_line2", privateData.address_line2 ?? "");
@@ -484,7 +510,7 @@ export function Employee360() {
     form.setValue("passport_expiry_date", privateData.passport_expiry_date?.slice(0, 10) ?? "");
     form.setValue("visa_status", privateData.visa_status ?? "");
     form.setValue("visa_expiry_date", privateData.visa_expiry_date?.slice(0, 10) ?? "");
-  }, [selected?.worker, privateDetails.data, form]);
+  }, [selected?.worker, canReadPrivate, privateDetails.data, form]);
 
   const invite = useMutation({
     mutationFn: () =>
@@ -530,11 +556,9 @@ export function Employee360() {
     mutationFn: async (value: WorkerForm) => {
       const payload = toWorkerPayload(value);
       if (selected?.worker?.id) {
-        if (selected.worker.status === "ACTIVE") {
-          const { status: _status, ...rest } = payload;
-          return updateWorker(selected.worker.id, rest);
-        }
-        return updateWorker(selected.worker.id, payload);
+        const changes = hidePrivateFields ? withoutPrivateFields(payload) : { ...payload };
+        if (selected.worker.status === "ACTIVE") delete changes.status;
+        return updateWorker(selected.worker.id, changes);
       }
       return createWorker(payload);
     },
@@ -1005,36 +1029,42 @@ export function Employee360() {
                       <Field label="University">
                         <input {...form.register("university")} />
                       </Field>
-                      <Field label="Address line 1">
-                        <input {...form.register("address_line1")} />
-                      </Field>
-                      <Field label="Address line 2">
-                        <input {...form.register("address_line2")} />
-                      </Field>
-                      <Field label="City">
-                        <input {...form.register("city")} />
-                      </Field>
-                      <Field label="State">
-                        <input {...form.register("region")} placeholder="NY" maxLength={2} />
-                      </Field>
-                      <Field label="ZIP code">
-                        <input {...form.register("postal_code")} />
-                      </Field>
-                      <Field label="Country (ISO-2)">
-                        <input {...form.register("country")} maxLength={2} />
-                      </Field>
-                      <Field label="Passport number">
-                        <input {...form.register("passport_number")} autoComplete="off" />
-                      </Field>
-                      <Field label="Passport expiry">
-                        <input {...form.register("passport_expiry_date")} type="date" />
-                      </Field>
-                      <Field label="Visa status">
-                        <input {...form.register("visa_status")} />
-                      </Field>
-                      <Field label="Visa expiry">
-                        <input {...form.register("visa_expiry_date")} type="date" />
-                      </Field>
+                      {hidePrivateFields ? (
+                        <p className="muted form-span">{PRIVATE_DETAILS_NOTE}</p>
+                      ) : (
+                        <>
+                          <Field label="Address line 1">
+                            <input {...form.register("address_line1")} />
+                          </Field>
+                          <Field label="Address line 2">
+                            <input {...form.register("address_line2")} />
+                          </Field>
+                          <Field label="City">
+                            <input {...form.register("city")} />
+                          </Field>
+                          <Field label="State">
+                            <input {...form.register("region")} placeholder="NY" maxLength={2} />
+                          </Field>
+                          <Field label="ZIP code">
+                            <input {...form.register("postal_code")} />
+                          </Field>
+                          <Field label="Country (ISO-2)">
+                            <input {...form.register("country")} maxLength={2} />
+                          </Field>
+                          <Field label="Passport number">
+                            <input {...form.register("passport_number")} autoComplete="off" />
+                          </Field>
+                          <Field label="Passport expiry">
+                            <input {...form.register("passport_expiry_date")} type="date" />
+                          </Field>
+                          <Field label="Visa status">
+                            <input {...form.register("visa_status")} />
+                          </Field>
+                          <Field label="Visa expiry">
+                            <input {...form.register("visa_expiry_date")} type="date" />
+                          </Field>
+                        </>
+                      )}
                       {saveHr.error && (
                         <p className="error form-span" role="alert">
                           {(saveHr.error as Error).message}

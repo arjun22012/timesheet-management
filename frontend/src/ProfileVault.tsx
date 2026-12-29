@@ -15,6 +15,7 @@ import {
   type VaultDocument,
 } from "./api";
 import { FeatureDialog } from "./FeatureWorkspace";
+import { PRIVATE_DETAILS_NOTE } from "./privateDetails";
 import { uploadSizeError } from "./uploadLimits";
 
 function formatUsDate(value?: string | null): string {
@@ -75,9 +76,11 @@ function PdfCanvasPreview({ url, label }: { url: string; label: string }) {
 
 function VaultPreview({
   membershipId,
+  platform,
   document,
 }: {
   membershipId?: string | null;
+  platform: boolean;
   document: VaultDocument;
 }) {
   const [preview, setPreview] = useState<{ url: string; mime: string } | null>(null);
@@ -86,7 +89,7 @@ function VaultPreview({
   useEffect(() => {
     let objectUrl: string | null = null;
     let cancelled = false;
-    fetchVaultDocumentBlob(membershipId, document.id, true)
+    fetchVaultDocumentBlob(membershipId, document.id, true, platform)
       .then(({ blob, mime }) => {
         if (cancelled) return;
         const previewMime =
@@ -105,7 +108,7 @@ function VaultPreview({
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [membershipId, document.id, document.detected_mime]);
+  }, [membershipId, platform, document.id, document.detected_mime]);
 
   if (error) {
     return <span className="muted">{error}</span>;
@@ -140,6 +143,7 @@ function VaultPreview({
 
 export function ProfileVault({
   membershipId,
+  platform = false,
   canUpload,
   uploadedByName,
   ready,
@@ -147,6 +151,8 @@ export function ProfileVault({
   onAddOpenChange,
 }: {
   membershipId?: string | null;
+  /** Open the vault through the superadmin routes. */
+  platform?: boolean;
   canUpload: boolean;
   uploadedByName: string;
   ready: boolean;
@@ -163,7 +169,7 @@ export function ProfileVault({
 
   const documents = useQuery({
     queryKey,
-    queryFn: () => listVaultDocuments(membershipId),
+    queryFn: () => listVaultDocuments(membershipId, platform),
     enabled: ready,
   });
 
@@ -172,11 +178,15 @@ export function ProfileVault({
       if (!file) throw new Error("Choose a file to upload");
       if (!documentType) throw new Error("Select a document type");
       if (needsExpiry && !expiryDate) throw new Error("Expiry date is required");
-      return uploadVaultDocument(membershipId, {
-        document_type: documentType,
-        expiry_date: needsExpiry ? expiryDate : undefined,
-        file,
-      });
+      return uploadVaultDocument(
+        membershipId,
+        {
+          document_type: documentType,
+          expiry_date: needsExpiry ? expiryDate : undefined,
+          file,
+        },
+        platform,
+      );
     },
     onSuccess: () => {
       onAddOpenChange(false);
@@ -225,6 +235,9 @@ export function ProfileVault({
       {!documents.isLoading && (documents.data?.length ?? 0) === 0 && (
         <p className="announce-empty home-panel-pad">No documents in this vault yet.</p>
       )}
+      {documents.data?.some((document) => document.restricted) && (
+        <p className="muted home-panel-pad">{PRIVATE_DETAILS_NOTE}</p>
+      )}
       {(documents.data?.length ?? 0) > 0 && (
         <div className="table-wrap vault-table-wrap">
           <table className="data-table vault-table">
@@ -242,20 +255,34 @@ export function ProfileVault({
               {(documents.data ?? []).map((document) => (
                 <tr key={document.id}>
                   <td>
-                    <VaultPreview membershipId={membershipId} document={document} />
+                    {document.restricted ? (
+                      <span className="muted">Hidden for your role</span>
+                    ) : (
+                      <VaultPreview
+                        membershipId={membershipId}
+                        platform={platform}
+                        document={document}
+                      />
+                    )}
                   </td>
                   <td>{document.document_type}</td>
                   <td>{formatUsDate(document.uploaded_at)}</td>
                   <td>{document.uploaded_by_name}</td>
-                  <td>{formatUsDate(document.expiry_date)}</td>
+                  <td>{document.restricted ? "Hidden" : formatUsDate(document.expiry_date)}</td>
                   <td>
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => downloadVaultDocument(membershipId, document.id)}
-                    >
-                      Download
-                    </button>
+                    {document.restricted ? (
+                      <span className="muted">Not available</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() =>
+                          downloadVaultDocument(membershipId, document.id, platform)
+                        }
+                      >
+                        Download
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

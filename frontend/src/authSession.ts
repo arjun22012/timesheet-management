@@ -148,6 +148,7 @@ const ELEVATED = new Set(["COMPANY_ADMIN", "OPERATIONS_MANAGER"]);
 export const ELEVATED_PERMISSIONS: Record<string, string[]> = {
   COMPANY_ADMIN: [
     "users.manage",
+    "workforce.private.read",
     "operations.clients",
     "operations.vendors",
     "operations.implementations",
@@ -199,6 +200,7 @@ const LEGACY_PERMISSIONS: Record<string, string[]> = {
   FINANCE_MANAGER: ["accounts.read", "accounts.manage", "notifications.read", "company.read"],
   COMPLIANCE_MANAGER: [
     "workforce.read",
+    "workforce.private.read",
     "workforce.documents",
     "documents.read",
     "documents.upload",
@@ -293,12 +295,17 @@ export function navItemsForSession(session: AuthSession | null): NavItem[] {
     ];
   }
 
-  // Super admin is always credentials-only — even if a leftover tenant membership
+  // Super admin stays on platform pages — even if a leftover tenant membership
   // is attached to the login response or a stale local session.
   if (session.isPlatformAdmin || session.persona === "platform_admin") {
     return [
-      { to: "/platform", label: "Credentials" },
+      { to: "/platform", label: "Home" },
+      { to: "/platform/invite", label: "Invite user" },
       { to: "/platform/inhouse-students", label: "Inhouse and students" },
+      { to: "/platform/timesheets", label: "Timesheets" },
+      { to: "/platform/credentials", label: "Credentials" },
+      { to: "/platform/applications", label: "Company applications" },
+      { to: "/profile", label: "Profile" },
     ];
   }
 

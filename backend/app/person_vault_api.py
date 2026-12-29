@@ -159,7 +159,7 @@ def _read_row(db: Session, row: PersonVaultDocument) -> VaultDocumentRead:
     )
 
 
-def _list_for_membership(
+def list_for_membership(
     db: Session, tenant_id: uuid.UUID, membership_id: uuid.UUID
 ) -> list[VaultDocumentRead]:
     rows = list(
@@ -175,7 +175,7 @@ def _list_for_membership(
     return [_read_row(db, row) for row in rows]
 
 
-def _owned_document(
+def owned_document(
     db: Session,
     tenant_id: uuid.UUID,
     membership_id: uuid.UUID,
@@ -193,7 +193,7 @@ def _owned_document(
     return row
 
 
-def _file_response(
+def vault_file_response(
     row: PersonVaultDocument,
     settings: Settings,
     *,
@@ -212,7 +212,7 @@ def _file_response(
     )
 
 
-def _upload_for_membership(
+def upload_for_membership(
     *,
     db: Session,
     settings: Settings,
@@ -281,7 +281,7 @@ def list_my_vault_documents(
     db: Session = Depends(get_db),
 ) -> list[VaultDocumentRead]:
     context = resolve_tenant(tenant_slug, actor, db)
-    return _list_for_membership(db, context.tenant.id, context.membership.id)
+    return list_for_membership(db, context.tenant.id, context.membership.id)
 
 
 @router.post(
@@ -300,7 +300,7 @@ def upload_my_vault_document(
 ) -> VaultDocumentRead:
     context = resolve_tenant(tenant_slug, actor, db)
     _require_vault_write(db, context.membership)
-    return _upload_for_membership(
+    return upload_for_membership(
         db=db,
         settings=settings,
         tenant_id=context.tenant.id,
@@ -322,8 +322,8 @@ def download_my_vault_document(
     settings: Settings = Depends(get_settings),
 ) -> FileResponse:
     context = resolve_tenant(tenant_slug, actor, db)
-    row = _owned_document(db, context.tenant.id, context.membership.id, document_id)
-    return _file_response(row, settings, inline=inline)
+    row = owned_document(db, context.tenant.id, context.membership.id, document_id)
+    return vault_file_response(row, settings, inline=inline)
 
 
 @router.get("/staff/{membership_id}/vault-documents", response_model=list[VaultDocumentRead])
@@ -336,7 +336,7 @@ def list_staff_vault_documents(
     context = resolve_tenant(tenant_slug, actor, db)
     owner = _target_membership(db, context.tenant.id, parse_uuid(membership_id))
     _require_vault_read(db, context.membership, owner)
-    rows = _list_for_membership(db, context.tenant.id, owner.id)
+    rows = list_for_membership(db, context.tenant.id, owner.id)
     if _hides_identity_files(db, context.membership, owner):
         return _hide_identity_fields(rows)
     return rows
@@ -360,7 +360,7 @@ def upload_staff_vault_document(
     context = resolve_tenant(tenant_slug, actor, db)
     _require_vault_write(db, context.membership)
     owner = _target_membership(db, context.tenant.id, parse_uuid(membership_id))
-    return _upload_for_membership(
+    return upload_for_membership(
         db=db,
         settings=settings,
         tenant_id=context.tenant.id,
@@ -385,12 +385,12 @@ def download_staff_vault_document(
     context = resolve_tenant(tenant_slug, actor, db)
     owner = _target_membership(db, context.tenant.id, parse_uuid(membership_id))
     _require_vault_read(db, context.membership, owner)
-    row = _owned_document(db, context.tenant.id, owner.id, document_id)
+    row = owned_document(db, context.tenant.id, owner.id, document_id)
     if row.document_type in VAULT_IDENTITY_TYPES and _hides_identity_files(
         db, context.membership, owner
     ):
         require_private_details(db, context.membership)
-    return _file_response(row, settings, inline=inline)
+    return vault_file_response(row, settings, inline=inline)
 
 
 @router.delete("/staff/{membership_id}/vault-documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -405,7 +405,7 @@ def delete_staff_vault_document(
     context = resolve_tenant(tenant_slug, actor, db)
     _require_vault_write(db, context.membership)
     owner = _target_membership(db, context.tenant.id, parse_uuid(membership_id))
-    row = _owned_document(db, context.tenant.id, owner.id, document_id)
+    row = owned_document(db, context.tenant.id, owner.id, document_id)
     object_key = row.object_key
     db.delete(row)
     _audit(db, context.tenant.id, actor.user.id, "person_vault.delete", document_id)

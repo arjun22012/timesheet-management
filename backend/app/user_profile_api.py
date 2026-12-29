@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Membership, User
-from app.permissions import require_permission
+from app.permissions import can_read_private_details, require_permission
 from app.security import Actor, get_actor, parse_uuid, resolve_tenant
 from app.user_profile import UserProfileRead, UserProfileUpdate, read_profile, save_profile
 
@@ -103,6 +103,12 @@ def _target_membership(
     return membership, user
 
 
+def _hides_address(db: Session, actor_membership: Membership, owner: Membership) -> bool:
+    if actor_membership.id == owner.id:
+        return False
+    return not can_read_private_details(db, actor_membership)
+
+
 @tenant_profile_router.get("/staff/{membership_id}/profile", response_model=UserProfileRead)
 def get_staff_profile(
     tenant_slug: str,
@@ -124,6 +130,7 @@ def get_staff_profile(
         tenant_id=context.tenant.id,
         membership=membership,
         can_edit=True,
+        hide_address=_hides_address(db, context.membership, membership),
     )
 
 
@@ -150,4 +157,5 @@ def update_staff_profile(
         membership=membership,
         payload=payload,
         actor_id=actor.user.id,
+        hide_address=_hides_address(db, context.membership, membership),
     )

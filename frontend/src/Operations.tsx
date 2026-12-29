@@ -59,6 +59,7 @@ import {
   formatFeatureCode,
 } from "./FeatureWorkspace";
 import { formatEin, isValidEin } from "./passwordPolicy";
+import { canReadPrivateDetails } from "./privateDetails";
 import { COUNTRY_OPTIONS, US_STATE_OPTIONS } from "./localeOptions";
 import { uploadSizeError } from "./uploadLimits";
 import { workerLabel } from "./workerLabel";
@@ -1490,6 +1491,7 @@ export function VendorsPage() {
 
 export function MappingPage() {
   const { session } = useAuth();
+  const canReadPrivate = canReadPrivateDetails(session);
   const [searchParams] = useSearchParams();
   const requestedFeature = searchParams.get("feature");
   const [activeFeature, setActiveFeature] = useState<string | null>(
@@ -1799,12 +1801,14 @@ export function MappingPage() {
   const privateDetails = useQuery({
     queryKey: ["worker-private", selectedWorkerId],
     queryFn: () => getWorkerPrivate(selectedWorkerId),
-    enabled: needAssign && Boolean(selectedWorkerId) && !editingAssignmentId,
+    enabled:
+      canReadPrivate && needAssign && Boolean(selectedWorkerId) && !editingAssignmentId,
   });
+  const privateData = canReadPrivate ? privateDetails.data : undefined;
   useEffect(() => {
-    if (editingAssignmentId || !privateDetails.data?.visa_expiry_date) return;
-    assignment.setValue("end_date", privateDetails.data.visa_expiry_date.slice(0, 10));
-  }, [privateDetails.data, assignment, editingAssignmentId]);
+    if (editingAssignmentId || !privateData?.visa_expiry_date) return;
+    assignment.setValue("end_date", privateData.visa_expiry_date.slice(0, 10));
+  }, [privateData, assignment, editingAssignmentId]);
   const assignmentMutation = useMutation({
     mutationFn: (value: AssignmentForm) => {
       const payload = { ...value, end_date: value.end_date || null };
@@ -2965,12 +2969,17 @@ export function MappingPage() {
           {selectedWorkerId && (
             <div className="form-span identity-summary" role="status">
               {privateDetails.isLoading && <p className="muted">Loading identity expiry…</p>}
-              {privateDetails.data && (
+              {!canReadPrivate && (
+                <p className="muted">
+                  Passport and visa dates are hidden for your role. Enter the end date by hand.
+                </p>
+              )}
+              {privateData && (
                 <p>
                   Passport expiry:{" "}
-                  <strong>{privateDetails.data.passport_expiry_date ?? "Not set"}</strong>
+                  <strong>{privateData.passport_expiry_date ?? "Not set"}</strong>
                   {" — "}
-                  Visa expiry: <strong>{privateDetails.data.visa_expiry_date ?? "Not set"}</strong>
+                  Visa expiry: <strong>{privateData.visa_expiry_date ?? "Not set"}</strong>
                 </p>
               )}
               {privateDetails.error && (
@@ -2994,7 +3003,11 @@ export function MappingPage() {
           <Field label="Start date">
             <input {...assignment.register("start_date")} type="date" />
           </Field>
-          <Field label="End date (from visa expiry when available)">
+          <Field
+            label={
+              canReadPrivate ? "End date (from visa expiry when available)" : "End date"
+            }
+          >
             <input {...assignment.register("end_date")} type="date" />
           </Field>
         </div>

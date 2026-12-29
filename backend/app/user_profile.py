@@ -12,9 +12,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Membership, User, UserBasicProfile, utcnow
+from app.permissions import PRIVATE_DETAILS_DENIED
 from app.schemas import clean_text
 from app.workforce_models import Worker, WorkerPrivateDetails
 from app.workforce_schemas import CODE_PATTERN
+
+ADDRESS_FIELDS: tuple[str, ...] = (
+    "address_line1",
+    "address_line2",
+    "city",
+    "region",
+    "postal_code",
+    "country",
+)
 
 
 class UserProfileRead(BaseModel):
@@ -35,6 +45,8 @@ class UserProfileRead(BaseModel):
     postal_code: str | None = None
     country: str | None = None
     can_edit: bool = True
+    # True when the reader's role can't see this person's home address.
+    address_hidden: bool = False
 
 
 class UserProfileUpdate(BaseModel):
@@ -105,6 +117,7 @@ def read_profile(
     tenant_id: uuid.UUID | None,
     membership: Membership | None,
     can_edit: bool,
+    hide_address: bool = False,
 ) -> UserProfileRead:
     stored = _profile_row(db, user.id, tenant_id)
     first_fallback, last_fallback = _split_display_name(user.display_name or "")
@@ -154,7 +167,7 @@ def read_profile(
     )
     country = (private.country if private else None) or (stored.country if stored else None)
 
-    return UserProfileRead(
+    profile = UserProfileRead(
         linked=worker is not None,
         membership_id=membership.id if membership else None,
         user_id=user.id,
@@ -173,10 +186,17 @@ def read_profile(
         country=country,
         can_edit=can_edit,
     )
+    if not hide_address:
+        return profile
+    return profile.model_copy(
+        update={**dict.fromkeys(ADDRESS_FIELDS), "address_hidden": True}
+    )
 
 
-def _apply_stored(row: UserBasicProfile, payload: UserProfileUpdate) -> None:
-    data = payload.model_dump()
+def _apply_stored(
+    row: UserBasicProfile, payload: UserProfileUpdate, *, keep_address: bool
+) -> None:
+    data = payload.model_dump(exclude=set(ADDRESS_FIELDS) if keep_address else None)
     for field, value in data.items():
         setattr(row, field, value)
     row.updated_at = utcnow()
@@ -190,7 +210,10 @@ def save_profile(
     membership: Membership | None,
     payload: UserProfileUpdate,
     actor_id: uuid.UUID,
+    hide_address: bool = False,
 ) -> UserProfileRead:
+    if hide_address and any(getattr(payload, field) for field in ADDRESS_FIELDS):
+        raise HTTPException(status_code=403, detail=PRIVATE_DETAILS_DENIED)
     worker = _linked_worker(db, tenant_id, user.email) if tenant_id is not None else None
     if worker is not None:
         if not payload.legal_first_name or not payload.legal_last_name:
@@ -210,7 +233,7 @@ def save_profile(
     if row is None:
         row = UserBasicProfile(user_id=user.id, tenant_id=tenant_id, updated_at=utcnow())
         db.add(row)
-    _apply_stored(row, payload)
+    _apply_stored(row, payload, keep_address=hide_address)
 
     display = payload.preferred_name or " ".join(
         part for part in (payload.legal_first_name, payload.legal_last_name) if part
@@ -233,7 +256,7 @@ def save_profile(
                 WorkerPrivateDetails.tenant_id == tenant_id,
             )
         )
-        if private is not None:
+        if private is not None and not hide_address:
             if payload.address_line1:
                 private.address_line1 = payload.address_line1
             private.address_line2 = payload.address_line2
@@ -259,4 +282,5 @@ def save_profile(
         tenant_id=tenant_id,
         membership=membership,
         can_edit=True,
+        hide_address=hide_address,
     )

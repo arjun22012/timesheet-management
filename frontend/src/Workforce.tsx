@@ -30,6 +30,7 @@ import {
   type Worker,
 } from "./api";
 import { useAuth } from "./auth";
+import { canReadPrivateDetails, PRIVATE_DETAILS_NOTE } from "./privateDetails";
 import {
   FeatureConfirmDialog,
   FeatureDialog,
@@ -161,6 +162,7 @@ function DocumentUpload({
   documentTypes,
   onUpload,
   supportsExpiryReview = false,
+  reviewHiddenNote,
   onExpiryConfirmed,
   onFieldsProposed,
   allowDraftScan = false,
@@ -171,6 +173,7 @@ function DocumentUpload({
   documentTypes: string[];
   onUpload: (ownerId: string, documentType: string, file: File) => Promise<DocumentUploadResult>;
   supportsExpiryReview?: boolean;
+  reviewHiddenNote?: string;
   onExpiryConfirmed?: (
     ownerId: string,
     documentType: string,
@@ -351,6 +354,7 @@ function DocumentUpload({
               ? ` Extraction provider: ${mutation.data.extraction.provider}.`
               : ""}
           </p>
+          {reviewHiddenNote && <p className="muted">{reviewHiddenNote}</p>}
           {supportsExpiryReview && mutation.data.extraction && (
             <>
               <p>
@@ -469,6 +473,7 @@ function EmployeeOnboarding() {
   const { session } = useAuth();
   const role = (session?.membershipRole ?? "").toUpperCase();
   const canManageWorkers = role === "COMPANY_ADMIN" || role === "OPERATIONS_MANAGER";
+  const canReadPrivate = canReadPrivateDetails(session);
   const [activeFeature, setActiveFeature] = useState<string | null>("list");
   const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
   const [pendingDeleteWorkerId, setPendingDeleteWorkerId] = useState<string | null>(null);
@@ -564,14 +569,13 @@ function EmployeeOnboarding() {
   const privateDetails = useQuery({
     queryKey: ["worker-private", selectedWorkerId],
     queryFn: () => getWorkerPrivate(selectedWorkerId),
-    enabled: Boolean(selectedWorkerId),
+    enabled: canReadPrivate && Boolean(selectedWorkerId),
   });
+  const privateData = canReadPrivate ? privateDetails.data : undefined;
   useEffect(() => {
-    if (!privateDetails.data) return;
-    if (privateDetails.data.visa_expiry_date) {
-      assignment.setValue("end_date", privateDetails.data.visa_expiry_date.slice(0, 10));
-    }
-  }, [privateDetails.data, assignment]);
+    if (!privateData?.visa_expiry_date) return;
+    assignment.setValue("end_date", privateData.visa_expiry_date.slice(0, 10));
+  }, [privateData, assignment]);
   const assignmentMutation = useMutation({
     mutationFn: (value: AssignmentForm) =>
       assignWorker({ ...value, end_date: value.end_date || null }),
@@ -612,7 +616,8 @@ function EmployeeOnboarding() {
           onUpload={(ownerId, documentType, file) =>
             uploadWorkerDocument(ownerId, documentType, file)
           }
-          supportsExpiryReview
+          supportsExpiryReview={canReadPrivate}
+          reviewHiddenNote={canReadPrivate ? undefined : PRIVATE_DETAILS_NOTE}
           allowDraftScan={false}
         />
       </section>
@@ -771,12 +776,17 @@ function EmployeeOnboarding() {
           {selectedWorkerId && (
             <div className="form-span identity-summary" role="status">
               {privateDetails.isLoading && <p className="muted">Loading identity expiry…</p>}
-              {privateDetails.data && (
+              {!canReadPrivate && (
+                <p className="muted">
+                  Passport and visa dates are hidden for your role. Enter the end date by hand.
+                </p>
+              )}
+              {privateData && (
                 <p>
                   Passport expiry:{" "}
-                  <strong>{privateDetails.data.passport_expiry_date ?? "Not set"}</strong>
+                  <strong>{privateData.passport_expiry_date ?? "Not set"}</strong>
                   {" — "}
-                  Visa expiry: <strong>{privateDetails.data.visa_expiry_date ?? "Not set"}</strong>
+                  Visa expiry: <strong>{privateData.visa_expiry_date ?? "Not set"}</strong>
                 </p>
               )}
               {privateDetails.error && (
@@ -800,7 +810,11 @@ function EmployeeOnboarding() {
           <Field label="Start date">
             <input {...assignment.register("start_date")} type="date" />
           </Field>
-          <Field label="End date (from visa expiry when available)">
+          <Field
+            label={
+              canReadPrivate ? "End date (from visa expiry when available)" : "End date"
+            }
+          >
             <input {...assignment.register("end_date")} type="date" />
           </Field>
         </div>

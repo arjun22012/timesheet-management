@@ -72,6 +72,7 @@ from app.workforce_schemas import (
 )
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["workforce and projects"])
+from app.identity_access import is_own_worker, require_identity_document_access
 from app.permissions import (
     IDENTITY_DOCUMENT_TYPES,
     can_read_private_details,
@@ -282,8 +283,8 @@ def update_worker(
     private_data = {name: data.pop(name) for name in list(data) if name in PRIVATE_FIELD_NAMES}
     if private_data:
         require_private_details(db, context.membership)
-    # A worker's email decides whose profile shows the home address, so linking a worker
-    # to your own sign-in would reveal it.
+    # A worker's email decides who owns the record, so linking a worker to your own
+    # sign-in would open their address and identity files.
     new_email = (data.get("work_email") or "").strip().lower()
     if (
         new_email
@@ -1924,6 +1925,13 @@ def attach_identity_document(
     )
     if existing and existing.worker_id != worker.id:
         raise HTTPException(status_code=409, detail="Document already linked to another employee")
+    if (
+        existing is None
+        and document.uploaded_by != actor.user.id
+        and is_own_worker(worker, actor.user)
+    ):
+        # Attaching someone else's scan to your own record would make it downloadable.
+        require_private_details(db, context.membership)
     if existing is None:
         db.add(
             WorkerDocument(
@@ -1971,8 +1979,7 @@ def download_document(
     )
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
-    if document.document_type in IDENTITY_DOCUMENT_TYPES:
-        require_private_details(db, context.membership)
+    require_identity_document_access(db, context.membership, actor.user, document)
     path = resolve_document_path(document.object_key, settings)
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Document content not found")

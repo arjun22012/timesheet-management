@@ -2805,41 +2805,72 @@ a.staff-user:hover .staff-user-name {
   margin-right: 0.9rem;
 }
 
-/* Platform credentials — calm single-column shell, no nav rail */
-.staff-chrome.platform-only {
-  --staff-sidebar-width: 0;
-}
-.staff-chrome.platform-only .staff-body {
-  grid-template-columns: minmax(0, 1fr);
-}
-.staff-chrome.platform-only .staff-main {
-  max-width: 92rem;
+/* Superadmin pages */
+.platform-chrome .staff-main {
   margin: 0 auto;
-  padding: 1.45rem clamp(1.15rem, 2.5vw, 2rem) 2.25rem;
+  max-width: 92rem;
   width: 100%;
 }
-
-.staff-chrome.platform-only .platform-admin-page .page-heading {
+.platform-chrome .platform-admin-page .page-heading {
   margin-bottom: 0.75rem;
 }
-.staff-chrome.platform-only .platform-admin-page .page-heading .eyebrow {
-  font-size: 0.8rem;
-}
-.staff-chrome.platform-only .platform-admin-page .page-heading h1 {
-  font-size: 2rem;
-}
-.staff-chrome.platform-only .platform-admin-page .page-heading > p:last-child {
-  max-width: 48rem;
-}
-.staff-chrome.platform-only .platform-admin-page .form-section-heading h2 {
+.platform-chrome .platform-admin-page .form-section-heading h2 {
   font-size: 1.28rem;
 }
-.staff-chrome.platform-only .platform-admin-page .muted {
+.platform-chrome .platform-admin-page .muted {
   font-size: 1rem;
 }
-.staff-chrome.platform-only .section-nav button {
+.platform-chrome .section-nav button {
   font-size: 1rem;
   padding: 0.6rem 1.05rem;
+}
+.platform-chrome .platform-admin-page .credentials-type {
+  display: block;
+  font-size: 0.86rem;
+}
+.platform-chrome .field input[type="file"] { min-width: 0; width: 100%; }
+.platform-person-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+}
+.platform-sheet {
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.9rem 0;
+}
+.platform-sheet-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  justify-content: space-between;
+}
+.platform-sheet-head p { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  /* Keep every entry named on a phone: icon above label in a narrow rail. */
+  .staff-chrome.platform-chrome,
+  .staff-chrome.platform-chrome.sidebar-expanded {
+    --staff-sidebar-width: 5.5rem;
+  }
+  .platform-chrome .staff-sidebar {
+    overflow: auto;
+    padding: 0.5rem 0.25rem 1.25rem;
+  }
+  .platform-chrome .sidebar-toggle { display: none; }
+  .platform-chrome .sidebar-link {
+    flex-direction: column;
+    gap: 0.2rem;
+    justify-content: center;
+    padding: 0.4rem 0.15rem;
+    text-align: center;
+  }
+  .platform-chrome .sidebar-link-label {
+    display: block;
+    font-size: 0.7rem;
+    white-space: normal;
+  }
 }
 
 .platform-credentials {

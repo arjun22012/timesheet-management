@@ -33,6 +33,7 @@ import {
   formatFeatureCode,
   type FeatureTile,
 } from "./FeatureWorkspace";
+import { PRIVATE_DETAILS_NOTE } from "./privateDetails";
 import { uploadSizeError } from "./uploadLimits";
 
 function formatGovernDate(value?: string | null): string {
@@ -311,6 +312,7 @@ export function DocumentRepository() {
   const [promptKind, setPromptKind] = useState<"hold" | "disposal" | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [replaceSizeError, setReplaceSizeError] = useState<string | null>(null);
+  const [editBlocked, setEditBlocked] = useState(false);
   const [editForm, setEditForm] = useState({
     title: "",
     description: "",
@@ -323,6 +325,7 @@ export function DocumentRepository() {
     queryKey: ["repository-documents"],
     queryFn: () => listRepositoryDocuments(""),
   });
+  const selectedDocument = documents.data?.find((item) => item.id === selected) ?? null;
   const categories = useQuery({
     queryKey: ["document-categories"],
     queryFn: listDocumentCategories,
@@ -341,14 +344,13 @@ export function DocumentRepository() {
   const versions = useQuery({
     queryKey: ["document-versions", selected],
     queryFn: () => listDocumentVersions(selected!),
-    enabled: Boolean(selected),
+    enabled: Boolean(selectedDocument && !selectedDocument.restricted),
   });
   const extractions = useQuery({
     queryKey: ["document-extractions", selected],
     queryFn: () => listExtractionJobs(selected!),
     enabled: Boolean(selected),
   });
-  const selectedDocument = documents.data?.find((item) => item.id === selected) ?? null;
   const selectedPolicy =
     policies.data?.find((item) => item.id === selectedDocument?.retention_policy_id) ?? null;
   const selectedCategory =
@@ -407,6 +409,11 @@ export function DocumentRepository() {
       <div className="feature-onpage-list">
         {documents.isLoading && <p className="muted">Loading…</p>}
         {documents.error && <p className="error">{documents.error.message}</p>}
+        {editBlocked && (
+          <p className="muted" role="status">
+            {PRIVATE_DETAILS_NOTE}
+          </p>
+        )}
         {!documents.isLoading && (
           <FeatureManageableRecords
             label="Contracts repository"
@@ -419,6 +426,8 @@ export function DocumentRepository() {
             onEdit={(id) => {
               const document = documents.data?.find((item) => item.id === id);
               if (!document) return;
+              setEditBlocked(Boolean(document.restricted));
+              if (document.restricted) return;
               setEditingId(id);
               setEditForm({
                 title: document.title ?? "",
@@ -433,13 +442,17 @@ export function DocumentRepository() {
                 <button type="button" onClick={() => setSelected(id)}>
                   Govern
                 </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => downloadRepositoryDocument(id)}
-                >
-                  Download
-                </button>
+                {documents.data?.find((item) => item.id === id)?.restricted ? (
+                  <span className="muted">File hidden for your role</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => downloadRepositoryDocument(id)}
+                  >
+                    Download
+                  </button>
+                )}
               </>
             )}
             records={(documents.data ?? []).map((document) => ({
@@ -454,7 +467,9 @@ export function DocumentRepository() {
                 },
                 {
                   label: "Expires",
-                  value: document.expiration_date ?? "Not set",
+                  value: document.restricted
+                    ? "Hidden for your role"
+                    : (document.expiration_date ?? "Not set"),
                 },
                 {
                   label: "Description",
@@ -503,7 +518,11 @@ export function DocumentRepository() {
                 </div>
                 <div>
                   <dt>Expiration</dt>
-                  <dd>{formatGovernDate(selectedDocument.expiration_date)}</dd>
+                  <dd>
+                    {selectedDocument.restricted
+                      ? "Hidden for your role"
+                      : formatGovernDate(selectedDocument.expiration_date)}
+                  </dd>
                 </div>
                 <div>
                   <dt>Uploaded</dt>
@@ -511,7 +530,11 @@ export function DocumentRepository() {
                 </div>
                 <div className="is-wide">
                   <dt>Description</dt>
-                  <dd>{selectedDocument.description?.trim() || "No description"}</dd>
+                  <dd>
+                    {selectedDocument.restricted
+                      ? "Hidden for your role"
+                      : selectedDocument.description?.trim() || "No description"}
+                  </dd>
                 </div>
               </dl>
             </section>
@@ -554,7 +577,11 @@ export function DocumentRepository() {
                   ))}
                 </ul>
               ) : (
-                !versions.isLoading && <p className="muted">No versions yet.</p>
+                !versions.isLoading && (
+                  <p className="muted">
+                    {selectedDocument.restricted ? PRIVATE_DETAILS_NOTE : "No versions yet."}
+                  </p>
+                )
               )}
               <form
                 className="govern-replace-form"
