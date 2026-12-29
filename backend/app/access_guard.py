@@ -58,11 +58,16 @@ class Authority:
             membership_permissions(db, membership)
         )
 
+    def company_admin_refusal(self, db: Session, membership: Membership) -> str | None:
+        if not self.unlimited and is_company_admin(db, membership):
+            return "Only a Company Admin can change a Company Admin."
+        return None
+
     def person_refusal(self, db: Session, membership: Membership) -> str | None:
         if self.unlimited:
             return None
-        if is_company_admin(db, membership):
-            return "Only a Company Admin can change a Company Admin."
+        if reason := self.company_admin_refusal(db, membership):
+            return reason
         if membership_permissions(db, membership) - self.permissions:
             return (
                 "This person has access that your own role doesn't have. "
