@@ -412,6 +412,9 @@ main {
 .form-grid h2:first-child { margin-top: 0; }
 .field { display: flex; flex-direction: column; gap: 0.4rem; }
 .field > label { display: flex; flex-direction: column; gap: 0.4rem; }
+/* A file box keeps its natural width otherwise, which is wider than a phone column. */
+.field input[type="file"] { min-width: 0; width: 100%; }
+.file-name { overflow-wrap: anywhere; }
 .field-label, .field > span, .field label > span, .review-actions label { font-size: 0.88rem; font-weight: 650; }
 
 input, select, textarea {
@@ -2828,7 +2831,6 @@ a.staff-user:hover .staff-user-name {
   display: block;
   font-size: 0.86rem;
 }
-.platform-chrome .field input[type="file"] { min-width: 0; width: 100%; }
 .platform-person-links {
   display: flex;
   flex-wrap: wrap;
