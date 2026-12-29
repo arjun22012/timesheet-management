@@ -15,8 +15,11 @@ type PreviewState =
   | { step: "ready"; preview: PreparedPreview; Viewer: Viewers["PreviewViewer"] }
   | { step: "error"; message: string };
 
-const messageOf = (cause: unknown, fallback: string) =>
-  cause instanceof Error && cause.message ? cause.message : fallback;
+/** The API's own messages are worth showing; a dropped connection only gives a TypeError. */
+const messageOf = (cause: unknown, problem: string) =>
+  cause instanceof Error && !(cause instanceof TypeError) && cause.message
+    ? cause.message
+    : `${problem} Check your connection and try again.`;
 
 const importViewers = async (): Promise<Viewers> => {
   try {
@@ -137,7 +140,7 @@ export function DocumentPreview({
       </div>
       {download.error && (
         <p className="error doc-preview-note" role="alert">
-          {messageOf(download.error, "The download failed. Try again.")}
+          {messageOf(download.error, "The download failed.")}
         </p>
       )}
       {note && (
@@ -165,7 +168,11 @@ export function DocumentPreview({
           <state.Viewer
             content={state.preview.content}
             alt={`${vaultDocument.document_type}: ${vaultDocument.original_filename}`}
-            onFail={(message = DAMAGED) => setState({ step: "error", message })}
+            onFail={(message = DAMAGED) => {
+              // The viewer is about to go, and the keyboard must stay in the pop-up.
+              stageRef.current?.focus();
+              setState({ step: "error", message });
+            }}
           />
         )}
       </div>

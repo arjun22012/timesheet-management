@@ -146,7 +146,10 @@ function detectMediaBox(bytes: Uint8Array): DetectedFile {
 }
 
 function detectBinary(bytes: Uint8Array, extension: string): DetectedFile | null {
-  if (ascii(bytes, 0, 5) === "%PDF-") return { kind: "pdf", mime: "application/pdf", label: "a PDF" };
+  // Some scanners put a few stray bytes before the PDF starts, which readers allow.
+  if (ascii(bytes, 0, extension === "pdf" ? 1024 : 5).includes("%PDF-")) {
+    return { kind: "pdf", mime: "application/pdf", label: "a PDF" };
+  }
   if (startsWith(bytes, 0xff, 0xd8, 0xff)) return image("image/jpeg", "a JPEG image");
   if (startsWith(bytes, 0x89, 0x50, 0x4e, 0x47)) return image("image/png", "a PNG image");
   if (/^GIF8[79]a$/.test(ascii(bytes, 0, 6))) return image("image/gif", "a GIF image");
