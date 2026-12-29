@@ -3019,6 +3019,8 @@ a.staff-user:hover .staff-user-name {
   gap: 0.6rem;
   padding: 0.75rem 1rem;
 }
+/* Stays in view when the action was taken on a row far down the page. */
+.platform-page > .platform-notice { position: sticky; top: 4rem; z-index: 5; }
 .platform-notice.is-error { background: var(--danger-soft); border-left-color: var(--danger); }
 .platform-notice p { margin: 0; overflow-wrap: anywhere; }
 .platform-share { align-items: end; display: flex; flex-wrap: wrap; gap: 0.6rem; }
@@ -3035,6 +3037,7 @@ a.staff-user:hover .staff-user-name {
   .platform-metrics { gap: 0.6rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .platform-metric { min-height: 0; padding: 0.75rem; }
   .platform-shortcuts { grid-template-columns: minmax(0, 1fr); }
+  .platform-page > .platform-notice { top: 7.5rem; }
   .platform-filters .field,
   .platform-filters .platform-search { flex-basis: 100%; max-width: none; }
   /* A wide table becomes one labelled card per row. */
@@ -3045,13 +3048,26 @@ a.staff-user:hover .staff-user-name {
   .platform-table > tbody > tr > td { display: block; }
   .platform-table > tbody > tr { border-top: 1px solid var(--line); padding: 0.75rem 1rem; }
   .platform-table > tbody > tr:first-child { border-top: 0; }
-  .staff-chrome .platform-table > tbody > tr > td { border: 0; padding: 0.3rem 0; }
-  .platform-table td[data-label]::before {
+  .staff-chrome .platform-table > tbody > tr > td { border: 0; padding: 0.2rem 0; }
+  .platform-table > tbody > tr > td[data-label] {
+    align-items: baseline;
+    display: grid;
+    gap: 0 0.6rem;
+    grid-template-columns: 4.75rem minmax(0, 1fr);
+    justify-items: start;
+  }
+  .platform-table > tbody > tr > td[data-label]::before {
     color: var(--ink-muted);
     content: attr(data-label);
-    display: block;
-    font-size: 0.75rem;
+    font-size: 0.8rem;
   }
+  .platform-table > tbody > tr > td[data-label] > * { grid-column: 2; }
+  .platform-table > tbody > tr > td[data-label="Actions"] {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 0.5rem;
+  }
+  .platform-table > tbody > tr > td[data-label="Actions"]::before { content: none; }
+  .platform-table > tbody > tr > td[data-label="Actions"] > * { grid-column: 1; }
 }
 @media (max-width: 720px) {
   /* Keep every entry named on a phone: icon above label in a narrow rail. */
