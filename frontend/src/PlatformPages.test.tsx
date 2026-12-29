@@ -261,8 +261,36 @@ describe("one page per superadmin address", () => {
   });
 });
 
+describe("no Profile page for the superadmin", () => {
+  it.each(["/profile", "/profile?membership=ada"])("sends %s to Home", async (path) => {
+    open(path);
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Welcome");
+    expect(screen.getByRole("group", { name: "Key numbers" })).toBeVisible();
+  });
+
+  it("shows the name at the top without a link", async () => {
+    open("/platform/companies");
+    const name = await screen.findByText("GFT Connect Super Admin");
+    expect(name.closest("a")).toBeNull();
+    expect(document.querySelector('a[href^="/profile"]')).toBeNull();
+  });
+
+  it("keeps Profile for a company admin", async () => {
+    signIn({
+      persona: "company_admin",
+      tenantSlug: "example",
+      membershipRole: "COMPANY_ADMIN",
+      permissions: ["users.manage"],
+      isPlatformAdmin: false,
+    });
+    open("/profile");
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("User profile");
+    expect(screen.getByRole("link", { name: "User profile" })).toHaveAttribute("href", "/profile");
+  });
+});
+
 describe("Home", () => {
-  it("shows real numbers, what needs attention and recent activity", async () => {
+  it("shows only real numbers and recent activity", async () => {
     const today = formatTimestampDateUsa(new Date());
     api.listPlatformTenants.mockResolvedValue([
       tenant("example", "Example Ltd", "Example", "12-3456789"),
@@ -285,7 +313,6 @@ describe("Home", () => {
       }),
       person("stu", "Stu Dent", { timesheets: [sheet("old", "01/05/2026", "01/11/2026")] }),
     ]);
-    api.getPlatformExcelTemplate.mockResolvedValue(null);
     api.listPlatformActivity.mockResolvedValue([
       {
         id: "1",
@@ -306,34 +333,25 @@ describe("Home", () => {
     expect(metric("Applications waiting")).toHaveTextContent("1");
     expect(metric("Open invitations")).toHaveTextContent("21 need a new link");
 
-    const attention = within(screen.getByRole("region", { name: "Needs attention" }));
-    expect(attention.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-      "/platform/applications",
-      "/platform/applications?status=APPROVED",
-      "/platform/credentials?status=EXPIRED",
-      "/platform/companies?status=NO_ADMIN",
-      "/platform/companies?status=NO_EIN",
-      "/platform/timesheets",
+    expect(screen.getAllByRole("region").map((part) => part.getAttribute("aria-label"))).toEqual([
+      "Recent activity",
     ]);
+    expect(within(screen.getByRole("group", { name: "Key numbers" })).getAllByRole("link")).toHaveLength(5);
+    expect(api.getPlatformExcelTemplate).not.toHaveBeenCalled();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
-  it("says when nothing needs attention", async () => {
+  it("says when there is no activity", async () => {
     open("/platform");
-    expect(await screen.findByText("Nothing needs attention.")).toBeVisible();
-    expect(screen.getByText("No activity recorded yet.")).toBeVisible();
+    expect(await screen.findByText("No activity recorded yet.")).toBeVisible();
   });
 
-  it("keeps the other numbers when one request fails, and tries again", async () => {
+  it("keeps the other numbers when one request fails", async () => {
     api.listPlatformCredentials.mockRejectedValueOnce(new Error("Service is starting"));
     open("/platform");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Service is starting");
-    expect(metric("Companies")).toHaveTextContent("2");
-    expect(metric("Active users")).toHaveTextContent("—Could not load");
-    expect(screen.queryByText("Nothing needs attention.")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(metric("Active users")).toHaveTextContent("2"));
+    await waitFor(() => expect(metric("Active users")).toHaveTextContent("—Could not load"));
+    await waitFor(() => expect(metric("Companies")).toHaveTextContent("22 active"));
   });
 
   it("does not call an invitation expired when an older server sends no date", async () => {
@@ -344,9 +362,27 @@ describe("Home", () => {
     ]);
     api.listPlatformActivity.mockRejectedValue(new Error("Not Found"));
     open("/platform");
-    expect(await screen.findByText("Nothing needs attention.")).toBeVisible();
-    expect(metric("Open invitations")).toHaveTextContent("1Not accepted yet");
-    expect(screen.getByRole("alert")).toHaveTextContent("Not Found");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not Found");
+    await waitFor(() =>
+      expect(metric("Open invitations")).toHaveTextContent("1Not accepted yet"),
+    );
+  });
+});
+
+describe("actions Home used to link to", () => {
+  it.each([
+    ["/platform/companies", "Register company"],
+    ["/platform/credentials", "Add user"],
+  ])("opens the form from %s with %s", async (path, button) => {
+    open(path);
+    fireEvent.click(await screen.findByRole("button", { name: button }));
+    expect(await screen.findByRole("dialog")).toBeVisible();
+  });
+
+  it("labels a company without an EIN on Companies", async () => {
+    api.listPlatformTenants.mockResolvedValue([tenant("gft", "GFT LLC", "GFT", null)]);
+    open("/platform/companies");
+    expect(await screen.findByText(/EIN missing/)).toBeVisible();
   });
 });
 

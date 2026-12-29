@@ -1,16 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 
-import { getPlatformExcelTemplate, listPlatformActivity, type PlatformActivity } from "./api";
+import { listPlatformActivity, type PlatformActivity } from "./api";
 import { useAuth } from "./auth";
 import { formatTimestampUsa } from "./format";
 import {
   applicationState,
   countLabel,
   isCurrentPeriod,
-  lacksActiveAdmin,
   needsNewInvite,
-  summarizeCompanies,
   usePlatformApplications,
   usePlatformCredentials,
   usePlatformPeople,
@@ -36,13 +34,6 @@ const ACTIVITY_LABELS: Record<string, string> = {
   "staff.invite.resend": "Invitation resent",
   "invitation.accept": "Invitation accepted",
 };
-
-const SHORTCUTS = [
-  { to: "/platform/invite", label: "Invite user", text: "Add a person to a company" },
-  { to: "/platform/companies?new=1", label: "Register company", text: "Set up a new company" },
-  { to: "/platform/credentials?new=1", label: "Add admin", text: "Create an admin sign-in" },
-  { to: "/platform/timesheets", label: "Excel template", text: "See or replace the template" },
-];
 
 function Metric({
   to,
@@ -90,63 +81,21 @@ export function PlatformHome() {
   const credentials = usePlatformCredentials();
   const applications = usePlatformApplications();
   const people = usePlatformPeople();
-  const template = useQuery({
-    queryKey: ["platform", "excel-template"],
-    queryFn: getPlatformExcelTemplate,
-  });
   const activity = useQuery({
     queryKey: ["platform", "activity"],
     queryFn: listPlatformActivity,
     staleTime: 0,
   });
 
-  const companies = summarizeCompanies(tenants.data ?? [], credentials.data ?? []);
+  const companies = tenants.data ?? [];
   const active = (credentials.data ?? []).filter((row) => row.status === "ACTIVE");
   const invited = (credentials.data ?? []).filter((row) => row.status === "INVITED");
   const staleInvites = invited.filter(needsNewInvite).length;
-  const states = (applications.data ?? []).map(applicationState);
-  const waiting = states.filter((state) => state === "SUBMITTED").length;
-  const notActivated = states.filter((state) => state === "APPROVED").length;
+  const waiting = (applications.data ?? []).filter(
+    (application) => applicationState(application) === "SUBMITTED",
+  ).length;
   const listed = people.data ?? [];
   const sentThisPeriod = listed.filter((person) => person.timesheets.some(isCurrentPeriod)).length;
-  const withoutAdmin =
-    tenants.isSuccess && credentials.isSuccess ? companies.filter(lacksActiveAdmin).length : 0;
-  const withoutEin = companies.filter((company) => !company.ein).length;
-
-  const attention = [
-    waiting > 0 && {
-      to: "/platform/applications",
-      text: `${countLabel(waiting, "company application is", "company applications are")} waiting for review`,
-      action: "Review",
-    },
-    notActivated > 0 && {
-      to: "/platform/applications?status=APPROVED",
-      text: `${countLabel(notActivated, "approved company is", "approved companies are")} not activated yet`,
-      action: "Activate",
-    },
-    staleInvites > 0 && {
-      to: "/platform/credentials?status=EXPIRED",
-      text: `${countLabel(staleInvites, "invitation has", "invitations have")} no working link`,
-      action: "Resend",
-    },
-    withoutAdmin > 0 && {
-      to: "/platform/companies?status=NO_ADMIN",
-      text: `${countLabel(withoutAdmin, "company has", "companies have")} no active admin`,
-      action: "Open",
-    },
-    withoutEin > 0 && {
-      to: "/platform/companies?status=NO_EIN",
-      text: `${countLabel(withoutEin, "company is", "companies are")} missing an EIN`,
-      action: "Open",
-    },
-    template.data === null && {
-      to: "/platform/timesheets",
-      text: "No Excel timesheet template is uploaded",
-      action: "Upload",
-    },
-  ].filter((item) => item !== false);
-  const sources = [tenants, credentials, applications, template];
-  const failed = sources.find((query) => query.error);
 
   return (
     <section className="page-stack platform-page">
@@ -191,46 +140,6 @@ export function PlatformHome() {
           value={sentThisPeriod}
           hint={`Of ${countLabel(listed.length, "person", "people")}`}
         />
-      </div>
-      <div className="platform-home-columns">
-        <Panel title="Needs attention">
-          {attention.length > 0 && (
-            <ul className="platform-list">
-              {attention.map((item) => (
-                <li key={item.text}>
-                  <span>{item.text}</span>
-                  <Link to={item.to} aria-label={`${item.action}: ${item.text}`}>
-                    {item.action}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-          {failed?.error ? (
-            <LoadError
-              error={failed.error}
-              onRetry={() => sources.forEach((query) => query.isError && void query.refetch())}
-            />
-          ) : sources.some((query) => query.isPending) ? (
-            <Loading>Checking…</Loading>
-          ) : (
-            attention.length === 0 && (
-              <EmptyState>
-                <p>Nothing needs attention.</p>
-              </EmptyState>
-            )
-          )}
-        </Panel>
-        <Panel title="Shortcuts">
-          <ul className="platform-shortcuts">
-            {SHORTCUTS.map((item) => (
-              <li key={item.to}>
-                <Link to={item.to}>{item.label}</Link>
-                <span className="muted">{item.text}</span>
-              </li>
-            ))}
-          </ul>
-        </Panel>
       </div>
       <Panel title="Recent activity">
         {activity.isPending && <Loading>Loading recent activity…</Loading>}

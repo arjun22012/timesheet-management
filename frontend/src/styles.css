@@ -2895,14 +2895,7 @@ a.staff-user:hover .staff-user-name {
 }
 .platform-metric:hover { background: var(--surface-tint); }
 .platform-metric .role-home-metric-value { font-size: 1.9rem; }
-.platform-home-columns {
-  align-items: start;
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-}
 .platform-list,
-.platform-shortcuts,
 .platform-companies {
   list-style: none;
   margin: 0;
@@ -2920,13 +2913,6 @@ a.staff-user:hover .staff-user-name {
 }
 .platform-list li:first-child { border-top: 0; }
 .platform-activity li > div { display: grid; gap: 0.15rem; }
-.platform-shortcuts {
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding: 1rem;
-}
-.platform-shortcuts li { display: grid; gap: 0.15rem; }
 .platform-filters {
   align-items: end;
   display: flex;
@@ -3028,7 +3014,7 @@ a.staff-user:hover .staff-user-name {
 .platform-share input { min-width: 0; width: 100%; }
 @media (max-width: 1100px) {
   .platform-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .platform-home-columns,
+  .platform-metric:last-child { grid-column: span 2; }
   .platform-application { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 720px) {
@@ -3036,7 +3022,6 @@ a.staff-user:hover .staff-user-name {
   .platform-application > .page-stack { grid-template-columns: minmax(0, 1fr); }
   .platform-metrics { gap: 0.6rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .platform-metric { min-height: 0; padding: 0.75rem; }
-  .platform-shortcuts { grid-template-columns: minmax(0, 1fr); }
   .platform-page > .platform-notice { top: 8.5rem; }
   .platform-filters .field,
   .platform-filters .platform-search { flex-basis: 100%; max-width: none; }

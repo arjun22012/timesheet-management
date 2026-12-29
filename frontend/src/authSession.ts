@@ -306,7 +306,6 @@ export function navItemsForSession(session: AuthSession | null): NavItem[] {
       { to: "/platform/companies", label: "Companies" },
       { to: "/platform/credentials", label: "Credentials" },
       { to: "/platform/applications", label: "Company applications" },
-      { to: "/profile", label: "Profile" },
     ];
   }
 

@@ -819,14 +819,6 @@ export const updateMyUserProfile = (payload: UserProfileUpdate): Promise<UserPro
     body: JSON.stringify(payload),
   });
 
-export const getPlatformUserProfile = (): Promise<UserProfile> => request("/auth/me/profile");
-
-export const updatePlatformUserProfile = (payload: UserProfileUpdate): Promise<UserProfile> =>
-  request("/auth/me/profile", {
-    method: "PATCH",
-    body: JSON.stringify(payload),
-  });
-
 export const getStaffUserProfile = (membershipId: string): Promise<UserProfile> =>
   tenantRequest(`/staff/${membershipId}/profile`);
 

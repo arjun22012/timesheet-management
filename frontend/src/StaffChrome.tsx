@@ -305,6 +305,14 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
   const isPlatformAdmin =
     Boolean(session?.isPlatformAdmin) || session?.persona === "platform_admin";
   const homeTarget = isPlatformAdmin ? "/platform" : "/home";
+  const userLabel = session && (
+    <>
+      <span className="staff-avatar" aria-hidden="true">
+        {initials(session.displayName || session.email)}
+      </span>
+      <span className="staff-user-name">{session.displayName}</span>
+    </>
+  );
 
   const onLogout = () => {
     logout();
@@ -362,12 +370,11 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
               <span className="staff-bell-count">{unread.data?.unread ?? 0}</span>
             </Link>
           ) : null}
-          {session ? (
+          {session && isPlatformAdmin ? (
+            <span className="staff-user">{userLabel}</span>
+          ) : session ? (
             <Link to="/profile" className="staff-user" title="User profile" aria-label="User profile">
-              <span className="staff-avatar" aria-hidden="true">
-                {initials(session.displayName || session.email)}
-              </span>
-              <span className="staff-user-name">{session.displayName}</span>
+              {userLabel}
             </Link>
           ) : null}
           <button type="button" className="staff-logout" onClick={onLogout} aria-label="Sign out" title="Sign out">

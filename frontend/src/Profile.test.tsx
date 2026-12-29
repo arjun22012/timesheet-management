@@ -30,8 +30,6 @@ vi.mock("./auth", () => ({
 const api = vi.hoisted(() => ({
   getMyUserProfile: vi.fn(),
   updateMyUserProfile: vi.fn(),
-  getPlatformUserProfile: vi.fn(),
-  updatePlatformUserProfile: vi.fn(),
   getStaffUserProfile: vi.fn(),
   updateStaffUserProfile: vi.fn(),
   listMemberships: vi.fn(),

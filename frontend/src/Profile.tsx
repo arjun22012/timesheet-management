@@ -5,11 +5,9 @@ import { useSearchParams } from "react-router";
 import {
   getMyUserProfile,
   getPlatformPersonProfile,
-  getPlatformUserProfile,
   getStaffUserProfile,
   updateMyUserProfile,
   updatePlatformPersonProfile,
-  updatePlatformUserProfile,
   updateStaffUserProfile,
   type InhouseStudent,
   type UserProfile,
@@ -76,10 +74,9 @@ export function Profile({ person }: { person?: InhouseStudent }) {
     : (person?.membership_id ?? searchParams.get("membership"));
   const canManageUsers = Boolean(session?.permissions?.includes("users.manage"));
   const viewingOther = Boolean(membershipId && canManageUsers && !isPlatformAdmin);
-  const ownPlatformProfile = isPlatformAdmin && !person;
   const vaultMembershipId = person?.membership_id ?? (viewingOther ? membershipId : null);
   const ready = Boolean(
-    email && (isPlatformAdmin || session?.tenantSlug) && (!membershipId || viewingOther),
+    email && (person || session?.tenantSlug) && (!membershipId || viewingOther),
   );
   const companyAlias = useCompanyAlias();
   const profileKey = [
@@ -98,7 +95,6 @@ export function Profile({ person }: { person?: InhouseStudent }) {
     queryKey: profileKey,
     queryFn: () => {
       if (platformPerson) return getPlatformPersonProfile(platformPerson.membership_id);
-      if (isPlatformAdmin) return getPlatformUserProfile();
       if (viewingOther && membershipId) return getStaffUserProfile(membershipId);
       return getMyUserProfile();
     },
@@ -115,7 +111,6 @@ export function Profile({ person }: { person?: InhouseStudent }) {
   const save = useMutation({
     mutationFn: (payload: UserProfileUpdate) => {
       if (platformPerson) return updatePlatformPersonProfile(platformPerson.membership_id, payload);
-      if (isPlatformAdmin) return updatePlatformUserProfile(payload);
       if (viewingOther && membershipId) return updateStaffUserProfile(membershipId, payload);
       return updateMyUserProfile(payload);
     },
@@ -268,12 +263,10 @@ export function Profile({ person }: { person?: InhouseStudent }) {
                     <dt>Status</dt>
                     <dd>{data.status || "—"}</dd>
                   </div>
-                  {!ownPlatformProfile && (
-                    <div>
-                      <dt>Company</dt>
-                      <dd>{person ? person.tenant_name : companyAlias}</dd>
-                    </div>
-                  )}
+                  <div>
+                    <dt>Company</dt>
+                    <dd>{person ? person.tenant_name : companyAlias}</dd>
+                  </div>
                   {person && (
                     <div>
                       <dt>Type</dt>
@@ -315,17 +308,15 @@ export function Profile({ person }: { person?: InhouseStudent }) {
               </section>
             </div>
           </form>
-          {!ownPlatformProfile && (
-            <ProfileVault
-              membershipId={vaultMembershipId}
-              platform={Boolean(platformPerson)}
-              canUpload={canAddVaultDocument}
-              uploadedByName={session?.displayName || email}
-              ready={ready}
-              addOpen={vaultAddOpen}
-              onAddOpenChange={setVaultAddOpen}
-            />
-          )}
+          <ProfileVault
+            membershipId={vaultMembershipId}
+            platform={Boolean(platformPerson)}
+            canUpload={canAddVaultDocument}
+            uploadedByName={session?.displayName || email}
+            ready={ready}
+            addOpen={vaultAddOpen}
+            onAddOpenChange={setVaultAddOpen}
+          />
         </>
       )}
     </section>

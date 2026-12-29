@@ -113,7 +113,6 @@ describe("navItemsForSession role gates", () => {
     "/platform/companies",
     "/platform/credentials",
     "/platform/applications",
-    "/profile",
   ];
   const superadminLabels = [
     "Home",
@@ -123,7 +122,6 @@ describe("navItemsForSession role gates", () => {
     "Companies",
     "Credentials",
     "Company applications",
-    "Profile",
   ];
 
   it("gives the platform super admin the full platform menu and no company routes", () => {
