@@ -315,6 +315,7 @@ export function navItemsForSession(session: AuthSession | null): NavItem[] {
 
   if (granted.has("users.manage")) {
     items.push({ to: "/staff", label: "Users" });
+    items.push({ to: "/inhouse-students", label: "Inhouse and students" });
   }
   if (
     granted.has("users.manage") ||

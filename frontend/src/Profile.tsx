@@ -17,6 +17,7 @@ import {
 } from "./api";
 import { useAuth } from "./auth";
 import { getAuthSession, setAuthSession } from "./authSession";
+import { COMPANY_PEOPLE_KEY } from "./peopleScope";
 import { PRIVATE_DETAILS_NOTE } from "./privateDetails";
 import { ProfileVault } from "./ProfileVault";
 import { useCompanyAlias } from "./useCompanyAlias";
@@ -61,15 +62,18 @@ function formFromProfile(data: UserProfile): UserProfileUpdate {
   };
 }
 
-/** `person` shows an Inhouse employee or student to the superadmin. */
+/** `person` shows an Inhouse employee or student to the superadmin or their company admin. */
 export function Profile({ person }: { person?: InhouseStudent }) {
   const { session } = useAuth();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
-  const membershipId = person ? null : searchParams.get("membership");
   const email = session?.email ?? "";
   const isPlatformAdmin =
     Boolean(session?.isPlatformAdmin) || session?.persona === "platform_admin";
+  const platformPerson = isPlatformAdmin ? person : undefined;
+  const membershipId = platformPerson
+    ? null
+    : (person?.membership_id ?? searchParams.get("membership"));
   const canManageUsers = Boolean(session?.permissions?.includes("users.manage"));
   const viewingOther = Boolean(membershipId && canManageUsers && !isPlatformAdmin);
   const ownPlatformProfile = isPlatformAdmin && !person;
@@ -93,7 +97,7 @@ export function Profile({ person }: { person?: InhouseStudent }) {
   const profile = useQuery({
     queryKey: profileKey,
     queryFn: () => {
-      if (person) return getPlatformPersonProfile(person.membership_id);
+      if (platformPerson) return getPlatformPersonProfile(platformPerson.membership_id);
       if (isPlatformAdmin) return getPlatformUserProfile();
       if (viewingOther && membershipId) return getStaffUserProfile(membershipId);
       return getMyUserProfile();
@@ -110,7 +114,7 @@ export function Profile({ person }: { person?: InhouseStudent }) {
 
   const save = useMutation({
     mutationFn: (payload: UserProfileUpdate) => {
-      if (person) return updatePlatformPersonProfile(person.membership_id, payload);
+      if (platformPerson) return updatePlatformPersonProfile(platformPerson.membership_id, payload);
       if (isPlatformAdmin) return updatePlatformUserProfile(payload);
       if (viewingOther && membershipId) return updateStaffUserProfile(membershipId, payload);
       return updateMyUserProfile(payload);
@@ -120,7 +124,9 @@ export function Profile({ person }: { person?: InhouseStudent }) {
       setEditing(false);
       queryClient.setQueryData(profileKey, data);
       if (person) {
-        void queryClient.invalidateQueries({ queryKey: ["platform", "inhouse-students"] });
+        void queryClient.invalidateQueries({
+          queryKey: platformPerson ? ["platform", "inhouse-students"] : [COMPANY_PEOPLE_KEY],
+        });
       } else if (!viewingOther) {
         const current = getAuthSession();
         const nextName = data.preferred_name || current?.displayName;
@@ -312,7 +318,7 @@ export function Profile({ person }: { person?: InhouseStudent }) {
           {!ownPlatformProfile && (
             <ProfileVault
               membershipId={vaultMembershipId}
-              platform={Boolean(person)}
+              platform={Boolean(platformPerson)}
               canUpload={canAddVaultDocument}
               uploadedByName={session?.displayName || email}
               ready={ready}

@@ -18,7 +18,9 @@ import {
   countLabel,
   ELEVATED_ROLES,
   formatRole,
+  matchesType,
   needsNewInvite,
+  personType,
   ROLE_OPTIONS,
   useAddressFilters,
   usePlatformCredentials,
@@ -36,6 +38,7 @@ import {
   Panel,
   SearchField,
   StatusBadge,
+  TypeFilter,
   type NoticeValue,
 } from "./platformUi";
 import { workforceTypeLabel } from "./workforceTypes";
@@ -507,6 +510,7 @@ function CredentialRow({
   const resetting = reset.isPending && reset.variables.membership_id === row.membership_id;
   const changing = block.isPending && block.variables.row.membership_id === row.membership_id;
   const note = inviteNote(row);
+  const type = personType(row);
   return (
     <tr>
       <td data-label="Person">
@@ -520,9 +524,7 @@ function CredentialRow({
       </td>
       <td data-label="Role">
         {formatRole(row.role)}
-        {!ELEVATED_ROLES.has(row.role) && (
-          <span className="muted">Type: {workforceTypeLabel(row.workforce_type)}</span>
-        )}
+        {type && <span className="muted">Type: {workforceTypeLabel(type)}</span>}
       </td>
       <td data-label="Status">
         <StatusBadge status={row.status} />
@@ -584,6 +586,7 @@ export function PlatformCredentials() {
   const company = filters.get("company");
   const role = filters.get("role");
   const status = filters.get("status");
+  const type = filters.get("type");
   const query = search.trim().toLowerCase();
   const tenantBySlug = new Map((tenants.data ?? []).map((tenant) => [tenant.slug, tenant]));
   const all = credentials.data ?? [];
@@ -593,6 +596,7 @@ export function PlatformCredentials() {
       (!company || row.tenant_slug === company) &&
       matchesRole(row.role, role) &&
       matchesStatus(row, status) &&
+      matchesType(row, type) &&
       [
         row.email,
         row.display_name,
@@ -635,10 +639,10 @@ export function PlatformCredentials() {
       <FilterBar
         count={credentials.isSuccess ? countLabel(rows.length, "sign-in", "sign-ins") : undefined}
         onClear={
-          company || role || status || search
+          company || role || status || type || search
             ? () => {
                 setSearch("");
-                filters.set({ company: "", role: "", status: "" });
+                filters.set({ company: "", role: "", status: "", type: "" });
               }
             : undefined
         }
@@ -673,6 +677,7 @@ export function PlatformCredentials() {
           options={STATUS_OPTIONS}
           onChange={(value) => filters.set({ status: value })}
         />
+        <TypeFilter value={type} onChange={(value) => filters.set({ type: value })} />
       </FilterBar>
       <Panel title="Sign-ins">
         {credentials.isPending && <Loading>Loading sign-ins…</Loading>}

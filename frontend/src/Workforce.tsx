@@ -17,6 +17,7 @@ import {
   listClients,
   listImplementations,
   listProjects,
+  listStaff,
   listVendors,
   listWorkers,
   scanIdentityDocument,
@@ -39,7 +40,10 @@ import {
   formatFeatureCode,
   type FeatureTile,
 } from "./FeatureWorkspace";
+import { matchesType, personType } from "./platformData";
+import { TypeFilter } from "./platformUi";
 import { uploadSizeError } from "./uploadLimits";
+import { workforceTypeLabel } from "./workforceTypes";
 
 const FORM_FILLABLE_KEYS = [
   "legal_first_name",
@@ -477,6 +481,7 @@ function EmployeeOnboarding() {
   const [activeFeature, setActiveFeature] = useState<string | null>("list");
   const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
   const [pendingDeleteWorkerId, setPendingDeleteWorkerId] = useState<string | null>(null);
+  const [typeFilter, setTypeFilter] = useState("");
   const queryClient = useQueryClient();
   // P1-1: defer workforce masters until a hub tile needs them.
   const needWorkers = true;
@@ -486,6 +491,15 @@ function EmployeeOnboarding() {
     queryFn: listWorkers,
     enabled: needWorkers,
   });
+  // An employee record has no Type of its own; it comes from the sign-in with the same email.
+  const email = session?.email ?? "";
+  const staff = useQuery({
+    queryKey: ["staff", email, session?.tenantSlug],
+    queryFn: () => listStaff(email),
+    enabled: canManageWorkers && Boolean(email && session?.tenantSlug),
+  });
+  const signIns = new Map((staff.data ?? []).map((row) => [row.email.toLowerCase(), row]));
+  const signInOf = (worker: Worker) => signIns.get(worker.work_email.toLowerCase());
   const projects = useQuery({
     queryKey: ["acme-demo", "projects"],
     queryFn: listProjects,
@@ -661,15 +675,23 @@ function EmployeeOnboarding() {
             onDelete={setPendingDeleteWorkerId}
             busyId={deleteWorkerMutation.isPending ? pendingDeleteWorkerId : null}
             searchPlaceholder="Search employees"
-            records={workers.data?.map((worker) => ({
-              id: worker.id,
-              title: `${worker.legal_first_name} ${worker.legal_last_name}`,
-              meta: [
-                { label: "Number", value: worker.employee_number },
-                { label: "Status", value: formatFeatureCode(worker.status) },
-                { label: "Email", value: worker.work_email },
-              ],
-            }))}
+            filters={<TypeFilter value={typeFilter} onChange={setTypeFilter} />}
+            emptyMessage={typeFilter ? "No employee has this type." : undefined}
+            records={workers.data
+              ?.filter((worker) => matchesType(signInOf(worker), typeFilter))
+              .map((worker) => {
+                const type = personType(signInOf(worker));
+                return {
+                  id: worker.id,
+                  title: `${worker.legal_first_name} ${worker.legal_last_name}`,
+                  meta: [
+                    { label: "Number", value: worker.employee_number },
+                    { label: "Status", value: formatFeatureCode(worker.status) },
+                    { label: "Email", value: worker.work_email },
+                    ...(type ? [{ label: "Type", value: workforceTypeLabel(type) }] : []),
+                  ],
+                };
+              })}
           />
         )}
       </div>

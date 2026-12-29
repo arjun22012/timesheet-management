@@ -39,6 +39,13 @@ import {
 } from "./Operations";
 import { DocumentRepository, DocumentSettings, DocumentUpload } from "./Documents";
 import { Accounts } from "./Accounts";
+import {
+  CompanyExcelTimesheets,
+  CompanyInhouseStudents,
+  CompanyInvite,
+  CompanyPerson,
+  TimesheetTabs,
+} from "./CompanyPeople";
 import { Workforce } from "./Workforce";
 import { Staff } from "./Staff";
 import { Employee360 } from "./Employee360";
@@ -522,6 +529,38 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/inhouse-students"
+        element={
+          <RequireAuth personas={["company_admin"]} roles={["COMPANY_ADMIN"]}>
+            <CompanyInhouseStudents />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/inhouse-students/invite"
+        element={
+          <RequireAuth personas={["company_admin"]} roles={["COMPANY_ADMIN"]}>
+            <CompanyInvite />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/inhouse-students/:membershipId"
+        element={
+          <RequireAuth personas={["company_admin"]} roles={["COMPANY_ADMIN"]}>
+            <CompanyPerson />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/timesheets/inhouse-students"
+        element={
+          <RequireAuth personas={["company_admin"]} roles={["COMPANY_ADMIN"]}>
+            <CompanyExcelTimesheets />
+          </RequireAuth>
+        }
+      />
+      <Route
         path="/employees"
         element={
           <RequireAuth
@@ -724,7 +763,12 @@ function TimesheetsRoute() {
       !permissionSet.has("timesheets.manage") &&
       !isAdmin);
   if (isEmployee) return <EmployeeTimesheetsGate />;
-  return <Timesheets />;
+  return (
+    <div className="page-stack">
+      <TimesheetTabs />
+      <Timesheets />
+    </div>
+  );
 }
 
 function isCenteredAuthPath(pathname: string): boolean {

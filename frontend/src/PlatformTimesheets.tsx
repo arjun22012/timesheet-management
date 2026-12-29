@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import {
-  downloadPlatformExcelTimesheet,
+  getExcelTimesheetContext,
   getPlatformExcelTemplate,
   uploadPlatformExcelTemplate,
   type ExcelTimesheet,
@@ -19,8 +19,8 @@ import {
   PERSON_TYPE_OPTIONS,
   totalHours,
   useAddressFilters,
-  usePlatformPeople,
 } from "./platformData";
+import { ALL_COMPANIES, usePeople, type PeopleScope } from "./peopleScope";
 import {
   EmptyState,
   FilterBar,
@@ -98,35 +98,66 @@ export function ExcelTemplateCard() {
   );
 }
 
-export function NoPeople() {
+/** A company sees whether the template exists; only the superadmin changes it. */
+function TemplateStatus({ scope }: { scope: PeopleScope }) {
+  const context = useQuery({
+    queryKey: ["excel-template-status", ...scope.queryKey],
+    queryFn: getExcelTimesheetContext,
+  });
+  return (
+    <Panel title="Excel template">
+      <div className="platform-panel-body">
+        {context.isPending && <Loading>Checking the template…</Loading>}
+        {context.error && (
+          <LoadError error={context.error} onRetry={() => void context.refetch()} />
+        )}
+        {context.isSuccess && (
+          <p>
+            {context.data.template_ready
+              ? "The Excel template is ready. Inhouse employees and students download it from their own Timesheets page."
+              : "There is no Excel template yet. GFT uploads it for every company. Until then, Inhouse employees and students cannot download a timesheet."}
+          </p>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+export function NoPeople({ scope }: { scope: PeopleScope }) {
   return (
     <p>
-      No Inhouse employees or students yet. <Link to="/platform/invite">Invite a user</Link> and
+      No Inhouse employees or students yet. <Link to={scope.invitePath}>Invite a user</Link> and
       choose Type Inhouse or Student.
     </p>
   );
 }
 
-function PersonLink({ person }: { person: InhouseStudent }) {
-  return (
-    <Link to={`/platform/inhouse-students/${person.membership_id}`}>{person.display_name}</Link>
-  );
+function PersonLink({ person, scope }: { person: InhouseStudent; scope: PeopleScope }) {
+  return <Link to={`${scope.peoplePath}/${person.membership_id}`}>{person.display_name}</Link>;
 }
 
-function SheetRow({ person, sheet }: { person: InhouseStudent; sheet: ExcelTimesheet }) {
+function SheetRow({
+  person,
+  sheet,
+  scope,
+}: {
+  person: InhouseStudent;
+  sheet: ExcelTimesheet;
+  scope: PeopleScope;
+}) {
   const [open, setOpen] = useState(false);
   const download = useMutation({
-    mutationFn: () => downloadPlatformExcelTimesheet(sheet.id, sheet.original_filename),
+    mutationFn: () => scope.download(person.membership_id, sheet.id, sheet.original_filename),
   });
   const about = `${person.display_name}, ${sheet.period_start} to ${sheet.period_end}`;
   return (
     <>
       <tr>
         <td data-label="Person">
-          <PersonLink person={person} />
+          <PersonLink person={person} scope={scope} />
           <span className="muted">{workforceTypeLabel(person.workforce_type)}</span>
         </td>
-        <td data-label="Company">{person.tenant_name}</td>
+        {!scope.oneCompany && <td data-label="Company">{person.tenant_name}</td>}
         <td data-label="Period">
           {sheet.period_start} – {sheet.period_end}
         </td>
@@ -163,7 +194,7 @@ function SheetRow({ person, sheet }: { person: InhouseStudent; sheet: ExcelTimes
       </tr>
       {open && (
         <tr className="platform-entries">
-          <td colSpan={6}>
+          <td colSpan={scope.oneCompany ? 5 : 6}>
             {sheet.scanned_rows.length === 0 ? (
               <p>No entries could be read from this file. Download it to see the original.</p>
             ) : (
@@ -193,12 +224,12 @@ function SheetRow({ person, sheet }: { person: InhouseStudent; sheet: ExcelTimes
   );
 }
 
-export function PlatformTimesheets() {
+export function PlatformTimesheets({ scope = ALL_COMPANIES }: { scope?: PeopleScope }) {
   const filters = useAddressFilters();
-  const people = usePlatformPeople();
+  const people = usePeople(scope);
   const personId = filters.get("person");
   const type = filters.get("type");
-  const company = filters.get("company");
+  const company = scope.oneCompany ? "" : filters.get("company");
   const period = filters.get("period");
 
   const all = people.data ?? [];
@@ -230,11 +261,15 @@ export function PlatformTimesheets() {
   return (
     <section className="page-stack platform-page">
       <PageHeader
-        icon="/platform/timesheets"
-        title="Timesheets"
-        description="The Excel template, and the timesheets Inhouse employees and students upload."
+        icon={scope.timesheetsPath}
+        title={scope.oneCompany ? "Inhouse and student timesheets" : "Timesheets"}
+        description={
+          scope.oneCompany
+            ? "Excel timesheets your Inhouse employees and students upload."
+            : "The Excel template, and the timesheets Inhouse employees and students upload."
+        }
       />
-      <ExcelTemplateCard />
+      {scope.oneCompany ? <TemplateStatus scope={scope} /> : <ExcelTemplateCard />}
       <FilterBar
         count={people.isSuccess ? countLabel(uploads.length, "timesheet", "timesheets") : undefined}
         onClear={
@@ -259,13 +294,15 @@ export function PlatformTimesheets() {
           options={PERSON_TYPE_OPTIONS}
           onChange={(value) => filters.set({ type: value })}
         />
-        <FilterSelect
-          label="Company"
-          all="All companies"
-          value={company}
-          options={peopleCompanyOptions(all)}
-          onChange={(value) => filters.set({ company: value })}
-        />
+        {!scope.oneCompany && (
+          <FilterSelect
+            label="Company"
+            all="All companies"
+            value={company}
+            options={peopleCompanyOptions(all)}
+            onChange={(value) => filters.set({ company: value })}
+          />
+        )}
         <FilterSelect
           label="Period"
           all="Any period"
@@ -283,11 +320,11 @@ export function PlatformTimesheets() {
         {people.isSuccess && uploads.length === 0 && (
           <EmptyState>
             {all.length === 0 ? (
-              <NoPeople />
+              <NoPeople scope={scope} />
             ) : personGone ? (
               <>
                 <p>This person is no longer listed.</p>
-                <Link to="/platform/timesheets">Show everyone</Link>
+                <Link to={scope.timesheetsPath}>Show everyone</Link>
               </>
             ) : (
               <p>No uploaded timesheet matches these filters.</p>
@@ -299,7 +336,7 @@ export function PlatformTimesheets() {
             <thead>
               <tr>
                 <th scope="col">Person</th>
-                <th scope="col">Company</th>
+                {!scope.oneCompany && <th scope="col">Company</th>}
                 <th scope="col">Period</th>
                 <th scope="col">Hours</th>
                 <th scope="col">File</th>
@@ -308,7 +345,7 @@ export function PlatformTimesheets() {
             </thead>
             <tbody>
               {uploads.map(({ person, sheet }) => (
-                <SheetRow key={sheet.id} person={person} sheet={sheet} />
+                <SheetRow key={sheet.id} person={person} sheet={sheet} scope={scope} />
               ))}
             </tbody>
           </table>
@@ -325,9 +362,10 @@ export function PlatformTimesheets() {
           <ul className="platform-list">
             {missing.map((person) => (
               <li key={person.membership_id}>
-                <PersonLink person={person} />
+                <PersonLink person={person} scope={scope} />
                 <span className="muted">
-                  {workforceTypeLabel(person.workforce_type)} · {person.tenant_name}
+                  {workforceTypeLabel(person.workforce_type)}
+                  {!scope.oneCompany && ` · ${person.tenant_name}`}
                 </span>
               </li>
             ))}
