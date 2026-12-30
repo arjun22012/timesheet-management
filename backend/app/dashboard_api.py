@@ -7,11 +7,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.billing_api import FINANCE_ROLES, invoice_amounts, membership_is_finance
-from app.permissions import has_any_permission, membership_permissions
 from app.billing_models import Invoice
 from app.database import get_db
-from app.models import Membership, MembershipStatus, Tenant, TenantStatus
+from app.models import Membership, MembershipStatus, PersonVaultDocument, Tenant, TenantStatus
 from app.notifications_models import InboxNotification
+from app.permissions import can_read_private_details, has_permission, membership_permissions
+from app.person_vault_api import VAULT_IDENTITY_TYPES
 from app.security import Actor, get_actor, resolve_tenant
 from app.timesheet_models import Timesheet, TimesheetSetup
 from app.workforce_models import Document
@@ -83,6 +84,43 @@ def _aging_buckets(db: Session, tenant_id: uuid.UUID) -> list[AgingBucket]:
     return list(buckets.values())
 
 
+def _documents_expiring(
+    db: Session,
+    tenant_id: uuid.UUID,
+    membership: Membership,
+    today: date,
+    days: int,
+) -> int:
+    until = today + timedelta(days=days)
+    stored = db.scalar(
+        select(func.count())
+        .select_from(Document)
+        .where(
+            Document.tenant_id == tenant_id,
+            Document.expiration_date.is_not(None),
+            Document.expiration_date <= until,
+            Document.expiration_date >= today,
+        )
+    ) or 0
+    vault_rows = db.scalars(
+        select(PersonVaultDocument).where(
+            PersonVaultDocument.tenant_id == tenant_id,
+            PersonVaultDocument.document_type.in_(VAULT_IDENTITY_TYPES),
+            PersonVaultDocument.expiry_date.is_not(None),
+            PersonVaultDocument.expiry_date <= until,
+            PersonVaultDocument.expiry_date >= today,
+        )
+    ).all()
+    can_manage = has_permission(db, membership, "users.manage")
+    can_private = can_read_private_details(db, membership)
+    vault = 0
+    for row in vault_rows:
+        own = row.membership_id == membership.id
+        if own or (can_manage and can_private):
+            vault += 1
+    return int(stored) + vault
+
+
 def _quick_links(role: str) -> list[dict[str, str]]:
     if role == "COMPANY_ADMIN":
         return [
@@ -98,7 +136,6 @@ def _quick_links(role: str) -> list[dict[str, str]]:
         return [
             {"to": "/operations/clients", "label": "Clients"},
             {"to": "/workforce", "label": "Workforce"},
-            {"to": "/documents", "label": "Documents"},
             {"to": "/timesheets", "label": "Timesheets"},
             {"to": "/accounts", "label": "Accounts"},
             {"to": "/audit", "label": "Audit"},
@@ -107,7 +144,6 @@ def _quick_links(role: str) -> list[dict[str, str]]:
     if role == "COMPLIANCE_MANAGER":
         return [
             {"to": "/workforce", "label": "Workforce"},
-            {"to": "/documents", "label": "Documents"},
             {"to": "/audit", "label": "Audit"},
             {"to": "/notifications", "label": "Notifications"},
         ]
@@ -203,26 +239,8 @@ def workspace_dashboard(
         review_queue = sum(1 for sheet in sheets if sheet.status == "SUBMITTED")
 
     today = date.today()
-    expiring_30 = db.scalar(
-        select(func.count())
-        .select_from(Document)
-        .where(
-            Document.tenant_id == context.tenant.id,
-            Document.expiration_date.is_not(None),
-            Document.expiration_date <= today + timedelta(days=30),
-            Document.expiration_date >= today,
-        )
-    ) or 0
-    expiring_90 = db.scalar(
-        select(func.count())
-        .select_from(Document)
-        .where(
-            Document.tenant_id == context.tenant.id,
-            Document.expiration_date.is_not(None),
-            Document.expiration_date <= today + timedelta(days=90),
-            Document.expiration_date >= today,
-        )
-    ) or 0
+    expiring_30 = _documents_expiring(db, context.tenant.id, context.membership, today, 30)
+    expiring_90 = _documents_expiring(db, context.tenant.id, context.membership, today, 90)
 
     aging: list[AgingBucket] = []
     if role in FINANCE_ROLES or membership_is_finance(db, context.membership):

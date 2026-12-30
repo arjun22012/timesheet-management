@@ -120,6 +120,7 @@ def test_memberships_and_dashboard(client: TestClient, engine: Engine) -> None:
     assert body["documents_expiring_30"] >= 1
     assert len(body["invoice_aging"]) == 4
     assert body["quick_links"]
+    assert all(link["to"] != "/documents" for link in body["quick_links"])
 
     aging = client.get(
         "/api/v1/t/acme-demo/accounts/aging",

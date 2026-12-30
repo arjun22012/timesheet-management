@@ -179,23 +179,21 @@ def test_private_details_and_identity_files_by_role(
     expected = 200 if allowed else 403
     private = client.get(f"{api}/workers/{worker_id}/private", headers=headers)
     download = client.get(f"{api}/documents/{document_id}/download", headers=headers)
-    versions = client.get(f"{api}/documents/{document_id}/versions", headers=headers)
     confirmed = client.post(
         f"{api}/documents/{document_id}/extraction/confirm", json=confirm_body(), headers=headers
     )
-    results = [row.status_code for row in (private, download, versions, confirmed)]
-    assert results == [expected] * 4
+    results = [row.status_code for row in (private, download, confirmed)]
+    assert results == [expected] * 3
     if not allowed:
         assert "SYNTHETIC-P123456" not in private.text
         assert "company admin" in private.json()["detail"]
 
-    listed = client.get(f"{api}/documents", headers=headers)
+    listed = client.get(f"{api}/workers/{worker_id}/documents", headers=headers)
     assert listed.status_code == 200, listed.text
-    row = next(item for item in listed.json() if item["id"] == document_id)
-    assert row["restricted"] is not allowed
-    if not allowed:
-        assert row["expiration_date"] is None
-        assert row["metadata_json"] == {}
+    row = next(item for item in listed.json()["documents"] if item["id"] == document_id)
+    assert row["can_open"] is allowed
+    closed = client.get(f"{api}/documents", headers=headers)
+    assert closed.status_code == 404
 
 
 def test_operations_keeps_working_without_private_details(company: Company) -> None:
@@ -243,10 +241,13 @@ def test_operations_cannot_work_around_the_block(company: Company) -> None:
     relabelled = client.patch(
         f"{api}/documents/{document_id}", json={"document_type": "MSA"}, headers=operations
     )
-    assert relabelled.status_code == 403
+    assert relabelled.status_code == 404
     searched = client.get(f"{api}/documents?expires_before=2040-01-01", headers=operations)
-    assert searched.status_code == 200
-    assert document_id not in {row["id"] for row in searched.json()}
+    assert searched.status_code == 404
+    listed = client.get(f"{api}/workers/{worker_id}/documents", headers=operations)
+    assert listed.status_code == 200, listed.text
+    row = next(item for item in listed.json()["documents"] if item["id"] == document_id)
+    assert row["can_open"] is False
 
     taken_over = client.patch(
         f"{api}/workers/{worker_id}",
@@ -278,10 +279,12 @@ def test_people_keep_their_own_files(company: Company) -> None:
     assert client.get(f"{api}/documents/{document_id}/download", headers=owner).status_code == 200
     row = next(
         item
-        for item in client.get(f"{api}/documents", headers=owner).json()
+        for item in client.get(f"{api}/workers/{own_worker}/documents", headers=owner).json()[
+            "documents"
+        ]
         if item["id"] == document_id
     )
-    assert row["restricted"] is False
+    assert row["can_open"] is True
 
     for document_type in PRIVATE_VAULT_TYPES:
         vault = company.vault_upload(owner_id, document_type, company.admin)
@@ -407,6 +410,30 @@ def test_superadmin_keeps_people_details_and_documents(client: TestClient, engin
     tenant_vault = f"/api/v1/t/{slug}/staff/{member}/vault-documents"
     assert client.get(tenant_vault, headers=operations).status_code == 403
     assert client.get(tenant_vault, headers=admin).json()[0]["restricted"] is False
+
+
+def test_dashboard_counts_visible_vault_identity_expiry(company: Company) -> None:
+    from datetime import date, timedelta
+
+    owner_id, owner = company.member("casey", "WORKER")
+    expiry = (date.today() + timedelta(days=10)).isoformat()
+    vault = company.client.post(
+        f"{company.api}/staff/{owner_id}/vault-documents",
+        data={"document_type": "Passport", "expiry_date": expiry},
+        files={"file": ("passport.pdf", BytesIO(PDF), "application/pdf")},
+        headers=company.admin,
+    )
+    assert vault.status_code == 201, vault.text
+    admin = company.client.get(f"{company.api}/dashboard", headers=company.admin)
+    assert admin.status_code == 200, admin.text
+    assert admin.json()["documents_expiring_30"] >= 1
+    _, operations = company.member("operations", "OPERATIONS_MANAGER")
+    operations_dash = company.client.get(f"{company.api}/dashboard", headers=operations)
+    assert operations_dash.status_code == 200
+    assert operations_dash.json()["documents_expiring_30"] == 0
+    own = company.client.get(f"{company.api}/dashboard", headers=owner)
+    assert own.status_code == 200
+    assert own.json()["documents_expiring_30"] >= 1
 
 
 def test_membership_status_is_still_required(company: Company) -> None:
