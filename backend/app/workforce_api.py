@@ -279,7 +279,7 @@ def set_up_worker(
     if not is_employee_membership(db, membership):
         raise HTTPException(
             status_code=422,
-            detail="Only Client, Inhouse and Student employees can be set up",
+            detail="Only Client and Inhouse employees can be set up",
         )
     number = payload.employee_number.strip().upper() if payload.employee_number else None
     if number and not CODE_PATTERN.fullmatch(number):
@@ -1226,6 +1226,28 @@ def delete_project(
                 "Refresh and try again."
             ),
         ) from error
+
+
+@router.get("/worker-project-assignments", response_model=list[WorkerAssignmentRead])
+def list_worker_assignments(
+    tenant_slug: str,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[WorkerProjectAssignment]:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_roles(
+        db,
+        context.membership,
+        ("workforce.read", "workforce.manage"),
+        "Worker read required",
+    )
+    return list(
+        db.scalars(
+            select(WorkerProjectAssignment)
+            .where(WorkerProjectAssignment.tenant_id == context.tenant.id)
+            .order_by(WorkerProjectAssignment.start_date.desc())
+        ).all()
+    )
 
 
 @router.post(

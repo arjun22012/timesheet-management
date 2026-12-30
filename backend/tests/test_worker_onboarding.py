@@ -1,4 +1,4 @@
-"""Employee records appear when onboarding succeeds, once, and only for employees."""
+"""Onboarding creates no employee record. A person enters Workforce when picked."""
 
 from __future__ import annotations
 
@@ -54,11 +54,22 @@ def _token(tmp_path: Path) -> str:
     return mail.split("/invitations/")[1].split()[0].strip()
 
 
-def test_password_invite_creates_one_active_record_for_each_type(
+def _pick(client: TestClient, slug: str, admin: dict, membership_id: str) -> dict:
+    created = client.post(
+        f"/api/v1/t/{slug}/workers/not-set-up/{membership_id}",
+        headers=admin,
+        json={},
+    )
+    assert created.status_code == 200, created.text
+    return created.json()
+
+
+def test_password_invite_does_not_create_a_workforce_record(
     client: TestClient, engine: Engine
 ) -> None:
-    slug, _, admin = _company(client, engine, "Onboard Co", "admin@onboard-co.example")
-    for kind in ("CLIENT", "INHOUSE", "STUDENT"):
+    slug, tenant_id, admin = _company(client, engine, "Onboard Co", "admin@onboard-co.example")
+    memberships = {}
+    for kind in ("CLIENT", "INHOUSE"):
         email = f"{kind.lower()}@onboard-co.example"
         created = client.post(
             f"/api/v1/t/{slug}/staff/invitations",
@@ -72,15 +83,31 @@ def test_password_invite_creates_one_active_record_for_each_type(
             },
         )
         assert created.status_code == 201, created.text
-    rows = {row["work_email"]: row for row in _workers(client, slug, admin)}
-    assert set(rows) == {
-        "client@onboard-co.example",
-        "inhouse@onboard-co.example",
-        "student@onboard-co.example",
-    }
-    assert all(row["status"] == "ACTIVE" for row in rows.values())
-    assert client.get(f"/api/v1/t/{slug}/workers/not-set-up", headers=admin).json() == []
+        memberships[email] = created.json()["membership_id"]
+    refused = client.post(
+        f"/api/v1/t/{slug}/staff/invitations",
+        headers=admin,
+        json={
+            "email": "student@onboard-co.example",
+            "display_name": "Student Person",
+            "role": "CONSULTANT",
+            "password": PASSWORD,
+            "workforce_type": "STUDENT",
+        },
+    )
+    assert refused.status_code == 422, refused.text
+    student = _invite(client, tenant_id, "student@onboard-co.example", "STUDENT", password=PASSWORD)
+    assert student.status_code == 201, student.text
 
+    assert _emails(client, slug, admin) == set()
+    waiting = {
+        row["email"]
+        for row in client.get(f"/api/v1/t/{slug}/workers/not-set-up", headers=admin).json()
+    }
+    assert waiting == {"client@onboard-co.example", "inhouse@onboard-co.example"}
+
+    picked = _pick(client, slug, admin, memberships["inhouse@onboard-co.example"])
+    assert picked["work_email"] == "inhouse@onboard-co.example"
     with Session(engine) as db:
         worker = db.scalar(select(Worker).where(Worker.work_email == "inhouse@onboard-co.example"))
         private = db.get(WorkerPrivateDetails, worker.id)
@@ -102,7 +129,7 @@ def test_pending_expired_and_cancelled_invites_create_no_record(
     waiting = client.get(f"/api/v1/t/{slug}/workers/not-set-up", headers=admin).json()
     assert waiting == []
 
-    _invite_link(client, slug, admin, "expired@wait-co.example", "STUDENT")
+    _invite_link(client, slug, admin, "expired@wait-co.example", "INHOUSE")
     token = _token(tmp_path)
     with Session(engine) as db:
         invitation = db.scalar(
@@ -129,7 +156,7 @@ def test_pending_expired_and_cancelled_invites_create_no_record(
     assert names == set()
 
 
-def test_accepting_a_link_creates_the_record(
+def test_accepting_a_link_does_not_create_the_record(
     client: TestClient, engine: Engine, tmp_path: Path
 ) -> None:
     slug, _, admin = _company(client, engine, "Accept Co", "admin@accept-co.example")
@@ -140,6 +167,10 @@ def test_accepting_a_link_creates_the_record(
         json={"password": PASSWORD},
     )
     assert accepted.status_code == 200, accepted.text
+    assert "lee@accept-co.example" not in _emails(client, slug, admin)
+    waiting = client.get(f"/api/v1/t/{slug}/workers/not-set-up", headers=admin).json()
+    assert [row["email"] for row in waiting] == ["lee@accept-co.example"]
+    _pick(client, slug, admin, waiting[0]["membership_id"])
     assert "lee@accept-co.example" in _emails(client, slug, admin)
 
 
@@ -171,13 +202,17 @@ def test_existing_account_accept_and_superadmin_invite(
         json={"password": PASSWORD},
     )
     assert accepted.status_code == 200, accepted.text
-    assert "pat@first-co.example" in _emails(client, first, first_admin)
-    assert "pat@first-co.example" in _emails(client, second, second_admin)
+    assert "pat@first-co.example" not in _emails(client, first, first_admin)
+    assert "pat@first-co.example" not in _emails(client, second, second_admin)
 
     other = _invite(client, second_id, "sam@second-co.example", "STUDENT", password=PASSWORD)
     assert other.status_code == 201, other.text
-    assert "sam@second-co.example" in _emails(client, second, second_admin)
-    assert "sam@second-co.example" not in _emails(client, first, first_admin)
+    assert "sam@second-co.example" not in _emails(client, second, second_admin)
+    waiting = {
+        row["email"]
+        for row in client.get(f"/api/v1/t/{second}/workers/not-set-up", headers=second_admin).json()
+    }
+    assert "sam@second-co.example" not in waiting
 
 
 def test_office_roles_get_no_record(client: TestClient, engine: Engine) -> None:
@@ -216,7 +251,7 @@ def test_existing_active_person_shows_until_set_up(client: TestClient, engine: E
                 user_id=user.id,
                 role="CONSULTANT",
                 status=MembershipStatus.ACTIVE,
-                workforce_type="STUDENT",
+                workforce_type="INHOUSE",
                 accepted_at=datetime.now(UTC),
             )
         )
@@ -360,9 +395,7 @@ def test_inhouse_worker_cannot_get_hours_setup(client: TestClient, engine: Engin
         },
     )
     assert created.status_code == 201, created.text
-    workers = _workers(client, slug, admin)
-    assert workers[0]["work_email"] == "ina@excel-co.example"
-    worker_id = workers[0]["id"]
+    worker_id = _pick(client, slug, admin, created.json()["membership_id"])["id"]
 
     client_invite = client.post(
         f"/api/v1/t/{slug}/staff/invitations",
@@ -376,9 +409,7 @@ def test_inhouse_worker_cannot_get_hours_setup(client: TestClient, engine: Engin
         },
     )
     assert client_invite.status_code == 201, client_invite.text
-    client_worker = next(
-        row for row in _workers(client, slug, admin) if row["work_email"] == "cli@excel-co.example"
-    )
+    client_worker = _pick(client, slug, admin, client_invite.json()["membership_id"])
 
     from tests.test_workforce_documents import project_payload, setup_chain
 

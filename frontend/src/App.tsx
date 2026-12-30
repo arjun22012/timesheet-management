@@ -38,13 +38,7 @@ import {
   VendorsPage,
 } from "./Operations";
 import { Accounts } from "./Accounts";
-import {
-  CompanyExcelTimesheets,
-  CompanyInhouseStudents,
-  CompanyInvite,
-  CompanyPerson,
-  TimesheetTabs,
-} from "./CompanyPeople";
+import { CompanyExcelTimesheets, TimesheetTabs } from "./CompanyPeople";
 import { Workforce } from "./Workforce";
 import { Staff } from "./Staff";
 import { Employee360 } from "./Employee360";
@@ -531,7 +525,7 @@ function AppRoutes() {
         path="/inhouse-students"
         element={
           <RequireAuth personas={["company_admin"]} roles={["COMPANY_ADMIN"]}>
-            <CompanyInhouseStudents />
+            <Navigate to="/staff" replace />
           </RequireAuth>
         }
       />
@@ -539,7 +533,7 @@ function AppRoutes() {
         path="/inhouse-students/invite"
         element={
           <RequireAuth personas={["company_admin"]} roles={["COMPANY_ADMIN"]}>
-            <CompanyInvite />
+            <Navigate to="/staff" replace />
           </RequireAuth>
         }
       />
@@ -547,7 +541,7 @@ function AppRoutes() {
         path="/inhouse-students/:membershipId"
         element={
           <RequireAuth personas={["company_admin"]} roles={["COMPANY_ADMIN"]}>
-            <CompanyPerson />
+            <Navigate to="/staff" replace />
           </RequireAuth>
         }
       />

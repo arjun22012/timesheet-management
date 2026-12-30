@@ -21,6 +21,7 @@ import {
   listNotSetUp,
   listStaff,
   listVendors,
+  listWorkerAssignments,
   listWorkerDocuments,
   listWorkers,
   setUpWorker,
@@ -49,7 +50,7 @@ import { matchesType, personType } from "./platformData";
 import { TypeFilter } from "./platformUi";
 import { OpenStoredDocumentButton, StoredDocumentList } from "./StoredDocuments";
 import { uploadSizeError } from "./uploadLimits";
-import { workforceTypeLabel } from "./workforceTypes";
+import { COMPANY_LIST_TYPE_OPTIONS, workforceTypeLabel } from "./workforceTypes";
 
 const FORM_FILLABLE_KEYS = [
   "legal_first_name",
@@ -519,12 +520,13 @@ function EmployeeOnboarding() {
   const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
   const [pendingDeleteWorkerId, setPendingDeleteWorkerId] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState("");
+  const [projectFilter, setProjectFilter] = useState("");
   const [setupPerson, setSetupPerson] = useState<NotSetUpPerson | null>(null);
   const [setupNumber, setSetupNumber] = useState("");
   const queryClient = useQueryClient();
   // P1-1: defer workforce masters until a hub tile needs them.
   const needWorkers = true;
-  const needProjects = activeFeature === "allocate";
+  const needProjects = canManageWorkers;
   const workers = useQuery({
     queryKey: ["acme-demo", "workers"],
     queryFn: listWorkers,
@@ -560,6 +562,16 @@ function EmployeeOnboarding() {
     queryFn: listProjects,
     enabled: canManageWorkers && needProjects,
   });
+  const assignments = useQuery({
+    queryKey: ["worker-assignments", session?.tenantSlug],
+    queryFn: listWorkerAssignments,
+    enabled: canManageWorkers,
+  });
+  const projectWorkerIds = new Set(
+    (assignments.data ?? [])
+      .filter((row) => row.project_id === projectFilter)
+      .map((row) => row.worker_id),
+  );
   const editForm = useForm<{
     employee_number: string;
     legal_first_name: string;
@@ -648,7 +660,10 @@ function EmployeeOnboarding() {
   const assignmentMutation = useMutation({
     mutationFn: (value: AssignmentForm) =>
       assignWorker({ ...value, end_date: value.end_date || null }),
-    onSuccess: () => assignment.reset(),
+    onSuccess: () => {
+      assignment.reset();
+      void queryClient.invalidateQueries({ queryKey: ["worker-assignments"] });
+    },
   });
   if (!canManageWorkers) {
     return (
@@ -772,10 +787,60 @@ function EmployeeOnboarding() {
             onDelete={setPendingDeleteWorkerId}
             busyId={deleteWorkerMutation.isPending ? pendingDeleteWorkerId : null}
             searchPlaceholder="Search employees"
-            filters={staff.data && <TypeFilter value={typeFilter} onChange={setTypeFilter} />}
-            emptyMessage={typeFilter ? "No employee has this type." : undefined}
+            filters={
+              <>
+                {staff.data && (
+                  <TypeFilter
+                    value={typeFilter}
+                    onChange={setTypeFilter}
+                    options={COMPANY_LIST_TYPE_OPTIONS}
+                  />
+                )}
+                {canManageWorkers && (
+                  <label className="field">
+                    <span>Project</span>
+                    <select
+                      value={projectFilter}
+                      onChange={(event) => setProjectFilter(event.target.value)}
+                    >
+                      <option value="">All employees</option>
+                      {(projects.data ?? []).map((project) => (
+                        <option key={project.id} value={project.id}>
+                          {project.name} ({project.code})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {canManageWorkers && projectFilter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      assignment.reset({
+                        worker_id: "",
+                        project_id: projectFilter,
+                        role_title: "",
+                        start_date: "",
+                        end_date: "",
+                      });
+                      setActiveFeature("allocate");
+                    }}
+                  >
+                    Add employee to this project
+                  </button>
+                )}
+              </>
+            }
+            emptyMessage={
+              projectFilter
+                ? "No employee is on this project yet."
+                : typeFilter
+                  ? "No employee has this type."
+                  : undefined
+            }
             records={workers.data
               ?.filter((worker) => matchesType(signInOf(worker), typeFilter))
+              .filter((worker) => !projectFilter || projectWorkerIds.has(worker.id))
               .map((worker) => {
                 const type = personType(signInOf(worker));
                 return {

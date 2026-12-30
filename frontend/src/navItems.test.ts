@@ -23,7 +23,7 @@ describe("navItemsForSession role gates", () => {
   it("limits company admin to full admin nav including users", () => {
     const paths = navItemsForSession(session("COMPANY_ADMIN")).map((item) => item.to);
     expect(paths).toContain("/staff");
-    expect(paths).toContain("/inhouse-students");
+    expect(paths).not.toContain("/inhouse-students");
     expect(paths).toContain("/employees");
     expect(paths).toContain("/accounts");
     expect(paths).toContain("/audit");

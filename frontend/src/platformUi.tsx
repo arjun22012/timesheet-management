@@ -114,16 +114,18 @@ export function FilterSelect({
 export function TypeFilter({
   value,
   onChange,
+  options = WORKFORCE_TYPE_OPTIONS,
 }: {
   value: string;
   onChange: (value: string) => void;
+  options?: readonly { value: string; label: string }[];
 }) {
   return (
     <FilterSelect
       label="Type"
       all="All types"
       value={value}
-      options={WORKFORCE_TYPE_OPTIONS}
+      options={options}
       onChange={onChange}
     />
   );

@@ -76,15 +76,16 @@ export function useCompanyPeople(): PeopleScope | null {
     return {
       oneCompany: true,
       queryKey: [COMPANY_PEOPLE_KEY, email, tenantSlug],
-      list: listCompanyInhouseStudents,
+      list: async () =>
+        (await listCompanyInhouseStudents()).filter((person) => person.workforce_type === "INHOUSE"),
       get: getCompanyInhouseStudent,
       download: downloadCompanyExcelTimesheet,
       rolesKey: () => ["tenant-roles", email, tenantSlug],
       roles: () => listTenantRoles(email),
       invite: (_tenantId, payload) => inviteStaff(email, payload),
       alsoLists: [["staff"], ["employee-360", "staff"], ["home-staff"]],
-      peoplePath: "/inhouse-students",
-      invitePath: "/inhouse-students/invite",
+      peoplePath: "/staff",
+      invitePath: "/staff",
       timesheetsPath: "/timesheets/inhouse-students",
       showsTimesheets: granted.has("timesheets.manage"),
     };

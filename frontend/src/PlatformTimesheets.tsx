@@ -114,8 +114,8 @@ function TemplateStatus({ scope }: { scope: PeopleScope }) {
         {context.isSuccess && (
           <p>
             {context.data.template_ready
-              ? "The Excel template is ready. Inhouse employees and students download it from their own Timesheets page."
-              : "There is no Excel template yet. GFT uploads it for every company. Until then, Inhouse employees and students cannot download a timesheet."}
+              ? "The Excel template is ready. Inhouse employees download it from their own Timesheets page."
+              : "There is no Excel template yet. GFT uploads it for every company. Until then, Inhouse employees cannot download a timesheet."}
           </p>
         )}
       </div>
@@ -126,14 +126,26 @@ function TemplateStatus({ scope }: { scope: PeopleScope }) {
 export function NoPeople({ scope }: { scope: PeopleScope }) {
   return (
     <p>
-      No Inhouse employees or students yet. <Link to={scope.invitePath}>Invite a user</Link> and
-      choose Type Inhouse or Student.
+      {scope.oneCompany ? (
+        <>
+          No Inhouse employees yet. <Link to="/staff">Invite a user</Link> and choose Type Inhouse
+          employee.
+        </>
+      ) : (
+        <>
+          No Inhouse employees or students yet. <Link to={scope.invitePath}>Invite a user</Link> and
+          choose Type Inhouse or Student.
+        </>
+      )}
     </p>
   );
 }
 
 function PersonLink({ person, scope }: { person: InhouseStudent; scope: PeopleScope }) {
-  return <Link to={`${scope.peoplePath}/${person.membership_id}`}>{person.display_name}</Link>;
+  const to = scope.oneCompany
+    ? `/profile?membership=${encodeURIComponent(person.membership_id)}`
+    : `${scope.peoplePath}/${person.membership_id}`;
+  return <Link to={to}>{person.display_name}</Link>;
 }
 
 function SheetRow({
@@ -262,10 +274,10 @@ export function PlatformTimesheets({ scope = ALL_COMPANIES }: { scope?: PeopleSc
     <section className="page-stack platform-page">
       <PageHeader
         icon={scope.timesheetsPath}
-        title={scope.oneCompany ? "Inhouse and student timesheets" : "Timesheets"}
+        title={scope.oneCompany ? "Inhouse employee timesheets" : "Timesheets"}
         description={
           scope.oneCompany
-            ? "Excel timesheets your Inhouse employees and students upload."
+            ? "Excel timesheets your Inhouse employees upload."
             : "The Excel template, and the timesheets Inhouse employees and students upload."
         }
       />
@@ -287,13 +299,15 @@ export function PlatformTimesheets({ scope = ALL_COMPANIES }: { scope?: PeopleSc
             .sort((a, b) => a.label.localeCompare(b.label))}
           onChange={(value) => filters.set({ person: value })}
         />
-        <FilterSelect
-          label="Type"
-          all="Inhouse and students"
-          value={type}
-          options={PERSON_TYPE_OPTIONS}
-          onChange={(value) => filters.set({ type: value })}
-        />
+        {!scope.oneCompany && (
+          <FilterSelect
+            label="Type"
+            all="Inhouse and students"
+            value={type}
+            options={PERSON_TYPE_OPTIONS}
+            onChange={(value) => filters.set({ type: value })}
+          />
+        )}
         {!scope.oneCompany && (
           <FilterSelect
             label="Company"

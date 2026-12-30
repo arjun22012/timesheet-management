@@ -255,6 +255,11 @@ def invite_staff(
         "users.manage",
         detail="User management requires users.manage permission",
     )
+    if (payload.workforce_type or "").strip().upper() == "STUDENT":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Only the superadmin invites students",
+        )
     return create_staff_invitation(
         db, tenant=context.tenant, actor=actor, payload=payload, settings=settings
     )

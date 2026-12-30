@@ -25,7 +25,12 @@ import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { countLabel, matchesType, personType } from "./platformData";
 import { TypeFilter } from "./platformUi";
 import { canReadPrivateDetails, PRIVATE_DETAILS_NOTE } from "./privateDetails";
-import { showsWorkforceType, WORKFORCE_TYPE_OPTIONS, workforceTypeLabel } from "./workforceTypes";
+import {
+  COMPANY_INVITE_TYPE_OPTIONS,
+  COMPANY_LIST_TYPE_OPTIONS,
+  showsWorkforceType,
+  workforceTypeLabel,
+} from "./workforceTypes";
 import {
   FeatureDialog,
   FeatureHub,
@@ -696,7 +701,13 @@ export function Employee360() {
               aria-label="Search employees"
             />
           </label>
-          {canListStaff && <TypeFilter value={typeFilter} onChange={setTypeFilter} />}
+          {canListStaff && (
+            <TypeFilter
+              value={typeFilter}
+              onChange={setTypeFilter}
+              options={COMPANY_LIST_TYPE_OPTIONS}
+            />
+          )}
         </div>
         {!listLoading && people.length > 0 && (
           <p className="muted" role="status">
@@ -793,7 +804,7 @@ export function Employee360() {
                   onChange={(event) => setWorkforceType(event.target.value)}
                   required
                 >
-                  {WORKFORCE_TYPE_OPTIONS.map((option) => (
+                  {COMPANY_INVITE_TYPE_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>

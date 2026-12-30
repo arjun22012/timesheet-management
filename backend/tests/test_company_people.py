@@ -70,10 +70,10 @@ def test_admin_sees_people_registered_by_either_admin(client: TestClient, engine
     people = {row["email"]: row for row in client.get(base, headers=admin).json()}
     assert {email: row["workforce_type"] for email, row in people.items()} == {
         "ina@own-co.example": "INHOUSE",
-        "stu@own-co.example": "STUDENT",
     }
-    assert people["stu@own-co.example"]["status"] == "INVITED"
     assert all("profile" not in row for row in people.values())
+    student_id = invited.json()["membership_id"]
+    assert client.get(f"{base}/{student_id}", headers=admin).status_code == 404
 
     directory = client.get(f"/api/v1/t/{slug}/staff", headers=admin).json()
     assert {"ina@own-co.example", "stu@own-co.example", "cli@own-co.example"} <= {
@@ -91,9 +91,11 @@ def test_admin_sees_people_registered_by_either_admin(client: TestClient, engine
 
 def test_one_company_never_reaches_another(client: TestClient, engine: Engine) -> None:
     slug_a, _, admin_a = _company(client, engine, "Alpha Co", "admin@one.alpha")
-    slug_b, _, admin_b = _company(client, engine, "Beta Co", "admin@two.betaco")
+    slug_b, tenant_b, admin_b = _company(client, engine, "Beta Co", "admin@two.betaco")
     ina = _member(client, slug_a, admin_a, "ina@one.alpha", "CONSULTANT", "INHOUSE")
-    bea = _member(client, slug_b, admin_b, "bea@two.betaco", "CONSULTANT", "STUDENT")
+    bea = _member(client, slug_b, admin_b, "bea@two.betaco", "CONSULTANT", "INHOUSE")
+    invited_student = _invite(client, tenant_b, "stu@two.betaco", "STUDENT", password="ValidPass-123!")
+    assert invited_student.status_code == 201, invited_student.text
     sheet_a = _upload(client, slug_a, "ina@one.alpha")
     sheet_b = _upload(client, slug_b, "bea@two.betaco")
 
@@ -104,6 +106,8 @@ def test_one_company_never_reaches_another(client: TestClient, engine: Engine) -
     assert [sheet["id"] for sheet in listed[0]["timesheets"]] == [sheet_a]
 
     assert client.get(f"{base_a}/{bea}", headers=admin_a).status_code == 404
+    student_b = invited_student.json()["membership_id"]
+    assert client.get(f"{base_b}/{student_b}", headers=admin_b).status_code == 404
     for member in (ina, bea):
         crossed = client.get(f"{base_a}/{member}/timesheets/{sheet_b}/download", headers=admin_a)
         assert crossed.status_code == 404
@@ -113,10 +117,12 @@ def test_one_company_never_reaches_another(client: TestClient, engine: Engine) -
 
 
 def test_client_people_and_unknown_ids_are_not_found(client: TestClient, engine: Engine) -> None:
-    slug, _, admin = _company(client, engine, "Type Co", "admin@type-co.example")
+    slug, tenant_id, admin = _company(client, engine, "Type Co", "admin@type-co.example")
     cli = _member(client, slug, admin, "cli@type-co.example", "CONSULTANT", "CLIENT")
     ina = _member(client, slug, admin, "ina@type-co.example", "CONSULTANT", "INHOUSE")
-    stu = _member(client, slug, admin, "stu@type-co.example", "CONSULTANT", "STUDENT")
+    invited = _invite(client, tenant_id, "stu@type-co.example", "STUDENT", password="ValidPass-123!")
+    assert invited.status_code == 201, invited.text
+    stu = invited.json()["membership_id"]
     sheet = _upload(client, slug, "ina@type-co.example")
     base = f"/api/v1/t/{slug}/inhouse-students"
     for path in (cli, str(uuid.uuid4()), f"{stu}/timesheets/{sheet}/download"):
@@ -129,7 +135,10 @@ def test_client_people_and_unknown_ids_are_not_found(client: TestClient, engine:
 def test_other_roles_are_denied(client: TestClient, engine: Engine, who: str) -> None:
     slug, tenant_id, admin = _company(client, engine, "Deny Co", "admin@deny-co.example")
     ina = _member(client, slug, admin, "inhouse@deny-co.example", "CONSULTANT", "INHOUSE")
-    _member(client, slug, admin, "student@deny-co.example", "CONSULTANT", "STUDENT")
+    invited = _invite(
+        client, tenant_id, "student@deny-co.example", "STUDENT", password="ValidPass-123!"
+    )
+    assert invited.status_code == 201, invited.text
     _member(client, slug, admin, "client@deny-co.example", "CONSULTANT", "CLIENT")
     _role(client, slug, admin, "SHEETS", ["timesheets.manage", "company.read"])
     _member(client, slug, admin, "timesheets@deny-co.example", "SHEETS")
@@ -173,6 +182,26 @@ def test_custom_roles_gain_nothing_new(client: TestClient, engine: Engine) -> No
         f"/api/v1/t/{slug}/staff/{ina}/profile", headers=_as("both@custom-co.example")
     )
     assert profile.json()["address_hidden"] is True
+
+
+def test_company_admin_cannot_invite_a_student(client: TestClient, engine: Engine) -> None:
+    slug, tenant_id, admin = _company(client, engine, "Invite Co", "admin@invite-co.example")
+    refused = client.post(
+        f"/api/v1/t/{slug}/staff/invitations",
+        headers=admin,
+        json={
+            "email": "stu@invite-co.example",
+            "display_name": "Stu Dent",
+            "role": "CONSULTANT",
+            "password": "ValidPass-123!",
+            "workforce_type": "STUDENT",
+        },
+    )
+    assert refused.status_code == 422, refused.text
+    allowed = _invite(client, tenant_id, "stu@invite-co.example", "STUDENT", password="ValidPass-123!")
+    assert allowed.status_code == 201, allowed.text
+    inhouse = _member(client, slug, admin, "ina@invite-co.example", "CONSULTANT", "INHOUSE")
+    assert inhouse
 
 
 def test_sign_in_list_says_what_each_role_is(client: TestClient, engine: Engine) -> None:

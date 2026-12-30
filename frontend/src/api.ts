@@ -1054,6 +1054,10 @@ export function getProjectDeleteImpact(
   return tenantRequest(`/projects/${projectId}/delete-impact`);
 }
 
+export function listWorkerAssignments(): Promise<WorkerAssignment[]> {
+  return tenantRequest("/worker-project-assignments");
+}
+
 export function assignWorker(payload: unknown): Promise<WorkerAssignment> {
   return tenantRequest("/worker-project-assignments", {
     method: "POST",

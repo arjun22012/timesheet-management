@@ -19,9 +19,19 @@ import { useAuth } from "./auth";
 import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
 import { invitationNotice } from "./invitationNotice";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
-import { countLabel, matchesType, personType } from "./platformData";
-import { FilterBar, TypeFilter } from "./platformUi";
-import { showsWorkforceType, WORKFORCE_TYPE_OPTIONS, workforceTypeLabel } from "./workforceTypes";
+import { countLabel } from "./platformData";
+import { FilterBar, FilterSelect } from "./platformUi";
+import {
+  HR_ROLE_OPTIONS,
+  HR_STATUS_OPTIONS,
+  matchesHrRole,
+  matchesHrStatus,
+  matchesSharedKind,
+  SHARED_KIND_OPTIONS,
+  sharedKind,
+  usersTableOf,
+} from "./usersTables";
+import { COMPANY_INVITE_TYPE_OPTIONS, showsWorkforceType } from "./workforceTypes";
 
 type DraftColumn = {
   key: string;
@@ -77,6 +87,37 @@ function isCreatedRoleNotice(notice: string | null): boolean {
   return Boolean(notice && /^Created role .+/i.test(notice));
 }
 
+function UsersRowActions({
+  member,
+  resendPending,
+  onEdit,
+  onResend,
+}: {
+  member: StaffMember;
+  resendPending: boolean;
+  onEdit: (member: StaffMember) => void;
+  onResend: (membershipId: string) => void;
+}) {
+  return (
+    <div className="row-actions">
+      <Link
+        className="ghost-ink"
+        to={`/profile?membership=${encodeURIComponent(member.membership_id)}`}
+      >
+        Profile
+      </Link>
+      <button type="button" className="ghost-ink" onClick={() => onEdit(member)}>
+        Edit
+      </button>
+      {member.status === "INVITED" && (
+        <button type="button" disabled={resendPending} onClick={() => onResend(member.membership_id)}>
+          Resend
+        </button>
+      )}
+    </div>
+  );
+}
+
 type InviteMethod = "password" | "invite";
 
 export function Staff() {
@@ -93,7 +134,9 @@ export function Staff() {
   const [notice, setNotice] = useState<string | null>(null);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [lastInviteEmail, setLastInviteEmail] = useState<string | null>(null);
-  const [directoryType, setDirectoryType] = useState("");
+  const [sharedKindFilter, setSharedKindFilter] = useState("");
+  const [hrRoleFilter, setHrRoleFilter] = useState("");
+  const [hrStatusFilter, setHrStatusFilter] = useState("");
   const [editing, setEditing] = useState<StaffMember | null>(null);
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
@@ -115,19 +158,14 @@ export function Staff() {
     display_name: string;
   } | null>(null);
 
-  // PERF: directory only when opened; roles for invite+matrix+directory; catalog only for matrix.
-  const needDirectory = activeFeature === "directory";
   const needRoles =
-    activeFeature === "matrix" ||
-    activeFeature === "invite" ||
-    activeFeature === "directory" ||
-    activeFeature === "edit";
+    activeFeature === "matrix" || activeFeature === "invite" || activeFeature === "edit";
   const needCatalog = activeFeature === "matrix";
 
   const staff = useQuery({
     queryKey: ["staff", email, session?.tenantSlug],
     queryFn: () => listStaff(email),
-    enabled: Boolean(email && session?.tenantSlug) && needDirectory,
+    enabled: Boolean(email && session?.tenantSlug),
   });
 
   const roles = useQuery({
@@ -143,7 +181,15 @@ export function Staff() {
   });
 
   const options = roleOptions(roles.data);
-  const directory = (staff.data ?? []).filter((member) => matchesType(member, directoryType));
+  const hrRows = (staff.data ?? []).filter(
+    (member) =>
+      usersTableOf(member) === "hr" &&
+      matchesHrRole(member, hrRoleFilter) &&
+      matchesHrStatus(member, hrStatusFilter),
+  );
+  const sharedRows = (staff.data ?? []).filter(
+    (member) => usersTableOf(member) === "shared" && matchesSharedKind(member, sharedKindFilter),
+  );
   const catalogGroups = useMemo(
     () => groupByCategory(catalog.data ?? []),
     [catalog.data],
@@ -168,14 +214,8 @@ export function Staff() {
         title: "Invite user",
         description: "Invite",
       },
-      {
-        id: "directory",
-        title: "Company directory",
-        description: "Directory",
-        meta: staff.data ? `${staff.data.length} users` : undefined,
-      },
     ],
-    [staff.data],
+    [],
   );
 
   useEffect(() => {
@@ -829,7 +869,7 @@ export function Staff() {
                     onChange={(event) => setWorkforceType(event.target.value)}
                     required
                   >
-                    {WORKFORCE_TYPE_OPTIONS.map((option) => (
+                    {COMPANY_INVITE_TYPE_OPTIONS.map((option) => (
                       <option key={option.value} value={option.value}>
                         {option.label}
                       </option>
@@ -960,90 +1000,148 @@ export function Staff() {
           </form>
           </FeatureDialog>
 
-          <FeatureDialog
-            open={activeFeature === "directory"}
-            title="Company directory"
-            onClose={() => setActiveFeature(null)}
-            wide
-          >
-            {staff.isLoading && <p className="muted">Loading directory…</p>}
-            {staff.error && !accessDenied && (
-              <p className="error">{(staff.error as Error).message}</p>
-            )}
-            {staff.data && staff.data.length === 0 && (
-              <p className="muted">No users have been invited yet.</p>
-            )}
-            {staff.data && staff.data.length > 0 && (
-              <FilterBar
-                count={countLabel(directory.length, "user", "users")}
-                onClear={directoryType ? () => setDirectoryType("") : undefined}
-              >
-                <TypeFilter value={directoryType} onChange={setDirectoryType} />
-              </FilterBar>
-            )}
-            {staff.data && staff.data.length > 0 && directory.length === 0 && (
-              <p className="muted">No user has this type.</p>
-            )}
-            {directory.length > 0 && (
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Name</th>
-                      <th scope="col">Email</th>
-                      <th scope="col">Role</th>
-                      <th scope="col">Type</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {directory.map((member) => {
-                      const type = personType(member);
-                      return (
-                      <tr key={member.membership_id}>
-                        <td>{member.display_name}</td>
-                        <td>{member.email}</td>
-                        <td>{member.role_label || member.role}</td>
-                        <td>{type ? workforceTypeLabel(type) : "—"}</td>
-                        <td>{formatStatus(member.status)}</td>
-                        <td>
-                          <div className="row-actions">
-                            <Link
-                              className="ghost-ink"
-                              to={`/profile?membership=${encodeURIComponent(member.membership_id)}`}
-                            >
-                              Profile
-                            </Link>
-                            <button
-                              type="button"
-                              className="ghost-ink"
-                              onClick={() => startEdit(member)}
-                            >
-                              Edit
-                            </button>
-                            {member.status === "INVITED" && (
-                              <button
-                                type="button"
-                                disabled={resend.isPending}
-                                onClick={() => {
+          {staff.isLoading && <p className="muted">Loading users…</p>}
+          {staff.error && !accessDenied && (
+            <p className="error">{(staff.error as Error).message}</p>
+          )}
+          {staff.data && (
+            <>
+              <section className="gft-surface card" aria-labelledby="hr-table-heading">
+                <div className="form-section-heading">
+                  <h2 id="hr-table-heading">HR</h2>
+                </div>
+                <FilterBar
+                  count={countLabel(hrRows.length, "person", "people")}
+                  onClear={
+                    hrRoleFilter || hrStatusFilter
+                      ? () => {
+                          setHrRoleFilter("");
+                          setHrStatusFilter("");
+                        }
+                      : undefined
+                  }
+                >
+                  <FilterSelect
+                    label="HR role"
+                    all="All roles"
+                    value={hrRoleFilter}
+                    options={HR_ROLE_OPTIONS}
+                    onChange={setHrRoleFilter}
+                  />
+                  <FilterSelect
+                    label="HR status"
+                    all="All statuses"
+                    value={hrStatusFilter}
+                    options={HR_STATUS_OPTIONS}
+                    onChange={setHrStatusFilter}
+                  />
+                </FilterBar>
+                {hrRows.length === 0 ? (
+                  <p className="muted">No HR person matches these filters.</p>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Name</th>
+                          <th scope="col">Email</th>
+                          <th scope="col">Role</th>
+                          <th scope="col">Status</th>
+                          <th scope="col">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {hrRows.map((member) => (
+                          <tr key={member.membership_id}>
+                            <td data-label="Name">{member.display_name}</td>
+                            <td data-label="Email">{member.email}</td>
+                            <td data-label="Role">{member.role_label || member.role}</td>
+                            <td data-label="Status">{formatStatus(member.status)}</td>
+                            <td data-label="Actions">
+                              <UsersRowActions
+                                member={member}
+                                resendPending={resend.isPending}
+                                onEdit={startEdit}
+                                onResend={(id) => {
                                   setNotice(null);
-                                  resend.mutate(member.membership_id);
+                                  resend.mutate(id);
                                 }}
-                              >
-                                Resend
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </FeatureDialog>
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+
+              <section className="gft-surface card" aria-labelledby="shared-table-heading">
+                <div className="form-section-heading">
+                  <h2 id="shared-table-heading">Employees, consultants and inhouse employees</h2>
+                </div>
+                <FilterBar
+                  count={countLabel(sharedRows.length, "person", "people")}
+                  onClear={sharedKindFilter ? () => setSharedKindFilter("") : undefined}
+                >
+                  <FilterSelect
+                    label="People"
+                    all="All"
+                    value={sharedKindFilter}
+                    options={SHARED_KIND_OPTIONS}
+                    onChange={setSharedKindFilter}
+                  />
+                </FilterBar>
+                {sharedRows.length === 0 ? (
+                  <p className="muted">No person matches this filter.</p>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Name</th>
+                          <th scope="col">Email</th>
+                          <th scope="col">Role</th>
+                          <th scope="col">Kind</th>
+                          <th scope="col">Status</th>
+                          <th scope="col">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sharedRows.map((member) => {
+                          const kind = sharedKind(member);
+                          return (
+                            <tr key={member.membership_id}>
+                              <td data-label="Name">{member.display_name}</td>
+                              <td data-label="Email">{member.email}</td>
+                              <td data-label="Role">{member.role_label || member.role}</td>
+                              <td data-label="Kind">
+                                {kind
+                                  ? SHARED_KIND_OPTIONS.find((option) => option.value === kind)?.label
+                                  : "—"}
+                              </td>
+                              <td data-label="Status">{formatStatus(member.status)}</td>
+                              <td data-label="Actions">
+                                <UsersRowActions
+                                  member={member}
+                                  resendPending={resend.isPending}
+                                  onEdit={startEdit}
+                                  onResend={(id) => {
+                                    setNotice(null);
+                                    resend.mutate(id);
+                                  }}
+                                />
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
 
           <FeatureDialog
             open={activeFeature === "edit" && Boolean(editing)}

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -87,10 +87,11 @@ describe("Invite user dialog", () => {
     expect(screen.getByLabelText("Full name")).toBeVisible();
     expect(screen.getByLabelText("Corporate email")).toBeVisible();
     expect(screen.getByLabelText("Role")).toBeVisible();
-    expect(await screen.findByLabelText("Type")).toBeVisible();
-    expect(screen.getByRole("option", { name: "Inhouse" })).toBeVisible();
-    expect(screen.getByRole("option", { name: "Student" })).toBeVisible();
-    expect(screen.getByRole("option", { name: "Client" })).toBeVisible();
+    const type = await screen.findByLabelText("Type");
+    expect(type).toBeVisible();
+    expect(within(type).getByRole("option", { name: "Inhouse employee" })).toBeVisible();
+    expect(within(type).queryByRole("option", { name: "Student" })).not.toBeInTheDocument();
+    expect(within(type).getByRole("option", { name: "Client" })).toBeVisible();
     expect(screen.getByLabelText("Set a password")).toBeVisible();
     expect(screen.getByLabelText("Send an invitation link")).toBeVisible();
     expect(screen.getByRole("button", { name: "Send invitation" })).toBeVisible();
@@ -126,7 +127,6 @@ describe("Invite user dialog", () => {
       },
     ]);
     renderStaff();
-    fireEvent.click(screen.getByRole("listitem", { name: "Company directory" }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     const status = await screen.findByLabelText("Status");
     expect(status).toBeDisabled();

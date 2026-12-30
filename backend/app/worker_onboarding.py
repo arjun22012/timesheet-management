@@ -48,7 +48,7 @@ def is_employee_membership(db: Session, membership: Membership) -> bool:
     if role in ELEVATED_ROLE_CODES:
         return False
     kind = (membership.workforce_type or "CLIENT").strip().upper()
-    if kind not in WORKFORCE_TYPES:
+    if kind not in WORKFORCE_TYPES or kind == "STUDENT":
         return False
     granted = membership_permissions(db, membership)
     if granted & OFFICE_PERMISSIONS:
@@ -201,13 +201,8 @@ def ensure_worker_for_membership(
 
 
 def finish_onboarding(db: Session, membership: Membership, actor_id: uuid.UUID) -> None:
-    """Create the record after onboarding has already been saved."""
-    try:
-        db.refresh(membership)
-        ensure_worker_for_membership(db, membership, actor_id=actor_id)
-    except Exception:
-        db.rollback()
-        logger.exception("Employee record was not created after onboarding")
+    """Onboarding does not create a Workforce record. Someone must pick the person."""
+    del db, membership, actor_id
 
 
 def missing_private_fields(private: WorkerPrivateDetails | None) -> list[str]:

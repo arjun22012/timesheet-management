@@ -4,6 +4,18 @@ export const WORKFORCE_TYPE_OPTIONS = [
   { value: "CLIENT", label: "Client" },
 ] as const;
 
+/** Company invite Type. Students are invited only by the superadmin. */
+export const COMPANY_INVITE_TYPE_OPTIONS = [
+  { value: "CLIENT", label: "Client" },
+  { value: "INHOUSE", label: "Inhouse employee" },
+] as const;
+
+/** Company list Type. Students are independent of the company. */
+export const COMPANY_LIST_TYPE_OPTIONS = [
+  { value: "INHOUSE", label: "Inhouse" },
+  { value: "CLIENT", label: "Client" },
+] as const;
+
 export type WorkforceType = (typeof WORKFORCE_TYPE_OPTIONS)[number]["value"];
 
 export function workforceTypeLabel(value: string | null | undefined): string {

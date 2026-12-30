@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.database import get_db
-from app.excel_timesheet import EXCEL_WORKFORCE_TYPES
 from app.excel_timesheet_api import (
     ExcelPersonRead,
     ExcelTimesheetRead,
@@ -28,6 +27,9 @@ from app.permissions import has_permission, require_permission
 from app.security import Actor, ResolvedTenant, get_actor, parse_uuid, resolve_tenant
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}/inhouse-students", tags=["company people"])
+
+# Company screens list this company's inhouse employees. Students stay with the superadmin.
+COMPANY_EXCEL_TYPES = frozenset({"INHOUSE"})
 
 # The permission that already decides who sees every employee's Client timesheets.
 TIMESHEETS_PERMISSION = "timesheets.manage"
@@ -53,7 +55,7 @@ def _read_people(
         .join(User, User.id == Membership.user_id)
         .where(
             Membership.tenant_id == tenant.id,
-            Membership.workforce_type.in_(tuple(EXCEL_WORKFORCE_TYPES)),
+            Membership.workforce_type.in_(tuple(COMPANY_EXCEL_TYPES)),
         )
         .order_by(User.display_name.asc())
     )
@@ -136,7 +138,7 @@ def download_company_excel_timesheet(
             ExcelTimesheet.tenant_id == context.tenant.id,
             ExcelTimesheet.membership_id == parse_uuid(membership_id),
             Membership.tenant_id == context.tenant.id,
-            Membership.workforce_type.in_(tuple(EXCEL_WORKFORCE_TYPES)),
+            Membership.workforce_type.in_(tuple(COMPANY_EXCEL_TYPES)),
         )
     )
     if row is None:

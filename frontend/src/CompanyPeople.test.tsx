@@ -27,6 +27,8 @@ const api = vi.hoisted(() => {
     "listMemberships",
     "listTimesheets",
     "listTimesheetAssignments",
+    "listWorkerAssignments",
+    "listNotSetUp",
   ];
   const others = [
     "getCompanyInhouseStudent",
@@ -194,112 +196,27 @@ beforeEach(() => {
 });
 
 describe("company Inhouse and students", () => {
-  it("lists the company's people without a company column or filter", async () => {
-    open("/inhouse-students");
-    expect(await screen.findByRole("link", { name: "Ina House" })).toHaveAttribute(
-      "href",
-      "/inhouse-students/ina",
-    );
-    expect(screen.getByRole("link", { name: "Invite user" })).toHaveAttribute(
-      "href",
-      "/inhouse-students/invite",
-    );
-    expect(screen.queryByLabelText("Company")).not.toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: "Company" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Payroll")).not.toBeInTheDocument();
-    choose("Type", "STUDENT");
-    expect(screen.queryByRole("link", { name: "Ina House" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Stu Dent" })).toBeVisible();
-    expect(screen.getByText("1 person")).toBeVisible();
-    expect(api.listPlatformInhouseStudents).not.toHaveBeenCalled();
-  });
-
-  it("opens a person through the company's own profile and document routes", async () => {
-    open("/inhouse-students/ina");
-    expect(await screen.findByRole("heading", { name: "Personal" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Add document" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Document vault" })).toBeVisible();
-    expect(screen.getByRole("link", { name: "View timesheets" })).toHaveAttribute(
-      "href",
-      "/timesheets/inhouse-students?person=ina",
-    );
-    expect(screen.queryByText("Payroll")).not.toBeInTheDocument();
-    expect(api.getStaffUserProfile.mock.calls[0]).toContain("ina");
-    expect(api.listVaultDocuments.mock.calls[0][0]).toBe("ina");
-    expect(api.listVaultDocuments.mock.calls[0][1]).not.toBe(true);
-    expect(api.getPlatformPersonProfile).not.toHaveBeenCalled();
-  });
-
-  it("invites an Inhouse employee or student with an employee role only", async () => {
-    api.inviteStaff.mockResolvedValue({
-      membership_id: "new",
-      email: "new@one.example",
-      role_code: "CON",
-      status: "ACTIVE",
-      workforce_type: "STUDENT",
-    });
-    open("/inhouse-students/invite");
-    await waitFor(() => expect(screen.getByLabelText("Role")).toHaveValue("CON"));
-    const labels = (name: string) =>
-      within(screen.getByLabelText(name))
-        .getAllByRole("option")
-        .map((option) => option.textContent);
-    expect(labels("Role")).toEqual(["Consultant"]);
-    expect(labels("Type")).toEqual(["Inhouse", "Student"]);
-    expect(screen.getByLabelText("Type")).toHaveValue("INHOUSE");
-    expect(screen.queryByLabelText("Company")).not.toBeInTheDocument();
-    choose("Type", "STUDENT");
-    choose("Full name", "New Person");
-    choose("Corporate email", "new@one.example");
-    fireEvent.click(screen.getByLabelText("Set a password"));
-    choose("Password", "ValidPass-123!");
-    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByRole("link", { name: "Open details" })).toHaveAttribute(
-      "href",
-      "/inhouse-students/new",
-    );
-    expect(api.inviteStaff).toHaveBeenCalledWith("boss@one.example", {
-      email: "new@one.example",
-      display_name: "New Person",
-      role: "CON",
-      password: "ValidPass-123!",
-      workforce_type: "STUDENT",
-    });
-    expect(api.invitePlatformUser).not.toHaveBeenCalled();
-    expect(api.listPlatformTenants).not.toHaveBeenCalled();
-  });
-
-  it("points to role permissions when the company has no employee role", async () => {
-    api.listTenantRoles.mockResolvedValue([role("ACCOUNTANT", "Accountant", ["accounts.read"])]);
-    open("/inhouse-students/invite");
-    expect(await screen.findByText(/no employee role yet/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Send invitation" })).toBeDisabled();
-  });
-
-  it("does not show one company's people after switching to another", async () => {
-    const client = newClient();
-    const first = open("/inhouse-students", client);
-    await screen.findByRole("link", { name: "Ina House" });
-    first.unmount();
-    setAuthSession(sessionFor({ tenantSlug: "two" }));
-    api.listCompanyInhouseStudents.mockReturnValue(new Promise(() => {}));
-    open("/inhouse-students", client);
-    await screen.findByRole("heading", { name: "Inhouse and students" });
-    expect(screen.queryByRole("link", { name: "Ina House" })).not.toBeInTheDocument();
-  });
+  it.each(["/inhouse-students", "/inhouse-students/ina", "/inhouse-students/invite"])(
+    "sends the old company address %s to Users",
+    async (path) => {
+      open(path);
+      expect(await screen.findByRole("heading", { name: "User management" })).toBeVisible();
+      expect(screen.queryByRole("heading", { name: "Inhouse and students" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Inhouse and students" })).not.toBeInTheDocument();
+    },
+  );
 });
 
 describe("company Excel timesheets", () => {
-  it("filters by person, type and period, and only reports the template", async () => {
+  it("filters by person and period, and only reports the template", async () => {
     open("/timesheets/inhouse-students");
     expect(await screen.findByText(/Excel template is ready/)).toBeVisible();
     expect(screen.queryByRole("button", { name: /template/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Company")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Type")).not.toBeInTheDocument();
+    expect(screen.queryByText("Stu Dent")).not.toBeInTheDocument();
     const downloads = () => screen.getAllByRole("button", { name: /Download/ });
-    await waitFor(() => expect(downloads()).toHaveLength(3));
-    choose("Type", "INHOUSE");
-    expect(downloads()).toHaveLength(2);
+    await waitFor(() => expect(downloads()).toHaveLength(2));
     const period = within(screen.getByLabelText("Period")).getByRole("option", {
       name: /12\/07\/2026/,
     }) as HTMLOptionElement;
@@ -318,15 +235,15 @@ describe("company Excel timesheets", () => {
   });
 
   it("shows one person's timesheets from the address", async () => {
-    open("/timesheets/inhouse-students?person=stu");
-    expect(await screen.findAllByRole("button", { name: /Download/ })).toHaveLength(1);
+    open("/timesheets/inhouse-students?person=ina");
+    expect(await screen.findAllByRole("button", { name: /Download/ })).toHaveLength(2);
   });
 
   it("keeps Client timesheets separate and loads no Excel data there", async () => {
     open("/timesheets");
     const tabs = await screen.findByRole("navigation", { name: "Timesheet sections" });
     expect(within(tabs).getByRole("link", { name: "Client timesheets" })).toHaveClass("active");
-    expect(within(tabs).getByRole("link", { name: "Inhouse and students" })).toHaveAttribute(
+    expect(within(tabs).getByRole("link", { name: "Inhouse employees" })).toHaveAttribute(
       "href",
       "/timesheets/inhouse-students",
     );
@@ -368,14 +285,14 @@ describe("who can open the section", () => {
   it("gives a user manager the people but not their timesheets", async () => {
     const session = sessionFor({ membershipRole: "PEOPLE_LEAD", permissions: ["users.manage"] });
     setAuthSession(session);
-    expect(menu(session)).toContain("/inhouse-students");
+    expect(menu(session)).toContain("/staff");
+    expect(menu(session)).not.toContain("/inhouse-students");
     const view = open("/inhouse-students/ina");
-    expect(await screen.findByRole("heading", { name: "Personal" })).toBeVisible();
-    expect(screen.queryByRole("link", { name: "View timesheets" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "User management" })).toBeVisible();
     view.unmount();
     open("/timesheets/inhouse-students");
     await screen.findByRole("navigation", { name: "Primary navigation" });
-    expect(screen.queryByRole("heading", { name: "Inhouse and student timesheets" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Inhouse employee timesheets" })).toBeNull();
   });
 });
 
@@ -414,17 +331,25 @@ describe("Type on every list of sign-ins", () => {
     expect(screen.getAllByText(/^Type: /)).toHaveLength(3);
   });
 
-  it("filters the Users directory and shows the matching count", async () => {
+  it("filters the Users tables separately and hides students", async () => {
     open("/staff");
-    const tile = await screen.findAllByLabelText("Company directory");
-    fireEvent.click(tile[0]);
-    const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText("Ina House");
-    expect(within(dialog).getByText("5 users")).toBeVisible();
-    fireEvent.change(within(dialog).getByLabelText("Type"), { target: { value: "STUDENT" } });
-    expect(within(dialog).getByText("1 user")).toBeVisible();
-    expect(within(dialog).getByText("Stu Dent")).toBeVisible();
-    expect(within(dialog).queryByText("Company Boss")).not.toBeInTheDocument();
+    const hr = await screen.findByRole("region", { name: "HR" });
+    const shared = screen.getByRole("region", {
+      name: "Employees, consultants and inhouse employees",
+    });
+    await within(hr).findByText("Company Boss");
+    expect(within(hr).getByText("Molly Money")).toBeVisible();
+    expect(within(shared).getByText("Ina House")).toBeVisible();
+    expect(within(shared).getByText("Cli Ent")).toBeVisible();
+    expect(screen.queryByText("Stu Dent")).not.toBeInTheDocument();
+    fireEvent.change(within(shared).getByLabelText("People"), { target: { value: "INHOUSE" } });
+    expect(within(shared).getByText("Ina House")).toBeVisible();
+    expect(within(shared).queryByText("Cli Ent")).not.toBeInTheDocument();
+    expect(within(hr).getByText("Company Boss")).toBeVisible();
+    fireEvent.change(within(hr).getByLabelText("HR role"), { target: { value: "COMPANY_ADMIN" } });
+    expect(within(hr).getByText("Company Boss")).toBeVisible();
+    expect(within(hr).queryByText("Molly Money")).not.toBeInTheDocument();
+    expect(within(shared).getByText("Ina House")).toBeVisible();
   });
 
   it("filters Employees together with search and shows each person once", async () => {
@@ -454,7 +379,28 @@ describe("Type on every list of sign-ins", () => {
     fireEvent.change(await screen.findByLabelText("Type"), { target: { value: "CLIENT" } });
     expect(screen.getByText("Cli Ent")).toBeVisible();
     expect(screen.queryByText("Rec Ordonly")).not.toBeInTheDocument();
-    choose("Type", "STUDENT");
+    expect(within(screen.getByLabelText("Type")).queryByRole("option", { name: "Student" })).not.toBeInTheDocument();
+    choose("Type", "INHOUSE");
     expect(screen.getByText("No employee has this type.")).toBeVisible();
+  });
+
+  it("lists every employee until a project is selected", async () => {
+    api.listWorkers.mockResolvedValue([
+      worker("w1", "Cli", "Ent", "cli@one.example"),
+      worker("w2", "Ina", "House", "ina@one.example"),
+    ]);
+    api.listProjects.mockResolvedValue([
+      { id: "p1", name: "Harbor", code: "HAR" },
+    ]);
+    api.listWorkerAssignments.mockResolvedValue([
+      { id: "a1", worker_id: "w2", project_id: "p1" },
+    ]);
+    open("/workforce/employees");
+    await screen.findByText("Cli Ent");
+    expect(screen.getByText("Ina House")).toBeVisible();
+    fireEvent.change(await screen.findByLabelText("Project"), { target: { value: "p1" } });
+    expect(screen.getByText("Ina House")).toBeVisible();
+    expect(screen.queryByText("Cli Ent")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add employee to this project" })).toBeVisible();
   });
 });
