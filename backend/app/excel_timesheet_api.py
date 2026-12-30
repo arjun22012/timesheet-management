@@ -72,7 +72,7 @@ class TemplateRead(BaseModel):
     byte_size: int
 
 
-class InhouseStudentRead(BaseModel):
+class ExcelPersonRead(BaseModel):
     membership_id: uuid.UUID
     tenant_slug: str
     tenant_name: str
@@ -80,8 +80,11 @@ class InhouseStudentRead(BaseModel):
     display_name: str
     workforce_type: str
     status: str
-    profile: UserProfileRead
     timesheets: list[ExcelTimesheetRead]
+
+
+class InhouseStudentRead(ExcelPersonRead):
+    profile: UserProfileRead
 
 
 def _xlsx_upload(file: UploadFile) -> tuple[bytes, str]:
@@ -100,7 +103,7 @@ def _current_template(db: Session) -> ExcelTimesheetTemplate | None:
     )
 
 
-def _read_sheet(row: ExcelTimesheet) -> ExcelTimesheetRead:
+def read_sheet(row: ExcelTimesheet) -> ExcelTimesheetRead:
     return ExcelTimesheetRead(
         id=row.id,
         membership_id=row.membership_id,
@@ -109,6 +112,14 @@ def _read_sheet(row: ExcelTimesheet) -> ExcelTimesheetRead:
         original_filename=row.original_filename,
         uploaded_at=row.uploaded_at,
         scanned_rows=list(row.scanned_rows or []),
+    )
+
+
+def excel_file_response(row: ExcelTimesheet, settings: Settings) -> FileResponse:
+    return FileResponse(
+        resolve_document_path(row.object_key, settings),
+        media_type=row.detected_mime or XLSX_NAME,
+        filename=row.safe_filename,
     )
 
 
@@ -185,7 +196,7 @@ def list_my_excel_timesheets(
             .order_by(ExcelTimesheet.period_start.desc())
         ).all()
     )
-    return [_read_sheet(row) for row in rows]
+    return [read_sheet(row) for row in rows]
 
 
 @tenant_router.post("/excel-timesheets", response_model=ExcelTimesheetRead, status_code=201)
@@ -255,7 +266,7 @@ def upload_excel_timesheet(
         db.rollback()
         discard_stored(stored, settings)
         raise
-    return _read_sheet(row)
+    return read_sheet(row)
 
 
 @tenant_router.get("/excel-timesheets/{timesheet_id}/download")
@@ -277,12 +288,7 @@ def download_my_excel_timesheet(
     )
     if row is None:
         raise HTTPException(status_code=404, detail="Timesheet not found")
-    path = resolve_document_path(row.object_key, settings)
-    return FileResponse(
-        path,
-        media_type=row.detected_mime or XLSX_NAME,
-        filename=row.safe_filename,
-    )
+    return excel_file_response(row, settings)
 
 
 @platform_router.get("/excel-template", response_model=TemplateRead | None)
@@ -386,7 +392,7 @@ def read_inhouse_student(
             membership=membership,
             can_edit=False,
         ),
-        timesheets=[_read_sheet(sheet) for sheet in sheets],
+        timesheets=[read_sheet(sheet) for sheet in sheets],
     )
 
 
@@ -419,12 +425,7 @@ def download_platform_excel_timesheet(
     row = db.get(ExcelTimesheet, parse_uuid(timesheet_id))
     if row is None:
         raise HTTPException(status_code=404, detail="Timesheet not found")
-    path = resolve_document_path(row.object_key, settings)
-    return FileResponse(
-        path,
-        media_type=row.detected_mime or XLSX_NAME,
-        filename=row.safe_filename,
-    )
+    return excel_file_response(row, settings)
 
 
 @platform_router.delete("/excel-timesheets/{timesheet_id}", status_code=status.HTTP_204_NO_CONTENT)

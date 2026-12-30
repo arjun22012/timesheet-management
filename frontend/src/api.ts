@@ -2173,6 +2173,8 @@ export type PlatformCredential = {
   /** End of the newest unused link of an INVITED person; null when there is no link to use. */
   invitation_expires_at?: string | null;
   workforce_type?: string;
+  role_label?: string;
+  permissions?: string[];
 };
 
 export type PlatformActivity = {
@@ -2348,7 +2350,8 @@ export type InhouseStudent = {
   display_name: string;
   workforce_type: string;
   status: string;
-  profile: UserProfile;
+  /** Sent to the superadmin only. */
+  profile?: UserProfile;
   timesheets: ExcelTimesheet[];
 };
 
@@ -2424,6 +2427,12 @@ export const listPlatformInhouseStudents = (): Promise<InhouseStudent[]> =>
 export const getPlatformInhouseStudent = (membershipId: string): Promise<InhouseStudent> =>
   request(`/platform/inhouse-students/${membershipId}`);
 
+export const listCompanyInhouseStudents = (): Promise<InhouseStudent[]> =>
+  tenantRequest("/inhouse-students");
+
+export const getCompanyInhouseStudent = (membershipId: string): Promise<InhouseStudent> =>
+  tenantRequest(`/inhouse-students/${membershipId}`);
+
 export const getPlatformPersonProfile = (membershipId: string): Promise<UserProfile> =>
   request(`/platform/inhouse-students/${membershipId}/profile`);
 
@@ -2454,13 +2463,29 @@ export const invitePlatformUser = (
     body: JSON.stringify(payload),
   });
 
-export async function downloadPlatformExcelTimesheet(
+export const downloadPlatformExcelTimesheet = (
   timesheetId: string,
-  fallbackName: string,
-): Promise<void> {
-  const response = await fetch(`${API_ROOT}/platform/excel-timesheets/${timesheetId}/download`, {
-    headers: authHeaders(activePlatformEmail()),
-  });
+  fileName: string,
+): Promise<void> =>
+  saveExcelTimesheet(
+    `/platform/excel-timesheets/${timesheetId}/download`,
+    fileName,
+    activePlatformEmail(),
+  );
+
+export const downloadCompanyExcelTimesheet = (
+  membershipId: string,
+  timesheetId: string,
+  fileName: string,
+): Promise<void> =>
+  saveExcelTimesheet(
+    `/t/${activeTenantSlug()}/inhouse-students/${membershipId}/timesheets/${timesheetId}/download`,
+    fileName,
+    activeUserEmail(),
+  );
+
+async function saveExcelTimesheet(path: string, fileName: string, email: string): Promise<void> {
+  const response = await fetch(`${API_ROOT}${path}`, { headers: authHeaders(email) });
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: unknown } | null;
     invalidateSessionIfUnauthorized(response.status, problem?.detail);
@@ -2469,7 +2494,7 @@ export async function downloadPlatformExcelTimesheet(
   const url = URL.createObjectURL(await response.blob());
   const link = window.document.createElement("a");
   link.href = url;
-  link.download = fallbackName;
+  link.download = fileName;
   link.click();
   URL.revokeObjectURL(url);
 }

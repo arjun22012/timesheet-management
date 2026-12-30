@@ -13,6 +13,7 @@ import {
   type PlatformTenant,
 } from "./api";
 import { formatTimestampDateUsa, savedMoment } from "./format";
+import { showsWorkforceType, usesExcelTimesheet, WORKFORCE_TYPE_OPTIONS } from "./workforceTypes";
 
 export const usePlatformTenants = () =>
   useQuery({ queryKey: ["platform-tenants"], queryFn: listPlatformTenants });
@@ -166,10 +167,41 @@ export function totalHours(sheet: ExcelTimesheet): string {
   return String(Math.round(hours.reduce((sum, value) => sum + value, 0) * 100) / 100);
 }
 
-export const PERSON_TYPE_OPTIONS = [
-  { value: "INHOUSE", label: "Inhouse" },
-  { value: "STUDENT", label: "Student" },
-];
+export const PERSON_TYPE_OPTIONS = WORKFORCE_TYPE_OPTIONS.filter((option) =>
+  usesExcelTimesheet(option.value),
+);
+
+type SignIn = {
+  role: string;
+  role_code?: string;
+  role_label?: string;
+  permissions?: string[];
+  workforce_type?: string;
+};
+
+/**
+ * A sign-in's Type, or null when it has none. Admins and roles such as accountant are
+ * stored as Client by default, so Client counts only for employee roles.
+ */
+export function personType(signIn: SignIn | null | undefined): string | null {
+  if (!signIn) return null;
+  const stored = (signIn.workforce_type || "CLIENT").toUpperCase();
+  if (usesExcelTimesheet(stored)) return stored;
+  const code = (signIn.role_code || signIn.role).toUpperCase();
+  if (ELEVATED_ROLES.has(code)) return null;
+  // An older server sends no permissions: keep showing what is stored.
+  if (!signIn.permissions) return stored;
+  const role = {
+    code,
+    display_name: signIn.role_label ?? "",
+    is_elevated: false,
+    permissions: signIn.permissions,
+  };
+  return showsWorkforceType(code, [role]) ? stored : null;
+}
+
+export const matchesType = (signIn: SignIn | null | undefined, type: string): boolean =>
+  !type || personType(signIn) === type;
 
 export function peopleCompanyOptions(people: InhouseStudent[]) {
   return [...new Map(people.map((person) => [person.tenant_slug, person.tenant_name]))]

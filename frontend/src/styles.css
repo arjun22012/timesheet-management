@@ -3060,6 +3060,11 @@ a.staff-user:hover .staff-user-name {
   }
   .platform-table > tbody > tr > td[data-label="Actions"]::before { content: none; }
   .platform-table > tbody > tr > td[data-label="Actions"] > * { grid-column: 1; }
+  /* The company menu is wider than the superadmin rail, so labels go above values. */
+  .staff-chrome:not(.platform-chrome) .platform-table > tbody > tr > td[data-label] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .staff-chrome:not(.platform-chrome) .platform-table > tbody > tr > td[data-label] > * { grid-column: 1; }
 }
 @media (max-width: 720px) {
   /* Keep every entry named on a phone: icon above label in a narrow rail. */
@@ -3459,6 +3464,11 @@ a.staff-user:hover .staff-user-name {
 }
 .feature-record-list.is-stack .feature-record-actions {
   justify-self: end;
+}
+/* Up to six details per person: wrap them so none runs under the row buttons. */
+.employee360-directory-groups .feature-record-list.is-stack .feature-record-meta {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr));
 }
 @media (max-width: 900px) {
   .feature-record-list.is-stack .feature-record-copy {

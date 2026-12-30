@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api import router
 from app.audit_api import router as audit_router
 from app.billing_api import router as billing_router
+from app.company_people_api import router as company_people_router
 from app.config import get_settings
 from app.dashboard_api import router as dashboard_router
 from app.error_handling import UnexpectedErrorMiddleware
@@ -76,6 +77,7 @@ app.include_router(person_vault_router)
 app.include_router(excel_timesheet_router)
 app.include_router(excel_platform_router)
 app.include_router(platform_people_router)
+app.include_router(company_people_router)
 app.include_router(platform_activity_router)
 
 

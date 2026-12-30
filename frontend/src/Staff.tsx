@@ -19,7 +19,9 @@ import { useAuth } from "./auth";
 import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
 import { invitationNotice } from "./invitationNotice";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
-import { showsWorkforceType, WORKFORCE_TYPE_OPTIONS } from "./workforceTypes";
+import { countLabel, matchesType, personType } from "./platformData";
+import { FilterBar, TypeFilter } from "./platformUi";
+import { showsWorkforceType, WORKFORCE_TYPE_OPTIONS, workforceTypeLabel } from "./workforceTypes";
 
 type DraftColumn = {
   key: string;
@@ -91,6 +93,7 @@ export function Staff() {
   const [notice, setNotice] = useState<string | null>(null);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [lastInviteEmail, setLastInviteEmail] = useState<string | null>(null);
+  const [directoryType, setDirectoryType] = useState("");
   const [editing, setEditing] = useState<StaffMember | null>(null);
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
@@ -140,6 +143,7 @@ export function Staff() {
   });
 
   const options = roleOptions(roles.data);
+  const directory = (staff.data ?? []).filter((member) => matchesType(member, directoryType));
   const catalogGroups = useMemo(
     () => groupByCategory(catalog.data ?? []),
     [catalog.data],
@@ -970,6 +974,17 @@ export function Staff() {
               <p className="muted">No users have been invited yet.</p>
             )}
             {staff.data && staff.data.length > 0 && (
+              <FilterBar
+                count={countLabel(directory.length, "user", "users")}
+                onClear={directoryType ? () => setDirectoryType("") : undefined}
+              >
+                <TypeFilter value={directoryType} onChange={setDirectoryType} />
+              </FilterBar>
+            )}
+            {staff.data && staff.data.length > 0 && directory.length === 0 && (
+              <p className="muted">No user has this type.</p>
+            )}
+            {directory.length > 0 && (
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
@@ -977,16 +992,20 @@ export function Staff() {
                       <th scope="col">Name</th>
                       <th scope="col">Email</th>
                       <th scope="col">Role</th>
+                      <th scope="col">Type</th>
                       <th scope="col">Status</th>
                       <th scope="col">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {staff.data.map((member) => (
+                    {directory.map((member) => {
+                      const type = personType(member);
+                      return (
                       <tr key={member.membership_id}>
                         <td>{member.display_name}</td>
                         <td>{member.email}</td>
                         <td>{member.role_label || member.role}</td>
+                        <td>{type ? workforceTypeLabel(type) : "—"}</td>
                         <td>{formatStatus(member.status)}</td>
                         <td>
                           <div className="row-actions">
@@ -1018,7 +1037,8 @@ export function Staff() {
                           </div>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

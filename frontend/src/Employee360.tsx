@@ -22,8 +22,10 @@ import { useAuth } from "./auth";
 import { permissionsForSession } from "./authSession";
 import { invitationNotice } from "./invitationNotice";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
+import { countLabel, matchesType, personType } from "./platformData";
+import { TypeFilter } from "./platformUi";
 import { canReadPrivateDetails, PRIVATE_DETAILS_NOTE } from "./privateDetails";
-import { showsWorkforceType, WORKFORCE_TYPE_OPTIONS } from "./workforceTypes";
+import { showsWorkforceType, WORKFORCE_TYPE_OPTIONS, workforceTypeLabel } from "./workforceTypes";
 import {
   FeatureDialog,
   FeatureHub,
@@ -298,6 +300,7 @@ export function Employee360() {
   const [activeFeature, setActiveFeature] = useState<string | null>("directory");
   const [selected, setSelected] = useState<PersonRow | null>(null);
   const [filter, setFilter] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [role, setRole] = useState("");
@@ -358,17 +361,17 @@ export function Employee360() {
 
   const filteredPeople = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    if (!q) return people;
     return people.filter(
       (person) =>
-        person.displayName.toLowerCase().includes(q) ||
-        person.email.includes(q) ||
-        (person.membership?.role_label || person.membership?.role || "")
-          .toLowerCase()
-          .includes(q) ||
-        (person.worker?.employee_number || "").toLowerCase().includes(q),
+        matchesType(person.membership, typeFilter) &&
+        [
+          person.displayName,
+          person.email,
+          person.membership?.role_label || person.membership?.role || "",
+          person.worker?.employee_number ?? "",
+        ].some((text) => text.toLowerCase().includes(q)),
     );
-  }, [filter, people]);
+  }, [filter, people, typeFilter]);
 
   const administrationPeople = useMemo(
     () => filteredPeople.filter((person) => isAdministrationPerson(person)),
@@ -381,6 +384,7 @@ export function Employee360() {
 
   function renderPersonRow(person: PersonRow) {
     const showHrMeta = !isAdministrationPerson(person);
+    const type = personType(person.membership);
     return (
       <FeatureRecordRow
         key={person.key}
@@ -395,6 +399,7 @@ export function Employee360() {
             label: "Role",
             value: person.membership?.role_label || person.membership?.role || "—",
           },
+          ...(type ? [{ label: "Type", value: workforceTypeLabel(type) }] : []),
           ...(showHrMeta
             ? [
                 { label: "HR", value: formatHrStatus(person.worker) },
@@ -663,7 +668,7 @@ export function Employee360() {
           </div>
         )}
         <div className="form-grid" style={{ marginBottom: "0.75rem" }}>
-          <label className="field form-span">
+          <label className={canListStaff ? "field" : "field form-span"}>
             <span>Search</span>
             <input
               value={filter}
@@ -672,10 +677,19 @@ export function Employee360() {
               aria-label="Search employees"
             />
           </label>
+          {canListStaff && <TypeFilter value={typeFilter} onChange={setTypeFilter} />}
         </div>
+        {!listLoading && people.length > 0 && (
+          <p className="muted" role="status">
+            {countLabel(filteredPeople.length, "person", "people")}
+          </p>
+        )}
         {listLoading && <p className="muted">Loading people…</p>}
         {listError && <p className="error">{listError}</p>}
-        {!listLoading && filteredPeople.length === 0 && (
+        {!listLoading && people.length > 0 && filteredPeople.length === 0 && (
+          <p className="muted">No person matches these filters.</p>
+        )}
+        {!listLoading && people.length === 0 && (
           <p className="muted">
             No people yet.{" "}
             {canManageHr

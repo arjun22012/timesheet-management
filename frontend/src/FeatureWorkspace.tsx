@@ -400,6 +400,8 @@ type FeatureManageableRecordsProps = {
   busyId?: string | null;
   searchPlaceholder?: string;
   rowActions?: (id: string) => ReactNode;
+  /** Extra list filters, shown next to the search field. */
+  filters?: ReactNode;
 };
 
 function recordMatchesSearch(record: ManageableRecord, query: string): boolean {
@@ -427,6 +429,7 @@ export function FeatureManageableRecords({
   busyId = null,
   searchPlaceholder = "Search records",
   rowActions,
+  filters,
 }: FeatureManageableRecordsProps) {
   const [search, setSearch] = useState("");
   const query = search.trim().toLowerCase();
@@ -451,6 +454,7 @@ export function FeatureManageableRecords({
           aria-label={searchPlaceholder}
         />
       </label>
+      {filters}
     </div>
   );
   const showActions = Boolean(onEdit || onDelete || rowActions);

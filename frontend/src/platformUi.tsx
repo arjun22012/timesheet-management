@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 
 import { NAV_ICONS } from "./navIcons";
 import { Icon } from "./StaffChrome";
+import { WORKFORCE_TYPE_OPTIONS } from "./workforceTypes";
 
 export function PageHeader({
   icon,
@@ -76,7 +77,7 @@ export function EmptyState({ children }: { children: ReactNode }) {
   return <div className="platform-state">{children}</div>;
 }
 
-export type Option = { value: string; label: string };
+export type Option = { readonly value: string; readonly label: string };
 
 export function FilterSelect({
   label,
@@ -88,7 +89,7 @@ export function FilterSelect({
   label: string;
   all: string;
   value: string;
-  options: Option[];
+  options: readonly Option[];
   onChange: (value: string) => void;
 }) {
   return (
@@ -106,6 +107,25 @@ export function FilterSelect({
         ))}
       </select>
     </label>
+  );
+}
+
+/** Type choice for every list of sign-ins. People without a Type show under All types only. */
+export function TypeFilter({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <FilterSelect
+      label="Type"
+      all="All types"
+      value={value}
+      options={WORKFORCE_TYPE_OPTIONS}
+      onChange={onChange}
+    />
   );
 }
 

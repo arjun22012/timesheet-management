@@ -6,8 +6,8 @@ import {
   peopleCompanyOptions,
   PERSON_TYPE_OPTIONS,
   useAddressFilters,
-  usePlatformPeople,
 } from "./platformData";
+import { ALL_COMPANIES, usePeople, type PeopleScope } from "./peopleScope";
 import {
   EmptyState,
   FilterBar,
@@ -22,12 +22,12 @@ import {
 import { NoPeople } from "./PlatformTimesheets";
 import { workforceTypeLabel } from "./workforceTypes";
 
-export function PlatformInhouseStudents() {
+export function PlatformInhouseStudents({ scope = ALL_COMPANIES }: { scope?: PeopleScope }) {
   const filters = useAddressFilters();
-  const people = usePlatformPeople();
+  const people = usePeople(scope);
   const [search, setSearch] = useState("");
   const type = filters.get("type");
-  const company = filters.get("company");
+  const company = scope.oneCompany ? "" : filters.get("company");
   const query = search.trim().toLowerCase();
   const all = people.data ?? [];
   const rows = all.filter(
@@ -42,11 +42,11 @@ export function PlatformInhouseStudents() {
   return (
     <section className="page-stack platform-page">
       <PageHeader
-        icon="/platform/inhouse-students"
+        icon={scope.peoplePath}
         title="Inhouse and students"
         description="Open a person to see their details and documents."
       >
-        <Link className="platform-primary" to="/platform/invite">
+        <Link className="platform-primary" to={scope.invitePath}>
           Invite user
         </Link>
       </PageHeader>
@@ -63,7 +63,7 @@ export function PlatformInhouseStudents() {
       >
         <SearchField
           label="Search people"
-          placeholder="Name, email or company"
+          placeholder={scope.oneCompany ? "Name or email" : "Name, email or company"}
           value={search}
           onChange={setSearch}
         />
@@ -74,20 +74,22 @@ export function PlatformInhouseStudents() {
           options={PERSON_TYPE_OPTIONS}
           onChange={(value) => filters.set({ type: value })}
         />
-        <FilterSelect
-          label="Company"
-          all="All companies"
-          value={company}
-          options={peopleCompanyOptions(all)}
-          onChange={(value) => filters.set({ company: value })}
-        />
+        {!scope.oneCompany && (
+          <FilterSelect
+            label="Company"
+            all="All companies"
+            value={company}
+            options={peopleCompanyOptions(all)}
+            onChange={(value) => filters.set({ company: value })}
+          />
+        )}
       </FilterBar>
       <Panel title="People">
         {people.isPending && <Loading>Loading people…</Loading>}
         {people.error && <LoadError error={people.error} onRetry={() => void people.refetch()} />}
         {people.isSuccess && rows.length === 0 && (
           <EmptyState>
-            {all.length === 0 ? <NoPeople /> : <p>No person matches these filters.</p>}
+            {all.length === 0 ? <NoPeople scope={scope} /> : <p>No person matches these filters.</p>}
           </EmptyState>
         )}
         {rows.length > 0 && (
@@ -96,7 +98,7 @@ export function PlatformInhouseStudents() {
               <tr>
                 <th scope="col">Name</th>
                 <th scope="col">Type</th>
-                <th scope="col">Company</th>
+                {!scope.oneCompany && <th scope="col">Company</th>}
                 <th scope="col">Work email</th>
                 <th scope="col">Status</th>
               </tr>
@@ -105,12 +107,12 @@ export function PlatformInhouseStudents() {
               {rows.map((person) => (
                 <tr key={person.membership_id}>
                   <td data-label="Name">
-                    <Link to={`/platform/inhouse-students/${person.membership_id}`}>
+                    <Link to={`${scope.peoplePath}/${person.membership_id}`}>
                       {person.display_name}
                     </Link>
                   </td>
                   <td data-label="Type">{workforceTypeLabel(person.workforce_type)}</td>
-                  <td data-label="Company">{person.tenant_name}</td>
+                  {!scope.oneCompany && <td data-label="Company">{person.tenant_name}</td>}
                   <td data-label="Work email">{person.email}</td>
                   <td data-label="Status">
                     <StatusBadge status={person.status} />
