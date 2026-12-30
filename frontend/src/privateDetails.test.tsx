@@ -241,7 +241,8 @@ describe("restricted files", () => {
         ...vaultRow,
         id: "resume",
         document_type: "Resume",
-        original_filename: "resume.bin",
+        original_filename: "resume.pdf",
+        detected_mime: "application/pdf",
         expiry_date: null,
         restricted: false,
       },
@@ -263,6 +264,8 @@ describe("restricted files", () => {
     }
     expect(screen.getAllByText("Hidden for your role")).toHaveLength(hidden.length);
     expect(screen.getAllByRole("button", { name: "Download" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Preview / })).toHaveLength(1);
+    await waitFor(() => expect(api.fetchVaultDocumentBlob).toHaveBeenCalled());
     const opened = api.fetchVaultDocumentBlob.mock.calls.map((call) => call[1]);
     expect(new Set(opened)).toEqual(new Set(["resume"]));
   });

@@ -4935,22 +4935,6 @@ button.mapping-feature-button:hover,
   font-size: 0.92rem;
   font-weight: 600;
 }
-.vault-preview-image,
-.vault-preview-frame {
-  background: #f4f7fb;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  display: block;
-  height: 4.5rem;
-  max-width: 7.5rem;
-  object-fit: contain;
-  width: 7.5rem;
-}
-.vault-preview-file {
-  display: grid;
-  gap: 0.15rem;
-  max-width: 12rem;
-}
 .vault-upload-form {
   display: grid;
   gap: 0.85rem;

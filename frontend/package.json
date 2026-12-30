@@ -12,11 +12,15 @@
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
     "@tanstack/react-query": "^5.90.5",
+    "dompurify": "^3.5.2",
+    "mammoth": "^1.13.1",
+    "papaparse": "^5.7.2",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-hook-form": "^7.66.0",
     "react-router": "^7.9.6",
+    "read-excel-file": "^9.3.33",
     "zod": "^4.1.12"
   },
   "devDependencies": {
@@ -24,6 +28,7 @@
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.0",
     "@types/node": "^24.10.1",
+    "@types/papaparse": "^5.5.3",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
     "@vitejs/plugin-react": "^5.1.1",
