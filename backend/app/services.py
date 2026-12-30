@@ -455,4 +455,7 @@ def accept_invitation(
     )
     db.commit()
     db.refresh(membership)
+    from app.worker_onboarding import finish_onboarding
+
+    finish_onboarding(db, membership, user.id)
     return membership

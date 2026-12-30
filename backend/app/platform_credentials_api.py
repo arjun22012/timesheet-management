@@ -856,6 +856,7 @@ def update_platform_credential(
     set_tenant_context(db, str(tenant.id))
 
     previous_email = user.email
+    previous_status = membership.status
     email_changed = False
     if payload.display_name is not None:
         user.display_name = payload.display_name
@@ -913,7 +914,6 @@ def update_platform_credential(
         if membership.status == MembershipStatus.INVITED:
             membership.status = MembershipStatus.ACTIVE
             membership.accepted_at = datetime.now(UTC)
-
     invite_url: str | None = None
     email_sent: bool | None = None
     email_error: str | None = None
@@ -950,6 +950,10 @@ def update_platform_credential(
     )
     db.commit()
     db.refresh(membership)
+    if previous_status != MembershipStatus.ACTIVE and membership.status == MembershipStatus.ACTIVE:
+        from app.worker_onboarding import finish_onboarding
+
+        finish_onboarding(db, membership, actor.user.id)
     return PlatformCredentialWriteResult(
         membership_id=membership.id,
         email=user.email,

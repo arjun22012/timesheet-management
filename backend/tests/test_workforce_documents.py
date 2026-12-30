@@ -364,7 +364,7 @@ def DecimalLike(value: str | float) -> float:
 def test_worker_minimal_draft_create_usa_defaults(
     client: TestClient, engine: Engine
 ) -> None:
-    """Phase C: worker create needs only identity fields; USA/PENDING defaults apply."""
+    """Worker create needs only identity fields; unknown address and travel details stay empty."""
     seed_tenant(engine, "worker-min", "admin@worker-min.example")
     created = client.post(
         "/api/v1/t/worker-min/workers",
@@ -391,8 +391,9 @@ def test_worker_minimal_draft_create_usa_defaults(
     )
     assert private.status_code == 200, private.text
     priv = private.json()
-    assert priv["country"] == "US"
-    assert priv["city"] == "New York"
-    assert priv["postal_code"] == "10001"
-    assert priv["passport_number"] == "PENDING"
-    assert priv["visa_status"] == "PENDING"
+    assert priv["country"] == ""
+    assert priv["city"] == ""
+    assert priv["postal_code"] == ""
+    assert priv["passport_number"] == ""
+    assert priv["visa_status"] == ""
+    assert priv["address_line1"] == ""

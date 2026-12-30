@@ -47,19 +47,29 @@ const workerSchema = z.object({
   technology_skills_text: z.string().min(1),
   university: z.string(),
   status: z.enum(["DRAFT", "ACTIVE", "INACTIVE"]),
-  address_line1: z.string().min(3),
+  address_line1: z.string(),
   address_line2: z.string(),
-  city: z.string().min(2),
+  city: z.string(),
   region: z.string(),
-  postal_code: z.string().min(2),
-  country: z.string().regex(/^[A-Za-z]{2}$/),
-  passport_number: z.string().min(4),
+  postal_code: z.string(),
+  country: z.string().regex(/^[A-Za-z]{2}$/).or(z.literal("")),
+  passport_number: z.string(),
   passport_expiry_date: z.string(),
-  visa_status: z.string().min(2),
+  visa_status: z.string(),
   visa_expiry_date: z.string(),
 });
 
 type WorkerForm = z.infer<typeof workerSchema>;
+
+function missingPrivateFields(value: WorkerForm): string[] {
+  const missing: string[] = [];
+  if (!value.address_line1.trim() || !value.city.trim() || !value.postal_code.trim() || !value.country.trim()) {
+    missing.push("Address");
+  }
+  if (!value.passport_number.trim()) missing.push("Passport");
+  if (!value.visa_status.trim()) missing.push("Visa");
+  return missing;
+}
 
 const DRAFT_DEFAULTS: WorkerForm = {
   employee_number: "",
@@ -71,15 +81,15 @@ const DRAFT_DEFAULTS: WorkerForm = {
   technology_skills_text: "General",
   university: "",
   status: "DRAFT",
-  address_line1: "1 Main Street",
+  address_line1: "",
   address_line2: "",
-  city: "New York",
-  region: "NY",
-  postal_code: "10001",
-  country: "US",
-  passport_number: "PENDING",
+  city: "",
+  region: "",
+  postal_code: "",
+  country: "",
+  passport_number: "",
   passport_expiry_date: "",
-  visa_status: "PENDING",
+  visa_status: "",
   visa_expiry_date: "",
 };
 
@@ -183,8 +193,8 @@ function TravelDocPhotoScan({
   const title = documentType === "PASSPORT" ? "Passport photo" : "Visa photo";
   const hint =
     documentType === "PASSPORT"
-      ? "Required: upload a passport photo to fill number and expiry (names/country when present)."
-      : "Required: upload a visa photo to fill status and expiry.";
+      ? "Optional: upload a passport photo to fill number and expiry (names/country when present)."
+      : "Optional: upload a visa photo to fill status and expiry.";
 
   return (
     <div className="photo-scan-card">
@@ -251,6 +261,7 @@ export function AddEmployeeDialog({
   const queryClient = useQueryClient();
   const [passportEntry, setPassportEntry] = useState<PhotoEntryMode>("locked");
   const [visaEntry, setVisaEntry] = useState<PhotoEntryMode>("locked");
+  const [missingNotice, setMissingNotice] = useState<string | null>(null);
   const form = useForm<WorkerForm>({
     resolver: zodResolver(workerSchema),
     defaultValues: DRAFT_DEFAULTS,
@@ -262,6 +273,7 @@ export function AddEmployeeDialog({
     form.reset(DRAFT_DEFAULTS);
     setPassportEntry("locked");
     setVisaEntry("locked");
+    setMissingNotice(null);
   };
 
   const createMutation = useMutation({
@@ -299,7 +311,13 @@ export function AddEmployeeDialog({
     >
       <form
         className="onboarding-stack"
-        onSubmit={form.handleSubmit((value) => createMutation.mutate(value))}
+        onSubmit={form.handleSubmit((value) => {
+          const missing = missingPrivateFields(value);
+          setMissingNotice(
+            missing.length ? `Still empty: ${missing.join(", ")}. The record can still be saved.` : null,
+          );
+          createMutation.mutate(value);
+        })}
       >
         <FormSection title="Add employee">
           <Field label="Employee number">
@@ -338,8 +356,8 @@ export function AddEmployeeDialog({
         <details className="enrich-details gft-surface card form-section">
           <summary>More details (address and travel documents)</summary>
           <p className="muted enrich-details-hint">
-            Optional for draft. Passport and visa stay locked until a photo fills them — unlock
-            manual entry if extraction fails. Defaults are PENDING until enriched.
+            Leave these empty when they are unknown. Passport and visa stay locked until a photo
+            fills them — unlock manual entry if extraction fails. Nothing is filled in for you.
           </p>
           <div className="photo-scan-row" role="group" aria-label="Travel document photos">
             <TravelDocPhotoScan
@@ -390,7 +408,7 @@ export function AddEmployeeDialog({
               <input {...form.register("city")} />
             </Field>
             <Field label="State">
-              <input {...form.register("region")} placeholder="NY" maxLength={2} />
+              <input {...form.register("region")} maxLength={2} />
             </Field>
             <Field label="ZIP code">
               <input {...form.register("postal_code")} />
@@ -403,7 +421,7 @@ export function AddEmployeeDialog({
                 passportLocked
                   ? passportEntry === "filled"
                     ? "Passport number (from photo · locked)"
-                    : "Passport number (upload photo or PENDING)"
+                    : "Passport number (upload photo or leave empty)"
                   : "Passport number (manual)"
               }
             >
@@ -412,7 +430,7 @@ export function AddEmployeeDialog({
                 autoComplete="off"
                 readOnly={passportLocked}
                 className={passportLocked ? "field-locked" : undefined}
-                placeholder={passportLocked ? "PENDING until photo or unlock" : undefined}
+                placeholder={passportLocked ? "Empty until photo or unlock" : undefined}
               />
             </Field>
             <Field
@@ -436,7 +454,7 @@ export function AddEmployeeDialog({
                 visaLocked
                   ? visaEntry === "filled"
                     ? "Visa status (from photo · locked)"
-                    : "Visa status (upload photo or PENDING)"
+                    : "Visa status (upload photo or leave empty)"
                   : "Visa status (manual)"
               }
             >
@@ -444,7 +462,7 @@ export function AddEmployeeDialog({
                 {...form.register("visa_status")}
                 readOnly={visaLocked}
                 className={visaLocked ? "field-locked" : undefined}
-                placeholder={visaLocked ? "PENDING until photo or unlock" : undefined}
+                placeholder={visaLocked ? "Empty until photo or unlock" : undefined}
               />
             </Field>
             <Field
@@ -467,6 +485,11 @@ export function AddEmployeeDialog({
         </details>
 
         <div className="gft-surface card form-actions">
+          {missingNotice && (
+            <p className="muted" role="status">
+              {missingNotice}
+            </p>
+          )}
           {createMutation.error && (
             <p className="error" role="alert">
               {createMutation.error.message}

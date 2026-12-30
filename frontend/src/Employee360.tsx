@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { useForm, type Resolver } from "react-hook-form";
+import { useForm, useWatch, type Resolver } from "react-hook-form";
 import { Link, Navigate } from "react-router";
 import { z } from "zod";
 
@@ -45,15 +45,15 @@ const workerSchema = z.object({
   technology_skills_text: z.string().min(1),
   university: z.string(),
   status: z.enum(["DRAFT", "ACTIVE", "INACTIVE"]),
-  address_line1: z.string().min(3),
+  address_line1: z.string(),
   address_line2: z.string(),
-  city: z.string().min(2),
+  city: z.string(),
   region: z.string(),
-  postal_code: z.string().min(2),
-  country: z.string().regex(/^[A-Za-z]{2}$/),
-  passport_number: z.string().min(4),
+  postal_code: z.string(),
+  country: z.string().regex(/^[A-Za-z]{2}$/).or(z.literal("")),
+  passport_number: z.string(),
   passport_expiry_date: z.string(),
-  visa_status: z.string().min(2),
+  visa_status: z.string(),
   visa_expiry_date: z.string(),
 });
 
@@ -200,15 +200,30 @@ function emptyWorkerForm(overrides?: Partial<WorkerForm>): WorkerForm {
     address_line1: "",
     address_line2: "",
     city: "",
-    region: "NY",
+    region: "",
     postal_code: "",
-    country: "US",
+    country: "",
     passport_number: "",
     passport_expiry_date: "",
     visa_status: "",
     visa_expiry_date: "",
     ...overrides,
   };
+}
+
+function missingPrivateFields(value: WorkerForm): string[] {
+  const missing: string[] = [];
+  if (
+    !(value.address_line1 ?? "").trim() ||
+    !(value.city ?? "").trim() ||
+    !(value.postal_code ?? "").trim() ||
+    !(value.country ?? "").trim()
+  ) {
+    missing.push("Address");
+  }
+  if (!(value.passport_number ?? "").trim()) missing.push("Passport");
+  if (!(value.visa_status ?? "").trim()) missing.push("Visa");
+  return missing;
 }
 
 function toWorkerPayload(value: WorkerForm) {
@@ -470,6 +485,7 @@ export function Employee360() {
       : zodResolver(workerSchema),
     defaultValues: emptyWorkerForm(),
   });
+  const watchedWorker = useWatch({ control: form.control });
 
   useEffect(() => {
     if (!selected) return;
@@ -509,9 +525,9 @@ export function Employee360() {
     form.setValue("address_line1", privateData.address_line1 ?? "");
     form.setValue("address_line2", privateData.address_line2 ?? "");
     form.setValue("city", privateData.city ?? "");
-    form.setValue("region", privateData.region ?? "NY");
+    form.setValue("region", privateData.region ?? "");
     form.setValue("postal_code", privateData.postal_code ?? "");
-    form.setValue("country", privateData.country ?? "US");
+    form.setValue("country", privateData.country ?? "");
     form.setValue("passport_number", privateData.passport_number ?? "");
     form.setValue("passport_expiry_date", privateData.passport_expiry_date?.slice(0, 10) ?? "");
     form.setValue("visa_status", privateData.visa_status ?? "");
@@ -565,7 +581,10 @@ export function Employee360() {
       return createWorker(payload);
     },
     onSuccess: (worker) => {
-      setHrNotice(selected?.worker ? "Employee details updated." : "Employee HR record created.");
+      setHrNotice((current) => {
+        const saved = selected?.worker ? "Employee details updated." : "Employee HR record created.";
+        return current?.startsWith("Still empty:") ? `${saved} ${current}` : saved;
+      });
       void queryClient.invalidateQueries({ queryKey: ["employee-360", "workers"] });
       void queryClient.invalidateQueries({ queryKey: ["acme-demo", "workers"] });
       setSelected((current) =>
@@ -976,7 +995,12 @@ export function Employee360() {
               <form
                 className="onboarding-stack"
                 onSubmit={form.handleSubmit((value) => {
-                  setHrNotice(null);
+                  const missing = hidePrivateFields ? [] : missingPrivateFields(value);
+                  setHrNotice(
+                    missing.length
+                      ? `Still empty: ${missing.join(", ")}. The record can still be saved.`
+                      : null,
+                  );
                   saveHr.mutate(value);
                 })}
               >
@@ -1054,7 +1078,7 @@ export function Employee360() {
                             <input {...form.register("city")} />
                           </Field>
                           <Field label="State">
-                            <input {...form.register("region")} placeholder="NY" maxLength={2} />
+                            <input {...form.register("region")} maxLength={2} />
                           </Field>
                           <Field label="ZIP code">
                             <input {...form.register("postal_code")} />
@@ -1075,6 +1099,12 @@ export function Employee360() {
                             <input {...form.register("visa_expiry_date")} type="date" />
                           </Field>
                         </>
+                      )}
+                      {!selected.worker && canReadPrivate && (
+                        <p className="muted form-span" role="status">
+                          Still empty: {missingPrivateFields(watchedWorker as WorkerForm).join(", ") || "none"}.
+                          The record can still be saved.
+                        </p>
                       )}
                       {saveHr.error && (
                         <p className="error form-span" role="alert">

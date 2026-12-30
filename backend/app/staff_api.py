@@ -349,6 +349,9 @@ def create_staff_invitation(
         )
         db.commit()
         db.refresh(membership)
+        from app.worker_onboarding import finish_onboarding
+
+        finish_onboarding(db, membership, actor.user.id)
         return StaffInviteResult(
             membership_id=membership.id,
             email=user.email,
@@ -461,6 +464,7 @@ def update_staff_member(
     user = db.get(User, membership.user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
+    previous_status = membership.status
     if payload.password is not None and password_is_off_limits(
         db, actor, user, membership, settings
     ):
@@ -538,7 +542,6 @@ def update_staff_member(
         if membership.status == MembershipStatus.INVITED:
             membership.status = MembershipStatus.ACTIVE
             membership.accepted_at = datetime.now(UTC)
-
     db.add(
         AuditEvent(
             tenant_id=context.tenant.id,
@@ -552,6 +555,10 @@ def update_staff_member(
     db.commit()
     db.refresh(membership)
     db.refresh(user)
+    if previous_status != MembershipStatus.ACTIVE and membership.status == MembershipStatus.ACTIVE:
+        from app.worker_onboarding import finish_onboarding
+
+        finish_onboarding(db, membership, actor.user.id)
     roles = _role_labels(db, context.tenant.id)
     return _member_read(membership, user, roles)
 

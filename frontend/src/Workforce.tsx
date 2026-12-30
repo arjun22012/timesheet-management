@@ -17,9 +17,12 @@ import {
   listClients,
   listImplementations,
   listProjects,
+  listNotSetUp,
   listStaff,
   listVendors,
   listWorkers,
+  setUpWorker,
+  type NotSetUpPerson,
   scanIdentityDocument,
   updateProject,
   updateWorker,
@@ -482,6 +485,8 @@ function EmployeeOnboarding() {
   const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
   const [pendingDeleteWorkerId, setPendingDeleteWorkerId] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState("");
+  const [setupPerson, setSetupPerson] = useState<NotSetUpPerson | null>(null);
+  const [setupNumber, setSetupNumber] = useState("");
   const queryClient = useQueryClient();
   // P1-1: defer workforce masters until a hub tile needs them.
   const needWorkers = true;
@@ -497,6 +502,22 @@ function EmployeeOnboarding() {
     queryKey: ["staff", email, session?.tenantSlug],
     queryFn: () => listStaff(email),
     enabled: canManageWorkers && Boolean(email && session?.tenantSlug),
+  });
+  const notSetUp = useQuery({
+    queryKey: ["workers", "not-set-up", session?.tenantSlug],
+    queryFn: listNotSetUp,
+    enabled: canManageWorkers,
+  });
+  const setupMutation = useMutation({
+    mutationFn: () => {
+      if (!setupPerson) throw new Error("No person selected");
+      return setUpWorker(setupPerson.membership_id, setupNumber.trim());
+    },
+    onSuccess: () => {
+      setSetupPerson(null);
+      void queryClient.invalidateQueries({ queryKey: ["acme-demo", "workers"] });
+      void queryClient.invalidateQueries({ queryKey: ["workers", "not-set-up"] });
+    },
   });
   const signIns = new Map((staff.data ?? []).map((row) => [row.email.toLowerCase(), row]));
   const signInOf = (worker: Worker) => signIns.get(worker.work_email.toLowerCase());
@@ -668,6 +689,46 @@ function EmployeeOnboarding() {
             {(workers.error as Error).message}
           </p>
         )}
+        {notSetUp.error && (
+          <p className="error" role="alert">
+            {(notSetUp.error as Error).message}
+          </p>
+        )}
+        {!notSetUp.isLoading && (notSetUp.data?.length ?? 0) > 0 && (
+          <FeatureManageableRecords
+            label="Not set up"
+            emptyMessage="Everyone active already has an employee record."
+            searchPlaceholder="Search people who are not set up"
+            rowActions={(id) => {
+              const person = notSetUp.data?.find((row) => row.membership_id === id);
+              if (!person) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setupMutation.reset();
+                    setSetupPerson(person);
+                    setSetupNumber(person.employee_number);
+                  }}
+                >
+                  Set up
+                </button>
+              );
+            }}
+            records={(notSetUp.data ?? [])
+              .filter((person) => !typeFilter || person.workforce_type === typeFilter)
+              .map((person) => ({
+                id: person.membership_id,
+                title: person.display_name,
+                meta: [
+                  { label: "Status", value: "Not set up" },
+                  { label: "Email", value: person.email },
+                  { label: "Type", value: workforceTypeLabel(person.workforce_type) },
+                  { label: "Missing", value: person.missing.join(", ") },
+                ],
+              }))}
+          />
+        )}
         {!workers.isLoading && (
           <FeatureManageableRecords
             label="Current employees"
@@ -695,6 +756,74 @@ function EmployeeOnboarding() {
           />
         )}
       </div>
+
+      <FeatureDialog
+        open={Boolean(setupPerson)}
+        title="Set up employee"
+        onClose={() => {
+          if (setupMutation.isPending) return;
+          setSetupPerson(null);
+        }}
+      >
+        {setupPerson && (
+          <form
+            className="form-grid"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setupMutation.mutate();
+            }}
+          >
+            <p className="form-span">
+              Review these details, then create the employee record. Unknown address, passport and
+              visa stay empty.
+            </p>
+            <Field label="Name">
+              <input value={`${setupPerson.legal_first_name} ${setupPerson.legal_last_name}`} readOnly />
+            </Field>
+            <Field label="Email">
+              <input value={setupPerson.email} readOnly />
+            </Field>
+            <Field label="Phone">
+              <input value={setupPerson.phone ?? ""} readOnly />
+            </Field>
+            <Field label="Employee number">
+              <input
+                value={setupNumber}
+                onChange={(event) => setSetupNumber(event.target.value)}
+                required
+                minLength={2}
+              />
+            </Field>
+            {setupPerson.address_hidden ? (
+              <p className="muted form-span">{PRIVATE_DETAILS_NOTE}</p>
+            ) : (
+              <Field label="Address">
+                <input
+                  value={[
+                    setupPerson.address_line1,
+                    setupPerson.city,
+                    setupPerson.region,
+                    setupPerson.postal_code,
+                    setupPerson.country,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                  readOnly
+                />
+              </Field>
+            )}
+            <p className="muted form-span">Still empty: {setupPerson.missing.join(", ")}.</p>
+            {setupMutation.error && (
+              <p className="error form-span" role="alert">
+                {setupMutation.error.message}
+              </p>
+            )}
+            <button type="submit" disabled={setupMutation.isPending || setupNumber.trim().length < 2}>
+              {setupMutation.isPending ? "Creating record…" : "Create employee record"}
+            </button>
+          </form>
+        )}
+      </FeatureDialog>
 
       <FeatureDialog
         open={activeFeature === "edit"}

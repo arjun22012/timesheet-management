@@ -35,15 +35,15 @@ class WorkerCreate(WorkforceBase):
     )
     university: str | None = Field(default=None, max_length=200)
     status: str = Field(default="DRAFT", pattern=r"^(DRAFT|ACTIVE|INACTIVE)$")
-    address_line1: str = Field(default="1 Main Street", min_length=3, max_length=200)
+    address_line1: str = Field(default="", max_length=200)
     address_line2: str | None = Field(default=None, max_length=200)
-    city: str = Field(default="New York", min_length=2, max_length=120)
-    region: str | None = Field(default="NY", max_length=120)
-    postal_code: str = Field(default="10001", min_length=2, max_length=30)
-    country: str = Field(default="US", pattern=r"^[A-Za-z]{2}$")
-    passport_number: str = Field(default="PENDING", min_length=4, max_length=100)
+    city: str = Field(default="", max_length=120)
+    region: str | None = Field(default=None, max_length=120)
+    postal_code: str = Field(default="", max_length=30)
+    country: str = Field(default="", max_length=2)
+    passport_number: str = Field(default="", max_length=100)
     passport_expiry_date: date | None = None
-    visa_status: str = Field(default="PENDING", min_length=2, max_length=50)
+    visa_status: str = Field(default="", max_length=50)
     visa_expiry_date: date | None = None
 
     @field_validator("employee_number")
@@ -71,8 +71,11 @@ class WorkerCreate(WorkforceBase):
 
     @field_validator("country")
     @classmethod
-    def uppercase_country(cls, value: str) -> str:
-        return value.upper()
+    def uppercase_country(cls, value: str | None) -> str:
+        country = (value or "").strip().upper()
+        if country and not re.fullmatch(r"[A-Z]{2}", country):
+            raise ValueError("country must be a two-letter code")
+        return country
 
 
 class WorkerRead(BaseModel):
@@ -105,16 +108,26 @@ class WorkerUpdate(WorkforceBase):
     technology_skills: list[str] | None = Field(default=None, min_length=1, max_length=50)
     university: str | None = Field(default=None, max_length=200)
     status: str | None = Field(default=None, pattern=r"^(DRAFT|ACTIVE|INACTIVE)$")
-    address_line1: str | None = Field(default=None, min_length=3, max_length=200)
+    address_line1: str | None = Field(default=None, max_length=200)
     address_line2: str | None = Field(default=None, max_length=200)
-    city: str | None = Field(default=None, min_length=2, max_length=120)
+    city: str | None = Field(default=None, max_length=120)
     region: str | None = Field(default=None, max_length=120)
-    postal_code: str | None = Field(default=None, min_length=2, max_length=30)
-    country: str | None = Field(default=None, pattern=r"^[A-Za-z]{2}$")
-    passport_number: str | None = Field(default=None, min_length=4, max_length=100)
+    postal_code: str | None = Field(default=None, max_length=30)
+    country: str | None = Field(default=None, max_length=2)
+    passport_number: str | None = Field(default=None, max_length=100)
     passport_expiry_date: date | None = None
-    visa_status: str | None = Field(default=None, min_length=2, max_length=50)
+    visa_status: str | None = Field(default=None, max_length=50)
     visa_expiry_date: date | None = None
+
+    @field_validator("country")
+    @classmethod
+    def uppercase_update_country(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        country = value.strip().upper()
+        if country and not re.fullmatch(r"[A-Z]{2}", country):
+            raise ValueError("country must be a two-letter code")
+        return country or None
 
     @field_validator("employee_number")
     @classmethod
@@ -142,11 +155,6 @@ class WorkerUpdate(WorkforceBase):
         if any(not value or len(value) > 100 for value in cleaned):
             raise ValueError("technology skills must contain 1 to 100 characters")
         return list(dict.fromkeys(cleaned))
-
-    @field_validator("country")
-    @classmethod
-    def uppercase_country(cls, value: str | None) -> str | None:
-        return value.upper() if value else value
 
 
 class WorkerPrivateRead(BaseModel):

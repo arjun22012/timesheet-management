@@ -216,6 +216,10 @@ def save_profile(
         raise HTTPException(status_code=403, detail=PRIVATE_DETAILS_DENIED)
     worker = _linked_worker(db, tenant_id, user.email) if tenant_id is not None else None
     if worker is not None:
+        if not payload.legal_first_name:
+            payload.legal_first_name = worker.legal_first_name or None
+        if not payload.legal_last_name:
+            payload.legal_last_name = worker.legal_last_name or None
         if not payload.legal_first_name or not payload.legal_last_name:
             raise HTTPException(
                 status_code=422,
