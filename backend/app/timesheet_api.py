@@ -973,6 +973,32 @@ def create_setup(
     )
     if assignment is None or policy is None:
         raise HTTPException(status_code=404, detail="Assignment or policy not found")
+    worker = db.scalar(
+        select(Worker).where(
+            Worker.id == assignment.worker_id,
+            Worker.tenant_id == context.tenant.id,
+        )
+    )
+    if worker is not None:
+        from app.excel_timesheet import uses_excel_timesheet
+        from app.models import Membership, User
+
+        member = db.scalar(
+            select(Membership)
+            .join(User, User.id == Membership.user_id)
+            .where(
+                Membership.tenant_id == context.tenant.id,
+                func.lower(User.email) == worker.work_email.strip().lower(),
+            )
+        )
+        if member is not None and uses_excel_timesheet(member):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Inhouse and Student employees use Excel timesheets, "
+                    "not hours timesheet setup"
+                ),
+            )
     if payload.effective_start < assignment.start_date or (
         assignment.end_date and payload.effective_start > assignment.end_date
     ):

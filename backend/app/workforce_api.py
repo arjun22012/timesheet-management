@@ -51,6 +51,8 @@ from app.timesheet_models import (
     TimesheetVersion,
     TimesheetVersionDocument,
 )
+from pydantic import BaseModel, Field
+
 from app.workforce_schemas import (
     ConsultantProfileRead,
     DocumentRead,
@@ -149,6 +151,145 @@ def get_my_consultant_profile(
     )
 
 
+class NotSetUpRead(BaseModel):
+    membership_id: uuid.UUID
+    display_name: str
+    email: str
+    workforce_type: str
+    employee_number: str
+    legal_first_name: str
+    legal_last_name: str
+    preferred_name: str | None
+    phone: str | None
+    address_line1: str | None = None
+    address_line2: str | None = None
+    city: str | None = None
+    region: str | None = None
+    postal_code: str | None = None
+    country: str | None = None
+    address_hidden: bool = False
+    missing: list[str]
+
+
+class SetUpRequest(BaseModel):
+    employee_number: str | None = Field(default=None, min_length=2, max_length=30)
+
+
+@router.get("/workers/not-set-up", response_model=list[NotSetUpRead])
+def list_not_set_up(
+    tenant_slug: str,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> list[NotSetUpRead]:
+    from app.models import Membership, MembershipStatus, User
+    from app.permissions import can_read_private_details
+    from app.worker_onboarding import (
+        copied_details,
+        is_employee_membership,
+        next_employee_number,
+        worker_for_email,
+    )
+
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_roles(
+        db,
+        context.membership,
+        ("workforce.read", "workforce.manage"),
+        "Worker read required",
+    )
+    hide_address = not can_read_private_details(db, context.membership)
+    rows = db.execute(
+        select(Membership, User)
+        .join(User, User.id == Membership.user_id)
+        .where(
+            Membership.tenant_id == context.tenant.id,
+            Membership.status == MembershipStatus.ACTIVE,
+        )
+        .order_by(User.display_name, User.email)
+    ).all()
+    result: list[NotSetUpRead] = []
+    suggested = next_employee_number(db, context.tenant.id)
+    next_index = int(suggested.split("-", 1)[1])
+    for membership, user in rows:
+        if not is_employee_membership(db, membership):
+            continue
+        if worker_for_email(db, context.tenant.id, user.email) is not None:
+            continue
+        details = copied_details(db, membership, user)
+        missing = ["Employee record"]
+        address_ready = (
+            details["address_line1"]
+            and details["city"]
+            and details["postal_code"]
+            and details["country"]
+        )
+        if not address_ready:
+            missing.append("Address")
+        missing.extend(["Passport", "Visa"])
+        item = NotSetUpRead(
+            membership_id=membership.id,
+            display_name=user.display_name,
+            email=user.email,
+            workforce_type=(membership.workforce_type or "CLIENT").upper(),
+            employee_number=f"EMP-{next_index:04d}",
+            legal_first_name=str(details["legal_first_name"]),
+            legal_last_name=str(details["legal_last_name"]),
+            preferred_name=details["preferred_name"],
+            phone=details["phone"],
+            missing=missing,
+        )
+        if hide_address:
+            item.address_hidden = True
+        else:
+            item.address_line1 = str(details["address_line1"] or "") or None
+            item.address_line2 = details["address_line2"]
+            item.city = str(details["city"] or "") or None
+            item.region = details["region"]
+            item.postal_code = str(details["postal_code"] or "") or None
+            item.country = str(details["country"] or "") or None
+        result.append(item)
+        next_index += 1
+    return result
+
+
+@router.post("/workers/not-set-up/{membership_id}", response_model=WorkerRead)
+def set_up_worker(
+    tenant_slug: str,
+    membership_id: uuid.UUID,
+    payload: SetUpRequest,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> Worker:
+    from app.models import Membership, MembershipStatus
+    from app.worker_onboarding import ensure_worker_for_membership, is_employee_membership
+    from app.workforce_schemas import CODE_PATTERN
+
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_role(db, context.membership, "workforce.manage", "Worker create required")
+    membership = db.scalar(
+        select(Membership).where(
+            Membership.id == membership_id,
+            Membership.tenant_id == context.tenant.id,
+        )
+    )
+    if membership is None or membership.status != MembershipStatus.ACTIVE:
+        raise HTTPException(status_code=404, detail="Person not found")
+    if not is_employee_membership(db, membership):
+        raise HTTPException(
+            status_code=422,
+            detail="Only Client, Inhouse and Student employees can be set up",
+        )
+    number = payload.employee_number.strip().upper() if payload.employee_number else None
+    if number and not CODE_PATTERN.fullmatch(number):
+        raise HTTPException(status_code=422, detail="invalid employee number")
+    worker = ensure_worker_for_membership(
+        db, membership, actor_id=actor.user.id, employee_number=number
+    )
+    if worker is None:
+        raise HTTPException(status_code=409, detail="Employee record could not be created")
+    return worker
+
+
 @router.get("/workers", response_model=list[WorkerRead])
 def list_workers(
     tenant_slug: str,
@@ -202,12 +343,23 @@ def create_worker(
         "region",
         "postal_code",
         "country",
-            "passport_number",
-            "passport_expiry_date",
-            "visa_status",
-            "visa_expiry_date",
+        "passport_number",
+        "passport_expiry_date",
+        "visa_status",
+        "visa_expiry_date",
     }
     private_data = {name: data.pop(name) for name in private_names}
+    empty_private = (
+        "address_line1",
+        "city",
+        "postal_code",
+        "country",
+        "passport_number",
+        "visa_status",
+    )
+    for name in empty_private:
+        if private_data.get(name) is None:
+            private_data[name] = ""
     worker = Worker(
         id=uuid.uuid4(),
         tenant_id=context.tenant.id,
@@ -307,6 +459,16 @@ def update_worker(
         if private is None:
             raise HTTPException(status_code=404, detail="Worker private details not found")
         for name, value in private_data.items():
+            empty_private = {
+                "address_line1",
+                "city",
+                "postal_code",
+                "country",
+                "passport_number",
+                "visa_status",
+            }
+            if name in empty_private and value is None:
+                value = ""
             setattr(private, name, value)
         private.version += 1
         private.updated_by = actor.user.id

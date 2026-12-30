@@ -27,6 +27,7 @@ import {
   type TimesheetDetail,
   type TimesheetEntry,
   type TimesheetPolicy,
+  type Worker,
   replaceTimesheetDocument,
   uploadTimesheetDocument,
   withdrawTimesheet,
@@ -41,6 +42,7 @@ import {
   formatFeatureCode,
   type FeatureTile,
 } from "./FeatureWorkspace";
+import { usesExcelTimesheet } from "./workforceTypes";
 import { APP_LOCALE, formatIsoDateLabel, formatIsoDateUsa, formatIsoPeriodUsa } from "./format";
 import { uploadSizeError } from "./uploadLimits";
 
@@ -647,7 +649,7 @@ export function Timesheets() {
   const workers = useQuery({
     queryKey: ["workers", session?.tenantSlug],
     queryFn: listWorkers,
-    enabled: enabled && isAdmin && needGenerate,
+    enabled: enabled && isAdmin && (needGenerate || needPolicy),
   });
   const selected = useQuery({
     queryKey: ["timesheet", selectedId, userEmail],
@@ -1944,7 +1946,16 @@ export function Timesheets() {
                 <span>Employee / project assignment</span>
                 <select name="assignment_id" required>
                   <option value="">Select assignment</option>
-                  {assignments.data?.map((item) => (
+                  {assignments.data
+                    ?.filter((item) => {
+                      const worker = (workers.data ?? []).find((row: Worker) => row.id === item.worker_id);
+                      const signIn = (staff.data ?? []).find(
+                        (row: StaffMember) =>
+                          worker && row.email.toLowerCase() === worker.work_email.toLowerCase(),
+                      );
+                      return !usesExcelTimesheet(signIn?.workforce_type);
+                    })
+                    .map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.role_title} (from {item.start_date})
                     </option>

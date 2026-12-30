@@ -115,7 +115,13 @@ def test_superadmin_opens_and_edits_person_details(client: TestClient, engine: E
     saved = client.patch(
         f"{base}/profile",
         headers=PLATFORM,
-        json={"preferred_name": "Ina Updated", "phone": "555-0100", "country": "us"},
+        json={
+            "preferred_name": "Ina Updated",
+            "legal_first_name": profile.json()["legal_first_name"],
+            "legal_last_name": profile.json()["legal_last_name"],
+            "phone": "555-0100",
+            "country": "us",
+        },
     )
     assert saved.status_code == 200, saved.text
     assert saved.json()["preferred_name"] == "Ina Updated"

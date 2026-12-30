@@ -785,6 +785,34 @@ export interface ConsultantProfile {
 }
 
 export const listWorkers = (): Promise<Worker[]> => tenantRequest("/workers");
+
+export type NotSetUpPerson = {
+  membership_id: string;
+  display_name: string;
+  email: string;
+  workforce_type: string;
+  employee_number: string;
+  legal_first_name: string;
+  legal_last_name: string;
+  preferred_name: string | null;
+  phone: string | null;
+  address_line1?: string | null;
+  address_line2?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postal_code?: string | null;
+  country?: string | null;
+  address_hidden: boolean;
+  missing: string[];
+};
+
+export const listNotSetUp = (): Promise<NotSetUpPerson[]> => tenantRequest("/workers/not-set-up");
+
+export const setUpWorker = (membershipId: string, employeeNumber: string): Promise<Worker> =>
+  tenantRequest(`/workers/not-set-up/${membershipId}`, {
+    method: "POST",
+    body: JSON.stringify({ employee_number: employeeNumber }),
+  });
 export const listProjects = (): Promise<Project[]> => tenantRequest("/projects");
 
 export const getConsultantProfile = (): Promise<ConsultantProfile> =>
