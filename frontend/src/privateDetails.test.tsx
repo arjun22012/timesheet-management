@@ -1,11 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { permissionsForSession, type AuthSession } from "./authSession";
-import { DocumentRepository } from "./Documents";
 import { Employee360 } from "./Employee360";
 import { MappingPage } from "./Operations";
 import { canReadPrivateDetails, PRIVATE_DETAILS_NOTE } from "./privateDetails";
@@ -33,12 +32,6 @@ const api = vi.hoisted(() => {
     "listEntityMappings",
     "listPartyLinksForProject",
     "listVaultDocuments",
-    "listRepositoryDocuments",
-    "listDocumentCategories",
-    "listRetentionPolicies",
-    "listDisposalJobs",
-    "listDocumentVersions",
-    "listExtractionJobs",
     "listMemberships",
     "getWorkerPrivate",
     "getStaffUserProfile",
@@ -47,7 +40,10 @@ const api = vi.hoisted(() => {
     "assignWorker",
     "fetchVaultDocumentBlob",
     "downloadVaultDocument",
-    "downloadRepositoryDocument",
+    "listProjectDocuments",
+    "listWorkerDocuments",
+    "openStoredDocument",
+    "scanIdentityDocument",
   ];
   return Object.fromEntries(names.map((name) => [name, vi.fn()])) as Record<
     string,
@@ -119,6 +115,8 @@ beforeEach(() => {
   api.listWorkers.mockResolvedValue([worker]);
   api.getWorkerPrivate.mockResolvedValue(privateDetails);
   api.updateWorker.mockResolvedValue(worker);
+  api.listProjectDocuments.mockResolvedValue({ documents: [], hidden_count: 0 });
+  api.listWorkerDocuments.mockResolvedValue({ documents: [], hidden_count: 0 });
 });
 
 describe("private details permission", () => {
@@ -143,7 +141,8 @@ describe("private details permission", () => {
 describe("assignment forms", () => {
   async function pickWorker() {
     const select = await waitFor(() => {
-      const option = screen.getByText(/Avery Engineer \(EMP100\)/, { selector: "option" });
+      const root = screen.queryByRole("dialog") ?? document.body;
+      const option = within(root).getByText(/Avery Engineer \(EMP100\)/, { selector: "option" });
       return option.closest("select")!;
     });
     fireEvent.change(select, { target: { value: "worker-1" } });
@@ -295,31 +294,92 @@ describe("restricted files", () => {
     expect(payload).not.toHaveProperty("address_line1");
   });
 
-  it("explains a hidden passport in the repository without a failing request", async () => {
+  it("hides Open for a passport file Operations cannot open", async () => {
     authState.session = sessionFor("OPERATIONS_MANAGER");
-    api.listRepositoryDocuments.mockResolvedValue([
-      {
-        id: "passport",
-        category_id: null,
-        retention_policy_id: null,
+    api.listWorkerDocuments.mockResolvedValue({
+      documents: [
+        {
+          id: "passport",
+          document_type: "PASSPORT",
+          original_filename: "passport.pdf",
+          uploaded_at: "2026-12-01T00:00:00Z",
+          can_open: false,
+        },
+      ],
+      hidden_count: 0,
+    });
+    show(
+      <Routes>
+        <Route path="/workforce/*" element={<Workforce />} />
+      </Routes>,
+      "/workforce/employees",
+    );
+    const select = await waitFor(() => {
+      const option = screen.getByText(/Avery Engineer \(EMP100\)/, { selector: "option" });
+      return option.closest("select")!;
+    });
+    fireEvent.change(select, { target: { value: "worker-1" } });
+    expect(await screen.findByText(/passport\.pdf/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Open" })).not.toBeInTheDocument();
+  });
+
+  it("hides Open after Operations scans a passport while adding an employee", async () => {
+    authState.session = sessionFor("OPERATIONS_MANAGER");
+    api.listStaff.mockResolvedValue([]);
+    api.scanIdentityDocument.mockResolvedValue({
+      document: {
+        id: "scan-1",
         document_type: "PASSPORT",
-        title: "Passport scan",
-        description: null,
-        status: "PENDING_REVIEW",
-        expiration_date: null,
-        metadata_json: {},
-        current_version_id: null,
-        uploaded_at: "2026-12-01T00:00:00Z",
-        restricted: true,
+        detected_mime: "application/pdf",
+        byte_size: 12,
+        checksum_sha256: "abc",
       },
-    ]);
-    show(<DocumentRepository />);
-    expect(await screen.findByText("File hidden for your role")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Download" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    expect(await screen.findByText(PRIVATE_DETAILS_NOTE)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Govern" }));
-    await waitFor(() => expect(api.listExtractionJobs).toHaveBeenCalled());
-    expect(api.listDocumentVersions).not.toHaveBeenCalled();
+      extraction: {
+        id: "job-1",
+        status: "SUCCEEDED",
+        confidence: "HIGH",
+        proposed_expiry_date: "2030-01-01",
+        proposed_fields: { passport_number: "P1234", passport_expiry_date: "2030-01-01" },
+        requires_manual_review: false,
+      },
+    });
+    show(<Employee360 />, "/employees");
+    fireEvent.click(await screen.findByRole("button", { name: "Add employee" }));
+    fireEvent.click(screen.getByText("More details (address and travel documents)"));
+    const input = screen.getByLabelText("Choose passport photo");
+    const file = new File(["passport"], "passport.pdf", { type: "application/pdf" });
+    fireEvent.change(input, { target: { files: [file] } });
+    expect(await screen.findByText("Selected: passport.pdf")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Open" })).not.toBeInTheDocument();
+    expect(api.openStoredDocument).not.toHaveBeenCalled();
+  });
+
+  it("lets a Company Admin open a passport scan while adding an employee", async () => {
+    authState.session = sessionFor("COMPANY_ADMIN");
+    api.listStaff.mockResolvedValue([]);
+    api.scanIdentityDocument.mockResolvedValue({
+      document: {
+        id: "scan-2",
+        document_type: "PASSPORT",
+        detected_mime: "application/pdf",
+        byte_size: 12,
+        checksum_sha256: "abc",
+      },
+      extraction: {
+        id: "job-2",
+        status: "SUCCEEDED",
+        confidence: "HIGH",
+        proposed_expiry_date: "2030-01-01",
+        proposed_fields: { passport_number: "P1234", passport_expiry_date: "2030-01-01" },
+        requires_manual_review: false,
+      },
+    });
+    show(<Employee360 />, "/employees");
+    fireEvent.click(await screen.findByRole("button", { name: "Add employee" }));
+    fireEvent.click(screen.getByText("More details (address and travel documents)"));
+    const input = screen.getByLabelText("Choose passport photo");
+    const file = new File(["passport"], "passport.pdf", { type: "application/pdf" });
+    fireEvent.change(input, { target: { files: [file] } });
+    expect(await screen.findByRole("button", { name: "Open" })).toBeVisible();
   });
 });

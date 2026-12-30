@@ -30,6 +30,7 @@ import {
   listEntityMappings,
   listImplementations,
   listPartyLinksForProject,
+  listProjectDocuments,
   listProjects,
   listTimesheetAssignments,
   listVendors,
@@ -61,6 +62,7 @@ import {
 import { formatEin, isValidEin } from "./passwordPolicy";
 import { canReadPrivateDetails } from "./privateDetails";
 import { COUNTRY_OPTIONS, US_STATE_OPTIONS } from "./localeOptions";
+import { StoredDocumentList } from "./StoredDocuments";
 import { uploadSizeError } from "./uploadLimits";
 import { workerLabel } from "./workerLabel";
 
@@ -3181,12 +3183,18 @@ function ProjectDocumentUpload({
 }: {
   projects: Array<{ id: string; code: string; name: string }>;
 }) {
+  const queryClient = useQueryClient();
   const [ownerId, setOwnerId] = useState("");
   const [documentType, setDocumentType] = useState("MSA");
   const [file, setFile] = useState<File | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const stored = useQuery({
+    queryKey: ["stored-documents", "project", ownerId],
+    queryFn: () => listProjectDocuments(ownerId),
+    enabled: Boolean(ownerId),
+  });
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -3206,6 +3214,7 @@ function ProjectDocumentUpload({
       await uploadProjectDocument(ownerId, documentType, file);
       setMessage("Document uploaded.");
       setFile(null);
+      await queryClient.invalidateQueries({ queryKey: ["stored-documents", "project", ownerId] });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
     } finally {
@@ -3242,6 +3251,12 @@ function ProjectDocumentUpload({
               </Field>
             </div>
           </div>
+          {ownerId ? (
+            <StoredDocumentList
+              documents={stored.data?.documents ?? []}
+              emptyMessage={stored.isLoading ? "Loading files…" : "No files uploaded yet."}
+            />
+          ) : null}
           {error && (
             <p className="error" role="alert">
               {error}

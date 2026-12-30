@@ -4,7 +4,6 @@ import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DocumentRepository } from "./Documents";
 import { ExcelTemplateCard } from "./PlatformTimesheets";
 import { ProfileVault } from "./ProfileVault";
 
@@ -15,12 +14,6 @@ const api = vi.hoisted(() => ({
   getPlatformExcelTemplate: vi.fn(),
   listVaultDocuments: vi.fn(),
   fetchVaultDocumentBlob: vi.fn(),
-  listRepositoryDocuments: vi.fn(),
-  listDocumentCategories: vi.fn(),
-  listRetentionPolicies: vi.fn(),
-  listDocumentVersions: vi.fn(),
-  listExtractionJobs: vi.fn(),
-  listDisposalJobs: vi.fn(),
 }));
 
 vi.mock("./api", async () => ({
@@ -94,27 +87,5 @@ describe("one upload shows one date everywhere", () => {
     vi.useFakeTimers({ now: new Date(EVENING), toFake: ["Date"] });
     show(<ProfileVault canUpload uploadedByName="Test Admin" ready addOpen onAddOpenChange={vi.fn()} />);
     expect(screen.getByLabelText("Date uploaded")).toHaveValue("12/29/2026");
-  });
-
-  it("in the repository, without moving the expiration date", async () => {
-    api.listRepositoryDocuments.mockResolvedValue([
-      {
-        id: "doc",
-        category_id: null,
-        retention_policy_id: null,
-        document_type: "MSA",
-        title: "Test agreement",
-        description: null,
-        status: "VERIFIED",
-        expiration_date: "2027-01-31",
-        metadata_json: {},
-        current_version_id: null,
-        uploaded_at: EVENING,
-      },
-    ]);
-    show(<DocumentRepository />, "/documents?selected=doc");
-    const uploaded = (await screen.findByText("Uploaded")).parentElement!;
-    expect(uploaded).toHaveTextContent("12/29/2026");
-    expect(within(screen.getByRole("dialog")).getByText("01/31/2027")).toBeVisible();
   });
 });

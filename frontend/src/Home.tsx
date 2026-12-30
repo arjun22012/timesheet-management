@@ -34,6 +34,7 @@ type Metric = {
   label: string;
   value: string;
   hint?: string;
+  href?: string;
 };
 
 function formatPeriod(start: string, end: string): string {
@@ -115,13 +116,24 @@ function MetricGrid({ metrics }: { metrics: Metric[] }) {
   if (metrics.length === 0) return null;
   return (
     <div className="role-home-metrics" aria-label="Overview">
-      {metrics.map((metric) => (
-        <article key={metric.label} className="role-home-metric">
-          <p className="role-home-metric-label">{metric.label}</p>
-          <p className="role-home-metric-value">{metric.value}</p>
-          {metric.hint ? <p className="role-home-metric-hint">{metric.hint}</p> : null}
-        </article>
-      ))}
+      {metrics.map((metric) => {
+        const body = (
+          <>
+            <p className="role-home-metric-label">{metric.label}</p>
+            <p className="role-home-metric-value">{metric.value}</p>
+            {metric.hint ? <p className="role-home-metric-hint">{metric.hint}</p> : null}
+          </>
+        );
+        return metric.href ? (
+          <Link key={metric.label} className="role-home-metric" to={metric.href}>
+            {body}
+          </Link>
+        ) : (
+          <article key={metric.label} className="role-home-metric">
+            {body}
+          </article>
+        );
+      })}
     </div>
   );
 }
@@ -307,6 +319,7 @@ export function Home() {
         label: "Documents expiring",
         value: String(workspace.data?.documents_expiring_30 ?? 0),
         hint: "Within 30 days",
+        href: canWorkforce ? "/workforce" : "/profile",
       });
     }
     if (canUsers) {

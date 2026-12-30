@@ -10,7 +10,10 @@ import {
   type IdentityProposedFields,
   type Worker,
 } from "./api";
+import { useAuth } from "./auth";
 import { FeatureDialog } from "./FeatureWorkspace";
+import { canReadPrivateDetails } from "./privateDetails";
+import { OpenStoredDocumentButton } from "./StoredDocuments";
 
 const FORM_FILLABLE_KEYS = [
   "legal_first_name",
@@ -130,6 +133,7 @@ function TravelDocPhotoScan({
   onFetchFailed,
   onUnlockManual,
   getCurrentFieldValue,
+  canOpen,
 }: {
   documentType: "PASSPORT" | "VISA";
   entryMode: PhotoEntryMode;
@@ -137,13 +141,16 @@ function TravelDocPhotoScan({
   onFetchFailed: (reason: string) => void;
   onUnlockManual: () => void;
   getCurrentFieldValue: (key: string) => string | undefined;
+  canOpen: boolean;
 }) {
   const [fileName, setFileName] = useState<string | null>(null);
   const [filledLabels, setFilledLabels] = useState<string[]>([]);
+  const [scanDocumentId, setScanDocumentId] = useState<string | null>(null);
   const coreKeys = documentType === "PASSPORT" ? PASSPORT_PHOTO_KEYS : VISA_PHOTO_KEYS;
   const mutation = useMutation({
     mutationFn: (file: File) => scanIdentityDocument(documentType, file),
     onSuccess: (result) => {
+      setScanDocumentId(result.document.id);
       const fields = result.extraction?.proposed_fields ?? {};
       const applied: IdentityProposedFields = {};
       const labels: string[] = [];
@@ -176,6 +183,7 @@ function TravelDocPhotoScan({
     },
     onError: (error) => {
       setFilledLabels([]);
+      setScanDocumentId(null);
       onFetchFailed(error.message || "Photo extraction failed.");
     },
   });
@@ -204,12 +212,16 @@ function TravelDocPhotoScan({
             if (!file) return;
             setFileName(file.name);
             setFilledLabels([]);
+            setScanDocumentId(null);
             mutation.mutate(file);
             event.target.value = "";
           }}
         />
       </label>
       {fileName && <p className="muted">Selected: {fileName}</p>}
+      {scanDocumentId ? (
+        <OpenStoredDocumentButton documentId={scanDocumentId} allowed={canOpen} />
+      ) : null}
       {mutation.isPending && <p className="muted">Extracting fields from image…</p>}
       {entryMode === "filled" && filledLabels.length > 0 && (
         <p className="success-note" role="status">
@@ -249,6 +261,8 @@ export function AddEmployeeDialog({
   onCreated?: (worker: Worker) => void;
 }) {
   const queryClient = useQueryClient();
+  const { session } = useAuth();
+  const canOpenPrivate = canReadPrivateDetails(session);
   const [passportEntry, setPassportEntry] = useState<PhotoEntryMode>("locked");
   const [visaEntry, setVisaEntry] = useState<PhotoEntryMode>("locked");
   const form = useForm<WorkerForm>({
@@ -344,6 +358,7 @@ export function AddEmployeeDialog({
           <div className="photo-scan-row" role="group" aria-label="Travel document photos">
             <TravelDocPhotoScan
               documentType="PASSPORT"
+              canOpen={canOpenPrivate}
               entryMode={passportEntry}
               getCurrentFieldValue={(key) =>
                 isFormFillableKey(key) ? form.getValues(key) : undefined
@@ -362,6 +377,7 @@ export function AddEmployeeDialog({
             />
             <TravelDocPhotoScan
               documentType="VISA"
+              canOpen={canOpenPrivate}
               entryMode={visaEntry}
               getCurrentFieldValue={(key) =>
                 isFormFillableKey(key) ? form.getValues(key) : undefined

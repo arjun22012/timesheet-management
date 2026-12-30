@@ -66,7 +66,6 @@ function SidebarNavLink({
         item.to === "/" ||
         item.to === "/home" ||
         item.to === "/platform" ||
-        item.to === "/documents" ||
         item.to.startsWith("/operations/")
       }
       className={`sidebar-link ${meta.tone}${active ? " active" : ""}${
@@ -322,11 +321,8 @@ export function StaffChrome({ children }: { children: React.ReactNode }) {
   const resolvedActive = (to: string) => {
     if (to === "/") return location.pathname === "/";
     if (to === "/home") return location.pathname === "/home";
-    if (to === "/documents") return location.pathname === "/documents";
     if (
       to === "/platform" ||
-      to === "/documents/upload" ||
-      to === "/documents/settings" ||
       to === "/operations/clients" ||
       to === "/operations/vendors" ||
       to === "/operations/implementations" ||

@@ -343,15 +343,6 @@ export function navItemsForSession(session: AuthSession | null): NavItem[] {
   if (granted.has("workforce.read") || granted.has("workforce.manage")) {
     items.push({ to: "/workforce", label: "Workforce" });
   }
-  if (granted.has("documents.upload") || granted.has("workforce.documents")) {
-    items.push({ to: "/documents/upload", label: "Upload docs" });
-  }
-  if (granted.has("documents.read")) {
-    items.push({ to: "/documents", label: "Repository" });
-  }
-  if (granted.has("documents.governance")) {
-    items.push({ to: "/documents/settings", label: "Doc settings" });
-  }
   if (
     granted.has("timesheets.read") ||
     granted.has("timesheets.manage") ||

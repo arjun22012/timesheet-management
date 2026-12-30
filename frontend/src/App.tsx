@@ -18,7 +18,7 @@ import {
   ReviewerLogin,
   useAuth,
 } from "./auth";
-import { clearAuthSession, getAuthSession, isSessionResetPath } from "./authSession";
+import { clearAuthSession, getAuthSession, isSessionResetPath, PERSONA_HOME } from "./authSession";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { Field, MultiSearchableSelect, SearchableSelect } from "./formControls";
 import { Home } from "./Home";
@@ -37,7 +37,6 @@ import {
   MappingPage,
   VendorsPage,
 } from "./Operations";
-import { DocumentRepository, DocumentSettings, DocumentUpload } from "./Documents";
 import { Accounts } from "./Accounts";
 import { Workforce } from "./Workforce";
 import { Staff } from "./Staff";
@@ -610,35 +609,18 @@ function AppRoutes() {
         }
       />
       <Route
-        path="/documents/upload"
+        path="/documents/*"
         element={
-          <RequireAuth
-            personas={["company_admin"]}
-            roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"]}
-          >
-            <DocumentUpload />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/documents/settings"
-        element={
-          <RequireAuth
-            personas={["company_admin"]}
-            roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"]}
-          >
-            <DocumentSettings />
+          <RequireAuth>
+            <RemovedDocumentsRedirect />
           </RequireAuth>
         }
       />
       <Route
         path="/documents"
         element={
-          <RequireAuth
-            personas={["company_admin"]}
-            roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"]}
-          >
-            <DocumentRepository />
+          <RequireAuth>
+            <RemovedDocumentsRedirect />
           </RequireAuth>
         }
       />
@@ -709,6 +691,11 @@ function AppRoutes() {
       <Route path="/invitations/:token" element={<InvitationAcceptance />} />
     </Routes>
   );
+}
+
+function RemovedDocumentsRedirect() {
+  const { session } = useAuth();
+  return <Navigate to={PERSONA_HOME[session?.persona ?? "company_admin"]} replace />;
 }
 
 function TimesheetsRoute() {

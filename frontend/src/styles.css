@@ -1917,32 +1917,22 @@ a.staff-user:hover .staff-user-name {
   padding: 0.62rem 1rem;
 }
 
-.doc-repository-list,
-.doc-config-list {
+.stored-document-list ul {
   display: grid;
-  gap: 0.65rem;
-}
-.doc-config-list h3 {
-  font-size: 0.95rem;
-  margin: 0.75rem 0 0.2rem;
-}
-.doc-config-list ul {
+  gap: 0.55rem;
   list-style: none;
-  margin: 0;
+  margin: 0.75rem 0 0;
   padding: 0;
 }
-.doc-config-list li {
+.stored-document-list li {
+  align-items: center;
   border-top: 1px solid var(--line);
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
   padding: 0.55rem 0;
 }
-.button-link {
-  align-items: center;
-  color: var(--action);
-  display: inline-flex;
-  font-weight: 600;
-  text-decoration: none;
-}
-.button-link:hover { text-decoration: underline; }
+.stored-document-open { margin-top: 0.65rem; }
 
 .staff-home { display: grid; gap: 1.1rem; }
 .role-home-metrics {
@@ -1954,10 +1944,12 @@ a.staff-user:hover .staff-user-name {
   background: #fff;
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  color: inherit;
   display: grid;
   gap: 0.28rem;
   min-height: 6.1rem;
   padding: 0.9rem 1rem;
+  text-decoration: none;
 }
 .role-home-metric-label {
   color: var(--ink-muted);
@@ -3571,25 +3563,6 @@ a.staff-user:hover .staff-user-name {
   margin: 0;
   text-transform: none;
 }
-.doc-type-badge {
-  border-radius: 999px;
-  display: inline-block;
-  font-size: 0.78rem;
-  font-weight: 600;
-  padding: 0.12rem 0.55rem;
-}
-.doc-type-badge.is-msa {
-  background: #e7f1fb;
-  color: #1d4f86;
-}
-.doc-type-badge.is-po {
-  background: #f8efe3;
-  color: #8a4b12;
-}
-.doc-type-badge.is-other {
-  background: var(--surface-muted);
-  color: var(--ink-muted);
-}
 .feature-record-meta-item dd {
   color: var(--ink-muted);
   font-size: var(--text-sm);
@@ -3801,76 +3774,11 @@ a.staff-user:hover .staff-user-name {
 .feature-dialog-panel.govern-dialog .feature-dialog-body {
   gap: 1.35rem;
 }
-.govern-popout {
-  display: grid;
-  gap: 1.25rem;
-}
-.govern-section {
-  background: var(--surface-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  display: grid;
-  gap: 0.9rem;
-  padding: 1.15rem 1.25rem 1.25rem;
-}
-.govern-section h3,
-.feature-dialog-panel.govern-dialog .govern-section h3 {
-  color: var(--ink);
-  font-family: var(--font-sans);
-  font-size: 1.35rem;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  line-height: 1.3;
-  margin: 0;
-}
-.govern-section p,
-.govern-plain-list,
 .feature-dialog-panel.govern-dialog .muted {
   color: var(--ink);
   font-size: 1.15rem;
   line-height: 1.5;
   margin: 0;
-}
-.govern-detail-grid {
-  display: grid;
-  gap: 1rem 1.5rem;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin: 0;
-}
-.govern-detail-grid > div {
-  display: grid;
-  gap: 0.35rem;
-  min-width: 0;
-}
-.govern-detail-grid > .is-wide {
-  grid-column: 1 / -1;
-}
-.govern-detail-grid dt {
-  color: var(--ink);
-  font-size: 1.05rem;
-  font-weight: 650;
-  letter-spacing: 0.01em;
-  line-height: 1.3;
-  margin: 0;
-}
-.govern-detail-grid dd {
-  color: var(--ink);
-  font-size: 1.25rem;
-  font-weight: 600;
-  line-height: 1.4;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.govern-plain-list {
-  display: grid;
-  gap: 0.45rem;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.govern-replace-form {
-  display: grid;
-  gap: 0.85rem;
 }
 .feature-dialog-panel.govern-dialog label.field,
 .feature-dialog-panel.govern-dialog .field {
@@ -3897,11 +3805,6 @@ a.staff-user:hover .staff-user-name {
 }
 .feature-dialog-panel.govern-dialog .error {
   font-size: 1.08rem;
-}
-@media (max-width: 720px) {
-  .govern-detail-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* Mapping page: vertical feature list, large organized pop-outs. */
