@@ -28,6 +28,8 @@ const api = vi.hoisted(() => {
     "listStaff",
     "listTenantRoles",
     "listTimesheetAssignments",
+    "listNotSetUp",
+    "listWorkerAssignments",
     "listClientWorkerAssociations",
     "listEntityMappings",
     "listPartyLinksForProject",
@@ -297,33 +299,50 @@ describe("restricted files", () => {
     expect(payload).not.toHaveProperty("address_line1");
   });
 
-  it("hides Open for a passport file Operations cannot open", async () => {
-    authState.session = sessionFor("OPERATIONS_MANAGER");
-    api.listWorkerDocuments.mockResolvedValue({
-      documents: [
-        {
-          id: "passport",
-          document_type: "PASSPORT",
-          original_filename: "passport.pdf",
-          uploaded_at: "2026-12-01T00:00:00Z",
-          can_open: false,
-        },
-      ],
-      hidden_count: 0,
-    });
+  it("keeps identity upload off Workforce and hides another person's passport from Operations", async () => {
+    authState.session = sessionFor("OPERATIONS_MANAGER", ["workforce.manage", "workforce.read"]);
+    api.listStaff.mockResolvedValue([]);
+    api.listNotSetUp.mockResolvedValue([]);
+    api.listWorkerAssignments.mockResolvedValue([]);
     show(
       <Routes>
         <Route path="/workforce/*" element={<Workforce />} />
       </Routes>,
       "/workforce/employees",
     );
-    const select = await waitFor(() => {
-      const option = screen.getByText(/Avery Engineer \(EMP100\)/, { selector: "option" });
-      return option.closest("select")!;
-    });
-    fireEvent.change(select, { target: { value: "worker-1" } });
-    expect(await screen.findByText(/passport\.pdf/)).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Open" })).not.toBeInTheDocument();
+    expect(await screen.findByText("Avery Engineer")).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Identity document upload" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/passport\.pdf/)).not.toBeInTheDocument();
+
+    api.listVaultDocuments.mockResolvedValue([
+      {
+        id: "passport",
+        membership_id: "member-1",
+        document_type: "Passport",
+        original_filename: "Passport",
+        detected_mime: "application/pdf",
+        byte_size: 10,
+        expiry_date: null,
+        uploaded_at: "2026-12-01T00:00:00Z",
+        uploaded_by: "user-1",
+        uploaded_by_name: "Admin",
+        restricted: true,
+      },
+    ]);
+    show(
+      <ProfileVault
+        membershipId="member-1"
+        canUpload={false}
+        uploadedByName="Operations"
+        ready
+        addOpen={false}
+        onAddOpenChange={() => {}}
+      />,
+    );
+    expect(await screen.findByText(PRIVATE_DETAILS_NOTE)).toBeVisible();
+    expect(screen.getByText("Hidden for your role")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Preview / })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download" })).not.toBeInTheDocument();
   });
 
   it("hides Open after Operations scans a passport while adding an employee", async () => {

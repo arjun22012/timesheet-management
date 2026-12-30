@@ -402,5 +402,6 @@ describe("Type on every list of sign-ins", () => {
     expect(screen.getByText("Ina House")).toBeVisible();
     expect(screen.queryByText("Cli Ent")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add employee to this project" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Identity document upload" })).not.toBeInTheDocument();
   });
 });

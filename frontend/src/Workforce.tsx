@@ -30,7 +30,6 @@ import {
   updateProject,
   updateWorker,
   uploadProjectDocument,
-  uploadWorkerDocument,
   type DocumentUploadResult,
   type IdentityProposedFields,
   type Project,
@@ -308,8 +307,12 @@ function DocumentUpload({
   return (
     <section className="gft-surface card form-section upload-card">
       <div className="form-section-heading">
-        <h2>Identity document upload</h2>
-        <p className="muted">JPEG/PNG/PDF under 5 MB. Review extracted fields before apply.</p>
+        <h2>{ownerLabel.toLowerCase() === "project" ? "Contract documents" : "Identity document upload"}</h2>
+        <p className="muted">
+          {ownerLabel.toLowerCase() === "project"
+            ? "JPEG/PNG/PDF under 5 MB."
+            : "JPEG/PNG/PDF under 5 MB. Review extracted fields before apply."}
+        </p>
       </div>
       <div className="form-grid">
         <Field label={ownerLabel}>
@@ -690,22 +693,6 @@ function EmployeeOnboarding() {
             />
           )}
         </div>
-        <DocumentUpload
-          owners={(workers.data ?? []).map((worker) => ({
-            id: worker.id,
-            label: `${worker.legal_first_name} ${worker.legal_last_name} (${worker.employee_number})`,
-          }))}
-          ownerLabel="Employee"
-          documentTypes={["PASSPORT", "VISA"]}
-          onUpload={(ownerId, documentType, file) =>
-            uploadWorkerDocument(ownerId, documentType, file)
-          }
-          supportsExpiryReview={canReadPrivate}
-          reviewHiddenNote={canReadPrivate ? undefined : PRIVATE_DETAILS_NOTE}
-          allowDraftScan={false}
-          listKind="worker"
-          canOpenUploaded={canReadPrivate}
-        />
       </section>
     );
   }
@@ -857,23 +844,6 @@ function EmployeeOnboarding() {
           />
         )}
       </div>
-
-      <DocumentUpload
-        owners={(workers.data ?? []).map((worker) => ({
-          id: worker.id,
-          label: `${worker.legal_first_name} ${worker.legal_last_name} (${worker.employee_number})`,
-        }))}
-        ownerLabel="Employee"
-        documentTypes={["PASSPORT", "VISA"]}
-        onUpload={(ownerId, documentType, file) =>
-          uploadWorkerDocument(ownerId, documentType, file)
-        }
-        supportsExpiryReview={canReadPrivate}
-        reviewHiddenNote={canReadPrivate ? undefined : PRIVATE_DETAILS_NOTE}
-        allowDraftScan={false}
-        listKind="worker"
-        canOpenUploaded={canReadPrivate}
-      />
 
       <FeatureDialog
         open={Boolean(setupPerson)}

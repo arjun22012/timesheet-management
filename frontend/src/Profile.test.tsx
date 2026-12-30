@@ -65,13 +65,13 @@ const linkedProfile = {
   can_edit: true,
 };
 
-function renderProfile() {
+function renderProfile(path = "/profile") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <Profile />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -188,6 +188,39 @@ describe("Profile", () => {
       expect(api.updateMyUserProfile).toHaveBeenCalled();
     });
     expect(screen.getByRole("button", { name: "Add document" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Add document" }));
+    expect(screen.getByRole("heading", { name: "Add document" })).toBeVisible();
+    expect(screen.getByLabelText("Document type")).toBeVisible();
+  });
+
+  it("lets a company admin upload documents and edit details for a person opened from Users", async () => {
+    authState.session = {
+      email: "admin@example.com",
+      displayName: "Pat Admin",
+      persona: "company_admin",
+      tenantSlug: "gft",
+      membershipRole: "COMPANY_ADMIN",
+      permissions: ["users.manage"],
+      isPlatformAdmin: false,
+      accessToken: testAccessToken(),
+    };
+    setAuthSession(authState.session);
+    api.getStaffUserProfile.mockResolvedValue({
+      ...linkedProfile,
+      preferred_name: "Avery",
+      legal_first_name: "Avery",
+      legal_last_name: "Engineer",
+      work_email: "avery@example.com",
+      can_edit: true,
+    });
+    renderProfile("/profile?membership=member-1");
+
+    expect(await screen.findByRole("heading", { name: "Personal" })).toBeVisible();
+    expect(api.getStaffUserProfile).toHaveBeenCalledWith("member-1");
+    expect(api.listVaultDocuments).toHaveBeenCalledWith("member-1", false);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByLabelText("Legal last name")).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Add document" }));
     expect(screen.getByRole("heading", { name: "Add document" })).toBeVisible();
     expect(screen.getByLabelText("Document type")).toBeVisible();
