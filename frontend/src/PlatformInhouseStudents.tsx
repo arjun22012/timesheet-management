@@ -1,12 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 
-import {
-  countLabel,
-  peopleCompanyOptions,
-  PERSON_TYPE_OPTIONS,
-  useAddressFilters,
-} from "./platformData";
+import { countLabel, peopleCompanyOptions, useAddressFilters } from "./platformData";
 import { ALL_COMPANIES, usePeople, type PeopleScope } from "./peopleScope";
 import {
   EmptyState,
@@ -19,20 +14,17 @@ import {
   SearchField,
   StatusBadge,
 } from "./platformUi";
-import { NoPeople } from "./PlatformTimesheets";
 import { workforceTypeLabel } from "./workforceTypes";
 
 export function PlatformInhouseStudents({ scope = ALL_COMPANIES }: { scope?: PeopleScope }) {
   const filters = useAddressFilters();
   const people = usePeople(scope);
   const [search, setSearch] = useState("");
-  const type = filters.get("type");
   const company = scope.oneCompany ? "" : filters.get("company");
   const query = search.trim().toLowerCase();
-  const all = people.data ?? [];
+  const all = (people.data ?? []).filter((person) => person.workforce_type === "STUDENT");
   const rows = all.filter(
     (person) =>
-      (!type || person.workforce_type === type) &&
       (!company || person.tenant_slug === company) &&
       [person.display_name, person.email, person.tenant_name].some((text) =>
         text.toLowerCase().includes(query),
@@ -44,7 +36,7 @@ export function PlatformInhouseStudents({ scope = ALL_COMPANIES }: { scope?: Peo
       <PageHeader
         icon={scope.peoplePath}
         title="Inhouse and students"
-        description="Open a person to see their details and documents."
+        description="Open a student to see their details and documents."
       >
         <Link className="platform-primary" to={scope.invitePath}>
           Invite user
@@ -53,10 +45,10 @@ export function PlatformInhouseStudents({ scope = ALL_COMPANIES }: { scope?: Peo
       <FilterBar
         count={people.isSuccess ? countLabel(rows.length, "person", "people") : undefined}
         onClear={
-          type || company || search
+          company || search
             ? () => {
                 setSearch("");
-                filters.set({ type: "", company: "" });
+                filters.set({ company: "" });
               }
             : undefined
         }
@@ -66,13 +58,6 @@ export function PlatformInhouseStudents({ scope = ALL_COMPANIES }: { scope?: Peo
           placeholder={scope.oneCompany ? "Name or email" : "Name, email or company"}
           value={search}
           onChange={setSearch}
-        />
-        <FilterSelect
-          label="Type"
-          all="Inhouse and students"
-          value={type}
-          options={PERSON_TYPE_OPTIONS}
-          onChange={(value) => filters.set({ type: value })}
         />
         {!scope.oneCompany && (
           <FilterSelect
@@ -89,7 +74,14 @@ export function PlatformInhouseStudents({ scope = ALL_COMPANIES }: { scope?: Peo
         {people.error && <LoadError error={people.error} onRetry={() => void people.refetch()} />}
         {people.isSuccess && rows.length === 0 && (
           <EmptyState>
-            {all.length === 0 ? <NoPeople scope={scope} /> : <p>No person matches these filters.</p>}
+            {all.length === 0 ? (
+              <p>
+                No students yet. <Link to={scope.invitePath}>Invite a user</Link> and choose Type
+                Student.
+              </p>
+            ) : (
+              <p>No student matches these filters.</p>
+            )}
           </EmptyState>
         )}
         {rows.length > 0 && (

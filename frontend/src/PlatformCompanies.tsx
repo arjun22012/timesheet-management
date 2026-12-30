@@ -467,7 +467,11 @@ export function PlatformCompanies() {
               key={company.id}
               company={company}
               counted={credentials.isSuccess}
-              people={people.data?.filter((row) => row.tenant_slug === company.slug).length}
+              people={
+                people.data?.filter(
+                  (row) => row.tenant_slug === company.slug && row.workforce_type === "STUDENT",
+                ).length
+              }
               onEdit={() => {
                 setNotice(null);
                 setEditing(company);

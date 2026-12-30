@@ -747,15 +747,15 @@ describe("people and timesheets", () => {
     ]);
   });
 
-  it("lists only people, filtered by type, company and search", async () => {
+  it("lists only students, filtered by company and search", async () => {
     open("/platform/inhouse-students?company=example");
-    await screen.findByText("Ina House");
-    expect(shownPeople()).toEqual(["Ina House", "Nia New"]);
-    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "STUDENT" } });
+    await screen.findByText("Nia New");
     expect(shownPeople()).toEqual(["Nia New"]);
+    expect(screen.queryByText("Ina House")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     fireEvent.change(screen.getByLabelText("Search people"), { target: { value: "stu@" } });
     expect(shownPeople()).toEqual(["Stu Dent"]);
+    expect(screen.queryByLabelText("Type")).not.toBeInTheDocument();
     expect(screen.queryByText(/template|uploaded/i)).not.toBeInTheDocument();
   });
 

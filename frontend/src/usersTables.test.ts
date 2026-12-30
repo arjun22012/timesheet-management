@@ -48,6 +48,7 @@ describe("Users tables", () => {
 
   it("keeps other office roles on the HR table so they stay manageable", () => {
     expect(usersTableOf(person("ACCOUNTANT", "CLIENT", "Accountant", ["accounts.read"]))).toBe("hr");
+    expect(usersTableOf(person("OPERATIONS_MANAGER", "CLIENT", "Operations Manager", []))).toBe("hr");
     expect(hrRoleKind(person("OPERATIONS_MANAGER", "CLIENT", "Operations Manager", []))).toBe("OFFICE");
   });
 });

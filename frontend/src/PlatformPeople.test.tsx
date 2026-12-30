@@ -77,6 +77,24 @@ const role = (code: string, display_name: string) => ({
   is_active: true,
 });
 
+const stu = {
+  membership_id: "mem-stu",
+  tenant_name: "Example Ltd",
+  display_name: "Stu Dent",
+  email: "stu@example.com",
+  status: "ACTIVE",
+  workforce_type: "STUDENT",
+  timesheets: [
+    {
+      id: "sheet-stu",
+      period_start: "12/14/2026",
+      period_end: "12/20/2026",
+      original_filename: "stu.xlsx",
+      scanned_rows: [{ date: "12/14/2026", hours: "8", notes: "Study" }],
+    },
+  ],
+} as unknown as InhouseStudent;
+
 const ina = {
   membership_id: "mem-ina",
   tenant_name: "Example Ltd",
@@ -105,7 +123,7 @@ describe("superadmin people pages", () => {
       role("COMPANY_ADMIN", "Company admin"),
       role("CON", "Consultant"),
     ]);
-    api.listPlatformInhouseStudents.mockResolvedValue([ina]);
+    api.listPlatformInhouseStudents.mockResolvedValue([ina, stu]);
     api.getPlatformInhouseStudent.mockResolvedValue(ina);
     api.getPlatformExcelTemplate.mockResolvedValue(null);
     api.listMemberships.mockResolvedValue([]);
@@ -195,12 +213,13 @@ describe("superadmin people pages", () => {
     expect(api.invitePlatformUser).not.toHaveBeenCalled();
   });
 
-  it("lists people with a link to their details, without timesheets or the template", async () => {
+  it("lists students only, with a link to their details, without timesheets or the template", async () => {
     open("/platform/inhouse-students");
-    expect(await screen.findByRole("link", { name: "Ina House" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: "Stu Dent" })).toHaveAttribute(
       "href",
-      "/platform/inhouse-students/mem-ina",
+      "/platform/inhouse-students/mem-stu",
     );
+    expect(screen.queryByRole("link", { name: "Ina House" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /timesheets for/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Upload template" })).not.toBeInTheDocument();
   });

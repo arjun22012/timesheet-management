@@ -145,6 +145,7 @@ const signIn = (id: string, name: string, code: string, type: string, permission
 
 const signIns = [
   signIn("boss", "Company Boss", "COMPANY_ADMIN", "CLIENT", ["users.manage"]),
+  signIn("ops", "Olive Operations", "OPERATIONS_MANAGER", "CLIENT", []),
   signIn("money", "Molly Money", "ACCOUNTANT", "CLIENT", ["accounts.read"]),
   signIn("ina", "Ina House", "CON", "INHOUSE", ["timesheets.fill"]),
   signIn("stu", "Stu Dent", "CON", "STUDENT", ["timesheets.fill"]),
@@ -298,7 +299,7 @@ describe("who can open the section", () => {
 
 describe("Type on every list of sign-ins", () => {
   it("counts Client only for employee roles", () => {
-    expect(signIns.map(personType)).toEqual([null, null, "INHOUSE", "STUDENT", "CLIENT"]);
+    expect(signIns.map(personType)).toEqual([null, null, null, "INHOUSE", "STUDENT", "CLIENT"]);
     expect(personType(undefined)).toBeNull();
     expect(personType({ role: "CON", workforce_type: "CLIENT" })).toBe("CLIENT");
   });
@@ -327,7 +328,7 @@ describe("Type on every list of sign-ins", () => {
     choose("Role", "COMPANY_ADMIN");
     expect(names()).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(names()).toHaveLength(5);
+    expect(names()).toHaveLength(6);
     expect(screen.getAllByText(/^Type: /)).toHaveLength(3);
   });
 
@@ -338,8 +339,10 @@ describe("Type on every list of sign-ins", () => {
       name: "Employees, consultants and inhouse employees",
     });
     await within(hr).findByText("Company Boss");
+    expect(within(hr).getByText("Olive Operations")).toBeVisible();
     expect(within(hr).getByText("Molly Money")).toBeVisible();
     expect(within(shared).getByText("Ina House")).toBeVisible();
+    expect(within(shared).queryByText("Olive Operations")).not.toBeInTheDocument();
     expect(within(shared).getByText("Cli Ent")).toBeVisible();
     expect(screen.queryByText("Stu Dent")).not.toBeInTheDocument();
     fireEvent.change(within(shared).getByLabelText("People"), { target: { value: "INHOUSE" } });
@@ -359,7 +362,7 @@ describe("Type on every list of sign-ins", () => {
     ]);
     open("/employees");
     await screen.findByText("Ina House");
-    expect(screen.getByRole("status")).toHaveTextContent("6 people");
+    expect(screen.getByRole("status")).toHaveTextContent("7 people");
     choose("Type", "CLIENT");
     expect(names()).toEqual(["Cli Ent"]);
     expect(screen.getByText("1 person")).toBeVisible();
