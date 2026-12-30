@@ -6,7 +6,7 @@ Multi-tenant workforce operations: company enrollment, clients, workforce docume
 
 1. Company application + super-admin review/activation  
 2. Operational onboarding (client → implementation → vendor)  
-3. Workforce + document repository  
+3. Workforce documents  
 4. Timesheet setup / submit / review  
 5. Accounts receivable, payments, aging  
 6. Inbox notifications + preferences  

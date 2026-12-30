@@ -336,6 +336,19 @@ class DocumentRead(BaseModel):
     uploaded_at: datetime
 
 
+class StoredDocumentRead(BaseModel):
+    id: uuid.UUID
+    document_type: str
+    original_filename: str
+    uploaded_at: datetime
+    can_open: bool
+
+
+class StoredDocumentList(BaseModel):
+    documents: list[StoredDocumentRead]
+    hidden_count: int = 0
+
+
 class ExtractionRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

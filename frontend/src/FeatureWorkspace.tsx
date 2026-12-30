@@ -316,7 +316,6 @@ export function formatFeatureCode(value: string): string {
 export type FeatureRecordMeta = {
   label: string;
   value: string;
-  tone?: "msa" | "po" | "other";
 };
 
 type FeatureRecordRowProps = {
@@ -351,9 +350,7 @@ export function FeatureRecordRow({
               {meta.map((item) => (
                 <div className="feature-record-meta-item" key={`${item.label}-${item.value}`}>
                   <dt>{item.label}</dt>
-                  <dd className={item.tone ? `doc-type-badge is-${item.tone}` : undefined}>
-                    {item.value}
-                  </dd>
+                  <dd>{item.value}</dd>
                 </div>
               ))}
             </dl>

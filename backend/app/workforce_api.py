@@ -63,6 +63,8 @@ from app.workforce_schemas import (
     ProjectDeleteImpact,
     ProjectRead,
     ProjectUpdate,
+    StoredDocumentList,
+    StoredDocumentRead,
     WorkerAssignmentCreate,
     WorkerAssignmentDeleteImpact,
     WorkerAssignmentRead,
@@ -2121,6 +2123,104 @@ def attach_identity_document(
     db.commit()
     db.refresh(document)
     return document
+
+
+def _can_open_document(db: Session, membership, user, document: Document) -> bool:
+    if document.document_type not in IDENTITY_DOCUMENT_TYPES:
+        return True
+    try:
+        require_identity_document_access(db, membership, user, document)
+    except HTTPException:
+        return False
+    return True
+
+
+def _stored_documents(
+    db: Session,
+    membership,
+    user,
+    documents: list[Document],
+) -> StoredDocumentList:
+    rows: list[StoredDocumentRead] = []
+    hidden = 0
+    for document in documents:
+        can_open = _can_open_document(db, membership, user, document)
+        if not can_open:
+            hidden += 1
+        rows.append(
+            StoredDocumentRead(
+                id=document.id,
+                document_type=document.document_type,
+                original_filename=document.original_filename,
+                uploaded_at=document.uploaded_at,
+                can_open=can_open,
+            )
+        )
+    return StoredDocumentList(documents=rows, hidden_count=hidden)
+
+
+@router.get("/projects/{project_id}/documents", response_model=StoredDocumentList)
+def list_project_documents(
+    tenant_slug: str,
+    project_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> StoredDocumentList:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_roles(
+        db,
+        context.membership,
+        ("workforce.documents", "documents.read"),
+        "Document read required",
+    )
+    project = db.scalar(
+        select(Project).where(Project.id == project_id, Project.tenant_id == context.tenant.id)
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    documents = db.scalars(
+        select(Document)
+        .join(ProjectDocument, ProjectDocument.document_id == Document.id)
+        .where(
+            ProjectDocument.project_id == project.id,
+            ProjectDocument.tenant_id == context.tenant.id,
+            Document.tenant_id == context.tenant.id,
+        )
+        .order_by(Document.uploaded_at.desc())
+    ).all()
+    return _stored_documents(db, context.membership, actor.user, list(documents))
+
+
+@router.get("/workers/{worker_id}/documents", response_model=StoredDocumentList)
+def list_worker_documents(
+    tenant_slug: str,
+    worker_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> StoredDocumentList:
+    context = resolve_tenant(tenant_slug, actor, db)
+    require_roles(
+        db,
+        context.membership,
+        ("workforce.documents", "documents.read"),
+        "Document read required",
+    )
+    worker = db.scalar(
+        select(Worker).where(Worker.id == worker_id, Worker.tenant_id == context.tenant.id)
+    )
+    if worker is None:
+        raise HTTPException(status_code=404, detail="Worker not found")
+    documents = db.scalars(
+        select(Document)
+        .join(WorkerDocument, WorkerDocument.document_id == Document.id)
+        .where(
+            WorkerDocument.worker_id == worker.id,
+            WorkerDocument.tenant_id == context.tenant.id,
+            Document.tenant_id == context.tenant.id,
+        )
+        .order_by(Document.uploaded_at.desc())
+    ).all()
+    return _stored_documents(db, context.membership, actor.user, list(documents))
 
 
 @router.get("/documents/{document_id}/download")

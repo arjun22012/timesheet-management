@@ -174,6 +174,36 @@ describe("role-based Home overviews", () => {
     expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Employees" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "View All" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Documents expiring/ })).toHaveAttribute(
+      "href",
+      "/workforce",
+    );
+  });
+
+  it("keeps Documents expiring on Home and sends docs-only roles to Profile", async () => {
+    authState.session = session("DOCS_ONLY", "company_admin", [
+      "documents.read",
+      "documents.upload",
+      "documents.governance",
+      "notifications.read",
+    ]);
+    api.fetchWorkspaceDashboard.mockResolvedValue({
+      tenant_slug: "gft",
+      tenant_name: "GFT",
+      role: "DOCS_ONLY",
+      unread_notifications: 0,
+      pending_timesheets: 0,
+      review_queue: 0,
+      active_timesheet_setups: 0,
+      documents_expiring_30: 2,
+      documents_expiring_90: 2,
+      invoice_aging: [],
+      quick_links: [],
+    });
+    renderHome();
+    const card = await screen.findByRole("link", { name: /Documents expiring/ });
+    expect(card).toHaveAttribute("href", "/profile");
+    await waitFor(() => expect(card).toHaveTextContent("2"));
   });
 
   it("shows operations manager progress without Users", async () => {

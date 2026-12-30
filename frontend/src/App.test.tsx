@@ -38,8 +38,32 @@ vi.mock("./api", async () => {
       dev_header_compat: true,
     }),
     listMemberships: vi.fn().mockResolvedValue([]),
-    fetchWorkspaceDashboard: vi.fn(),
+    fetchWorkspaceDashboard: vi.fn().mockResolvedValue({
+      tenant_slug: "gft",
+      tenant_name: "GFT",
+      role: "COMPANY_ADMIN",
+      unread_notifications: 0,
+      pending_timesheets: 0,
+      review_queue: 0,
+      active_timesheet_setups: 0,
+      documents_expiring_30: 0,
+      documents_expiring_90: 0,
+      invoice_aging: [],
+      quick_links: [],
+    }),
     fetchInvoiceAging: vi.fn(),
+    listWorkers: vi.fn().mockResolvedValue([]),
+    listInvoices: vi.fn().mockResolvedValue([]),
+    listStaff: vi.fn().mockResolvedValue([]),
+    getTimesheetDashboard: vi.fn().mockResolvedValue({
+      active_setups: [],
+      pending_timesheets: [],
+      review_queue: [],
+    }),
+    listTimesheets: vi.fn().mockResolvedValue([]),
+    listTimesheetSetups: vi.fn().mockResolvedValue([]),
+    listTimesheetPolicies: vi.fn().mockResolvedValue([]),
+    listInboxNotifications: vi.fn().mockResolvedValue([]),
   };
 });
 
@@ -333,6 +357,26 @@ describe("password login", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Password must include at least three numbers.",
     );
+  });
+
+  it("sends old document addresses to the signed-in home", async () => {
+    setAuthSession({
+      email: "admin@example.com",
+      displayName: "Company Admin",
+      persona: "company_admin",
+      tenantSlug: "gft",
+      membershipRole: "COMPANY_ADMIN",
+      permissions: [],
+      isPlatformAdmin: false,
+      accessToken: testAccessToken(),
+    });
+    renderApp("/documents/upload");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /Welcome Company Admin/ })).toBeVisible();
+    });
+    expect(screen.queryByRole("link", { name: "Upload docs" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Repository" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Doc settings" })).not.toBeInTheDocument();
   });
 
   it("signs the user out after three idle minutes", async () => {

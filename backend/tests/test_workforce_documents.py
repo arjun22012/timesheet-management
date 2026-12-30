@@ -264,6 +264,15 @@ def test_worker_private_authorization_project_mapping_and_secure_upload(
         headers={"X-User-Email": "admin@workforce.co.uk"},
     )
     assert contract.status_code == 201
+    listed = client.get(
+        f"/api/v1/t/workforce/projects/{project_id}/documents",
+        headers={"X-User-Email": "admin@workforce.co.uk"},
+    )
+    assert listed.status_code == 200, listed.text
+    assert any(
+        row["original_filename"] == "msa.png" and row["can_open"]
+        for row in listed.json()["documents"]
+    )
 
     rejected = client.post(
         f"/api/v1/t/workforce/projects/{project_id}/documents",

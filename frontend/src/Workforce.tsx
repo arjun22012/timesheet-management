@@ -16,10 +16,12 @@ import {
   getWorkerPrivate,
   listClients,
   listImplementations,
+  listProjectDocuments,
   listProjects,
   listNotSetUp,
   listStaff,
   listVendors,
+  listWorkerDocuments,
   listWorkers,
   setUpWorker,
   type NotSetUpPerson,
@@ -45,6 +47,7 @@ import {
 } from "./FeatureWorkspace";
 import { matchesType, personType } from "./platformData";
 import { TypeFilter } from "./platformUi";
+import { OpenStoredDocumentButton, StoredDocumentList } from "./StoredDocuments";
 import { uploadSizeError } from "./uploadLimits";
 import { workforceTypeLabel } from "./workforceTypes";
 
@@ -174,6 +177,8 @@ function DocumentUpload({
   onFieldsProposed,
   allowDraftScan = false,
   getCurrentFieldValue,
+  listKind,
+  canOpenUploaded,
 }: {
   owners: { id: string; label: string }[];
   ownerLabel: string;
@@ -190,7 +195,10 @@ function DocumentUpload({
   onFieldsProposed?: (fields: IdentityProposedFields, documentType: string) => void;
   allowDraftScan?: boolean;
   getCurrentFieldValue?: (key: string) => string | undefined;
+  listKind: "worker" | "project";
+  canOpenUploaded: boolean;
 }) {
+  const queryClient = useQueryClient();
   const [ownerId, setOwnerId] = useState("");
   const [documentType, setDocumentType] = useState(documentTypes[0]);
   const [file, setFile] = useState<File | null>(null);
@@ -199,6 +207,13 @@ function DocumentUpload({
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [editedFields, setEditedFields] = useState<IdentityProposedFields>({});
   const [formApplied, setFormApplied] = useState(false);
+
+  const stored = useQuery({
+    queryKey: ["stored-documents", listKind, ownerId],
+    queryFn: () =>
+      listKind === "project" ? listProjectDocuments(ownerId) : listWorkerDocuments(ownerId),
+    enabled: Boolean(ownerId),
+  });
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -213,6 +228,9 @@ function DocumentUpload({
       throw new Error(`Select ${ownerLabel.toLowerCase()} and a file`);
     },
     onSuccess: (result) => {
+      if (ownerId) {
+        void queryClient.invalidateQueries({ queryKey: ["stored-documents", listKind, ownerId] });
+      }
       const proposed = result.extraction?.proposed_expiry_date;
       if (proposed) setExpiryDate(proposed.slice(0, 10));
       const fields = result.extraction?.proposed_fields ?? {};
@@ -353,6 +371,18 @@ function DocumentUpload({
           {mutation.error.message}
         </p>
       )}
+      {ownerId ? (
+        <StoredDocumentList
+          documents={stored.data?.documents ?? []}
+          hiddenCount={stored.data?.hidden_count ?? 0}
+          hiddenNote={
+            listKind === "worker"
+              ? "Some passport or visa files are hidden for your role."
+              : undefined
+          }
+          emptyMessage={stored.isLoading ? "Loading files…" : "No files uploaded yet."}
+        />
+      ) : null}
       {mutation.data && (
         <div className="manual-review" role="status">
           <p className="success-note">
@@ -361,6 +391,10 @@ function DocumentUpload({
               ? ` Extraction provider: ${mutation.data.extraction.provider}.`
               : ""}
           </p>
+          <OpenStoredDocumentButton
+            documentId={mutation.data.document.id}
+            allowed={canOpenUploaded}
+          />
           {reviewHiddenNote && <p className="muted">{reviewHiddenNote}</p>}
           {supportsExpiryReview && mutation.data.extraction && (
             <>
@@ -654,6 +688,8 @@ function EmployeeOnboarding() {
           supportsExpiryReview={canReadPrivate}
           reviewHiddenNote={canReadPrivate ? undefined : PRIVATE_DETAILS_NOTE}
           allowDraftScan={false}
+          listKind="worker"
+          canOpenUploaded={canReadPrivate}
         />
       </section>
     );
@@ -756,6 +792,23 @@ function EmployeeOnboarding() {
           />
         )}
       </div>
+
+      <DocumentUpload
+        owners={(workers.data ?? []).map((worker) => ({
+          id: worker.id,
+          label: `${worker.legal_first_name} ${worker.legal_last_name} (${worker.employee_number})`,
+        }))}
+        ownerLabel="Employee"
+        documentTypes={["PASSPORT", "VISA"]}
+        onUpload={(ownerId, documentType, file) =>
+          uploadWorkerDocument(ownerId, documentType, file)
+        }
+        supportsExpiryReview={canReadPrivate}
+        reviewHiddenNote={canReadPrivate ? undefined : PRIVATE_DETAILS_NOTE}
+        allowDraftScan={false}
+        listKind="worker"
+        canOpenUploaded={canReadPrivate}
+      />
 
       <FeatureDialog
         open={Boolean(setupPerson)}
@@ -1392,6 +1445,8 @@ function ProjectOnboarding() {
         ownerLabel="Project"
         documentTypes={["MSA", "PO", "OTHER_CONTRACT"]}
         onUpload={uploadProjectDocument}
+        listKind="project"
+        canOpenUploaded
       />
       </FeatureDialog>
       <FeatureConfirmDialog

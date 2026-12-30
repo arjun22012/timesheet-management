@@ -57,15 +57,31 @@ describe("navItemsForSession role gates", () => {
     expect(paths).not.toContain("/accounts");
     expect(paths).toContain("/employees");
     expect(paths).toContain("/workforce");
-    expect(paths).toContain("/documents");
+    expect(paths).not.toContain("/documents");
     expect(paths).toContain("/audit");
   });
 
-  it("exposes document upload and repository as separate nav routes for admins", () => {
-    const paths = navItemsForSession(session("COMPANY_ADMIN")).map((item) => item.to);
-    expect(paths).toContain("/documents/upload");
-    expect(paths).toContain("/documents");
-    expect(paths).toContain("/documents/settings");
+  it("leaves Upload docs, Repository, and Doc settings out of every role menu", () => {
+    const roles: Array<[string, AuthSession["persona"], string[]]> = [
+      ["COMPANY_ADMIN", "company_admin", []],
+      ["OPERATIONS_MANAGER", "company_admin", []],
+      ["COMPLIANCE_MANAGER", "company_admin", []],
+      ["FINANCE_MANAGER", "accounts", []],
+      ["WORKER", "employee", []],
+      ["CLIENT_REVIEWER", "timesheet_reviewer", []],
+      ["TIMESHEET_APPROVER", "timesheet_reviewer", []],
+      [
+        "DOCS_ONLY",
+        "company_admin",
+        ["documents.read", "documents.upload", "documents.governance", "documents.verify"],
+      ],
+    ];
+    for (const [role, persona, permissions] of roles) {
+      const paths = navItemsForSession(session(role, persona, permissions)).map((item) => item.to);
+      expect(paths).not.toContain("/documents");
+      expect(paths).not.toContain("/documents/upload");
+      expect(paths).not.toContain("/documents/settings");
+    }
   });
 
   it("exposes clients vendors implementations and mapping as Customer hover routes", () => {
