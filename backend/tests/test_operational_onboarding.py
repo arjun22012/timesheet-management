@@ -231,6 +231,47 @@ def required_party_fields() -> dict[str, object]:
     }
 
 
+def test_client_primary_contact_is_optional(client: TestClient, engine: Engine) -> None:
+    """Client create and edit succeed when primary contact is left blank."""
+    seed_tenant(engine, "optional-contact", "owner@optional-contact.example")
+    headers = {
+        "X-User-Email": "owner@optional-contact.example",
+        "Idempotency-Key": "optional-contact-client",
+    }
+    created = client.post(
+        "/api/v1/t/optional-contact/clients",
+        json={
+            "code": "NOCTC",
+            "legal_name": "No Contact Client",
+            "address_line1": "10 Market Street",
+            "city": "Austin",
+            "region": "TX",
+            "postal_code": "78701",
+            "country": "US",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["primary_contact_name"] == ""
+    assert body["primary_contact_email"] == ""
+    assert body["primary_contact_phone"] is None
+
+    patched = client.patch(
+        f"/api/v1/t/optional-contact/clients/{body['id']}",
+        json={
+            "primary_contact_name": "",
+            "primary_contact_email": "",
+            "primary_contact_phone": "",
+        },
+        headers={"X-User-Email": "owner@optional-contact.example"},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["primary_contact_name"] == ""
+    assert patched.json()["primary_contact_email"] == ""
+    assert patched.json()["primary_contact_phone"] is None
+
+
 def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -> None:
     """Create requires address/contact; omitted optional details still fill drafts."""
     seed_tenant(engine, "phase-c", "owner@phase-c.example")

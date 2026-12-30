@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { useSearchParams } from "react-router";
 import { z } from "zod";
 
@@ -59,15 +59,22 @@ import {
   FeatureManageableRecords,
   formatFeatureCode,
 } from "./FeatureWorkspace";
+import { PhoneInput } from "./PhoneInput";
 import { formatEin, isValidEin } from "./passwordPolicy";
+import { isSavedPhone, phoneRule } from "./phone";
 import { canReadPrivateDetails } from "./privateDetails";
 import { COUNTRY_OPTIONS, US_STATE_OPTIONS } from "./localeOptions";
 import { StoredDocumentList } from "./StoredDocuments";
 import { uploadSizeError } from "./uploadLimits";
 import { workerLabel } from "./workerLabel";
 
-const phone = z.string().regex(/^\+[1-9]\d{7,14}$/, "Use E.164 format").or(z.literal(""));
-const requiredPhone = z.string().regex(/^\+[1-9]\d{7,14}$/, "Use E.164 format");
+const phone = z
+  .string()
+  .refine((value) => !value || isSavedPhone(value), "Use a valid phone number for the selected country")
+  .or(z.literal(""));
+const requiredPhone = z
+  .string()
+  .refine((value) => isSavedPhone(value), "Use a valid phone number for the selected country");
 const optionalEmail = z.email().or(z.literal(""));
 const optionalUrl = z.url("Enter a complete URL").or(z.literal(""));
 const code = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{1,29}$/, "Use 2–30 letters, numbers, _ or -");
@@ -92,9 +99,18 @@ const contactShape = {
   primary_contact_phone: requiredPhone,
 };
 
+const optionalClientContactShape = {
+  primary_contact_name: z
+    .string()
+    .refine((value) => !value.trim() || value.trim().length >= 2, "Use at least 2 characters"),
+  primary_contact_title: z.string(),
+  primary_contact_email: z.email("Enter a valid email").or(z.literal("")),
+  primary_contact_phone: phone,
+};
+
 const clientSchema = z.object({
   code,
-  legal_name: z.string().min(2),
+  legal_name: z.string().min(2, "Legal name is required"),
   display_name: z.string().min(2).or(z.literal("")),
   status: z.enum(["ACTIVE", "INACTIVE"]),
   industry: z.string(),
@@ -103,7 +119,7 @@ const clientSchema = z.object({
     .string()
     .refine((value) => !value.trim() || isValidEin(value), "Enter EIN as XX-XXXXXXX"),
   ...addressShape,
-  ...contactShape,
+  ...optionalClientContactShape,
   billing_contact_name: z.string(),
   billing_contact_email: z.email().or(z.literal("")),
   notes: z.string().max(4000),
@@ -159,28 +175,11 @@ const vendorSchema = z
     website: optionalUrl,
     ...addressShape,
     ...contactShape,
-    technical_contact_name: z.string(),
-    technical_contact_email: optionalEmail,
-    technical_contact_phone: phone,
-    support_timezone: z.string(),
-    support_hours: z.string(),
-    support_email: optionalEmail,
-    support_phone: phone,
-    support_portal_url: optionalUrl,
     escalation_contact_name: z.string(),
     escalation_contact_email: optionalEmail,
     escalation_contact_phone: phone,
-    contract_start_date: z.string().optional().or(z.literal("")),
-    contract_end_date: z.string().optional().or(z.literal("")),
     notes: z.string().max(4000),
-  })
-  .refine(
-    (value) =>
-      !value.contract_start_date ||
-      !value.contract_end_date ||
-      value.contract_end_date >= value.contract_start_date,
-    { message: "Contract end cannot precede start", path: ["contract_end_date"] },
-  );
+  });
 
 const projectSchema = z
   .object({
@@ -320,19 +319,9 @@ function vendorToForm(item: Vendor): VendorForm {
     primary_contact_title: blank(item.primary_contact_title),
     primary_contact_email: blank(item.primary_contact_email),
     primary_contact_phone: blank(item.primary_contact_phone),
-    technical_contact_name: blank(item.technical_contact_name),
-    technical_contact_email: blank(item.technical_contact_email),
-    technical_contact_phone: blank(item.technical_contact_phone),
-    support_timezone: blank(item.support_timezone) || "America/New_York",
-    support_hours: blank(item.support_hours),
-    support_email: blank(item.support_email),
-    support_phone: blank(item.support_phone),
-    support_portal_url: blank(item.support_portal_url),
     escalation_contact_name: blank(item.escalation_contact_name),
     escalation_contact_email: blank(item.escalation_contact_email),
     escalation_contact_phone: blank(item.escalation_contact_phone),
-    contract_start_date: dateInput(item.contract_start_date),
-    contract_end_date: dateInput(item.contract_end_date),
     notes: blank(item.notes),
   };
 }
@@ -358,21 +347,74 @@ function projectToForm(item: Project): ProjectForm {
   };
 }
 
+function fieldRule(label: string, rule?: string): string {
+  if (rule) return rule;
+  const plain = label.replace(/\s*\*$/, "").replace(/\s*\(optional\)$/i, "");
+  if (/email/i.test(plain)) return "Enter a valid email address.";
+  if (/phone/i.test(plain)) return phoneRule();
+  if (/website|url/i.test(plain)) return "Enter a complete URL, including https://.";
+  if (/ein|tax id/i.test(plain)) return "Enter EIN as XX-XXXXXXX, or leave blank.";
+  if (/\*$/.test(label)) return `${plain} is required.`;
+  return `Leave ${plain} blank or enter a valid value.`;
+}
+
 function Field({
   label,
   error,
+  rule,
   children,
 }: {
   label: string;
   error?: string;
+  rule?: string;
   children: ReactNode;
 }) {
+  const [focused, setFocused] = useState(false);
+  const [left, setLeft] = useState(false);
   return (
-    <label className="field">
+    <label
+      className="field"
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setFocused(false);
+          setLeft(true);
+        }
+      }}
+    >
       <span>{label}</span>
       {children}
-      {error && <small role="alert">{error}</small>}
+      {focused && <small className="field-hint">{fieldRule(label, rule)}</small>}
+      {!focused && (left || error) && error && <small role="alert">{error}</small>}
     </label>
+  );
+}
+
+function BoundPhoneField({
+  label,
+  error,
+  value,
+  onChange,
+  onBlur,
+  testId,
+}: {
+  label: string;
+  error?: string;
+  value: string;
+  onChange: (value: string) => void;
+  onBlur?: () => void;
+  testId?: string;
+}) {
+  return (
+    <Field label={label} error={error} rule={phoneRule()}>
+      <PhoneInput
+        label={label.replace(/\s*\*$/, "").replace(/\s*\(optional\)$/i, "")}
+        value={value}
+        onChange={onChange}
+        onBlur={onBlur}
+        testId={testId}
+      />
+    </Field>
   );
 }
 
@@ -541,6 +583,7 @@ export function ClientsPage() {
   const form = useForm<ClientForm>({
     resolver: zodResolver(clientSchema),
     defaultValues: clientFormDefaults,
+    mode: "onBlur",
   });
   const clientCountry = useWatch({ control: form.control, name: "country" }) || "US";
   const clientRegion = useWatch({ control: form.control, name: "region" }) || "";
@@ -657,8 +700,9 @@ export function ClientsPage() {
             <input {...form.register("postal_code")} data-testid="client-postal-code" />
           </Field>
           <Field
-            label="Primary contact name *"
+            label="Primary contact name (optional)"
             error={form.formState.errors.primary_contact_name?.message}
+            rule="Leave blank or enter at least 2 characters."
           >
             <input {...form.register("primary_contact_name")} data-testid="client-primary-name" />
           </Field>
@@ -666,8 +710,9 @@ export function ClientsPage() {
             <input {...form.register("primary_contact_title")} />
           </Field>
           <Field
-            label="Primary contact email *"
+            label="Primary contact email (optional)"
             error={form.formState.errors.primary_contact_email?.message}
+            rule="Leave blank or enter a valid email address."
           >
             <input
               {...form.register("primary_contact_email")}
@@ -675,12 +720,20 @@ export function ClientsPage() {
               data-testid="client-primary-email"
             />
           </Field>
-          <Field
-            label="Primary contact phone *"
-            error={form.formState.errors.primary_contact_phone?.message}
-          >
-            <input {...form.register("primary_contact_phone")} data-testid="client-primary-phone" />
-          </Field>
+          <Controller
+            name="primary_contact_phone"
+            control={form.control}
+            render={({ field }) => (
+              <BoundPhoneField
+                label="Primary contact phone (optional)"
+                error={form.formState.errors.primary_contact_phone?.message}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                testId="client-primary-phone"
+              />
+            )}
+          />
           <Field label="Billing contact name (optional)">
             <input {...form.register("billing_contact_name")} />
           </Field>
@@ -828,6 +881,7 @@ export function ImplementationsPage() {
   const form = useForm<ImplementationForm>({
     resolver: zodResolver(implementationSchema),
     defaultValues: implementationFormDefaults,
+    mode: "onBlur",
   });
   const implementationCountry = useWatch({ control: form.control, name: "country" }) || "US";
   const implementationRegion = useWatch({ control: form.control, name: "region" }) || "";
@@ -972,12 +1026,20 @@ export function ImplementationsPage() {
               data-testid="impl-primary-email"
             />
           </Field>
-          <Field
-            label="Primary contact phone *"
-            error={form.formState.errors.primary_contact_phone?.message}
-          >
-            <input {...form.register("primary_contact_phone")} data-testid="impl-primary-phone" />
-          </Field>
+          <Controller
+            name="primary_contact_phone"
+            control={form.control}
+            render={({ field }) => (
+              <BoundPhoneField
+                label="Primary contact phone *"
+                error={form.formState.errors.primary_contact_phone?.message}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                testId="impl-primary-phone"
+              />
+            )}
+          />
           <Field label="Description (optional)" error={form.formState.errors.description?.message}>
             <textarea {...form.register("description")} />
           </Field>
@@ -1005,9 +1067,19 @@ export function ImplementationsPage() {
           <Field label="Project manager email (optional)">
             <input {...form.register("project_manager_email")} type="email" data-testid="impl-pm-email" />
           </Field>
-          <Field label="Project manager phone (optional)">
-            <input {...form.register("project_manager_phone")} />
-          </Field>
+          <Controller
+            name="project_manager_phone"
+            control={form.control}
+            render={({ field }) => (
+              <BoundPhoneField
+                label="Project manager phone (optional)"
+                error={form.formState.errors.project_manager_phone?.message}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
           <Field label="Support model (optional)">
             <input {...form.register("support_model")} />
           </Field>
@@ -1020,9 +1092,19 @@ export function ImplementationsPage() {
           <Field label="Support email (optional)">
             <input {...form.register("support_email")} type="email" data-testid="impl-support-email" />
           </Field>
-          <Field label="Support phone (optional)">
-            <input {...form.register("support_phone")} />
-          </Field>
+          <Controller
+            name="support_phone"
+            control={form.control}
+            render={({ field }) => (
+              <BoundPhoneField
+                label="Support phone (optional)"
+                error={form.formState.errors.support_phone?.message}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
           <Field label="Escalation contact name (optional)">
             <input {...form.register("escalation_contact_name")} />
           </Field>
@@ -1033,9 +1115,19 @@ export function ImplementationsPage() {
               data-testid="impl-escalation-email"
             />
           </Field>
-          <Field label="Escalation contact phone (optional)">
-            <input {...form.register("escalation_contact_phone")} />
-          </Field>
+          <Controller
+            name="escalation_contact_phone"
+            control={form.control}
+            render={({ field }) => (
+              <BoundPhoneField
+                label="Escalation contact phone (optional)"
+                error={form.formState.errors.escalation_contact_phone?.message}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
         </EnrichDetails>
         {form.formState.isSubmitted && Object.keys(form.formState.errors).length > 0 && (
           <p className="error form-span" role="alert">
@@ -1125,19 +1217,9 @@ const vendorFormDefaults: Partial<VendorForm> = {
   primary_contact_title: "",
   primary_contact_email: "",
   primary_contact_phone: "",
-  technical_contact_name: "",
-  technical_contact_email: "",
-  technical_contact_phone: "",
-  support_timezone: "America/New_York",
-  support_hours: "Monday-Friday 09:00-17:00 ET",
-  support_email: "",
-  support_phone: "",
-  support_portal_url: "",
   escalation_contact_name: "",
   escalation_contact_email: "",
   escalation_contact_phone: "",
-  contract_start_date: "",
-  contract_end_date: "",
   notes: "",
 };
 
@@ -1147,8 +1229,6 @@ function buildVendorPayload(value: VendorForm) {
     client_id: value.client_id || null,
     // Chain FK still needs matching client when an implementation is linked.
     implementation_id: value.client_id ? value.implementation_id || null : null,
-    contract_start_date: value.contract_start_date || null,
-    contract_end_date: value.contract_end_date || null,
   };
 }
 
@@ -1166,6 +1246,7 @@ export function VendorsPage() {
   const form = useForm<VendorForm>({
     resolver: zodResolver(vendorSchema),
     defaultValues: vendorFormDefaults,
+    mode: "onBlur",
   });
   const selectedClient = useWatch({ control: form.control, name: "client_id" });
   const vendorCountry = useWatch({ control: form.control, name: "country" }) || "US";
@@ -1294,7 +1375,7 @@ export function VendorsPage() {
         </Field>
         <EnrichDetails
           open
-          summary="More details (address, contacts, service, support)"
+          summary="More details (address, contacts)"
         >
           <Field label="Trading name (optional)">
             <input {...form.register("trading_name")} data-testid="vendor-trading-name" />
@@ -1351,73 +1432,39 @@ export function VendorsPage() {
               data-testid="vendor-primary-email"
             />
           </Field>
-          <Field
-            label="Primary contact phone *"
-            error={form.formState.errors.primary_contact_phone?.message}
-          >
-            <input {...form.register("primary_contact_phone")} data-testid="vendor-primary-phone" />
-          </Field>
-          <Field label="Technical contact name (optional)">
-            <input {...form.register("technical_contact_name")} data-testid="vendor-technical-name" />
-          </Field>
-          <Field label="Technical contact email (optional)">
-            <input
-              {...form.register("technical_contact_email")}
-              type="email"
-              data-testid="vendor-technical-email"
-            />
-          </Field>
-          <Field label="Technical contact phone (optional)">
-            <input {...form.register("technical_contact_phone")} />
-          </Field>
-          <Field label="Support timezone (optional)">
-            <input {...form.register("support_timezone")} data-testid="vendor-support-timezone" />
-          </Field>
-          <Field label="Support hours">
-            <input {...form.register("support_hours")} />
-          </Field>
-          <Field label="Support email">
-            <input {...form.register("support_email")} type="email" />
-          </Field>
-          <Field label="Support phone">
-            <input {...form.register("support_phone")} />
-          </Field>
-          <Field
-            label="Support portal URL (optional)"
-            error={form.formState.errors.support_portal_url?.message}
-          >
-            <input
-              {...form.register("support_portal_url")}
-              type="url"
-              data-testid="vendor-support-portal"
-            />
-          </Field>
+          <Controller
+            name="primary_contact_phone"
+            control={form.control}
+            render={({ field }) => (
+              <BoundPhoneField
+                label="Primary contact phone *"
+                error={form.formState.errors.primary_contact_phone?.message}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                testId="vendor-primary-phone"
+              />
+            )}
+          />
           <Field label="Escalation contact name">
             <input {...form.register("escalation_contact_name")} />
           </Field>
           <Field label="Escalation contact email">
             <input {...form.register("escalation_contact_email")} type="email" />
           </Field>
-          <Field label="Escalation contact phone">
-            <input {...form.register("escalation_contact_phone")} />
-          </Field>
-          <Field label="Contract start (optional)">
-            <input
-              {...form.register("contract_start_date")}
-              type="date"
-              data-testid="vendor-contract-start"
-            />
-          </Field>
-          <Field
-            label="Contract end (optional)"
-            error={form.formState.errors.contract_end_date?.message}
-          >
-            <input
-              {...form.register("contract_end_date")}
-              type="date"
-              data-testid="vendor-contract-end"
-            />
-          </Field>
+          <Controller
+            name="escalation_contact_phone"
+            control={form.control}
+            render={({ field }) => (
+              <BoundPhoneField
+                label="Escalation contact phone"
+                error={form.formState.errors.escalation_contact_phone?.message}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
           <Field label="Notes">
             <textarea {...form.register("notes")} />
           </Field>
@@ -1681,6 +1728,7 @@ export function MappingPage() {
   });
   const projectForm = useForm<ProjectForm>({
     resolver: zodResolver(projectSchema),
+    mode: "onBlur",
     defaultValues: {
       client_id: "",
       implementation_id: "",
@@ -2907,9 +2955,19 @@ export function MappingPage() {
           <Field label="Project manager email">
             <input {...projectForm.register("manager_email")} type="email" />
           </Field>
-          <Field label="Project manager phone">
-            <input {...projectForm.register("manager_phone")} />
-          </Field>
+          <Controller
+            name="manager_phone"
+            control={projectForm.control}
+            render={({ field }) => (
+              <BoundPhoneField
+                label="Project manager phone"
+                error={projectForm.formState.errors.manager_phone?.message}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
           </div>
         </section>
         {projectMutation.error && (

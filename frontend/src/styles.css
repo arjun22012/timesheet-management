@@ -3318,6 +3318,22 @@ a.staff-user:hover .staff-user-name {
   font-weight: 500;
   line-height: 1.4;
 }
+.phone-input {
+  display: grid;
+  grid-template-columns: minmax(9.5rem, 13rem) minmax(0, 1fr);
+  gap: 0.5rem;
+  width: 100%;
+}
+.phone-input select,
+.phone-input input {
+  min-width: 0;
+  width: 100%;
+}
+@media (max-width: 480px) {
+  .phone-input {
+    grid-template-columns: 1fr;
+  }
+}
 .field-errors {
   display: grid;
   gap: 0.3rem;

@@ -11,7 +11,8 @@ PHONE_PATTERN = re.compile(r"^\+[1-9]\d{7,14}$")
 CODE_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9_-]{1,29}$")
 URL_PATTERN = re.compile(r"^https?://[^\s]+$")
 
-# Country may default to US. Address and primary contact are required on create.
+# Country may default to US. Address is required on create.
+# Client primary contact is optional. Vendor and implementation primary contact stay required.
 USA_COUNTRY = "US"
 USA_TIMEZONE = "America/New_York"
 DRAFT_CONTACT_NAME = "Primary contact"
@@ -20,12 +21,15 @@ DRAFT_INDUSTRY = "Professional Services"
 DRAFT_DESCRIPTION = "Draft — enrich later"
 DRAFT_TECH = ["TBD"]
 DRAFT_SUPPORT_HOURS = "Monday-Friday 09:00-17:00 ET"
-REQUIRED_PARTY_FIELDS = (
+REQUIRED_ADDRESS_FIELDS = (
     "address_line1",
     "city",
     "region",
     "postal_code",
     "country",
+)
+REQUIRED_PARTY_FIELDS = (
+    *REQUIRED_ADDRESS_FIELDS,
     "primary_contact_name",
     "primary_contact_email",
     "primary_contact_phone",
@@ -73,13 +77,15 @@ class AddressFields(OperationalBase):
         return value.upper()
 
 
-def reject_blank_required_party_fields(model: BaseModel) -> None:
-    for name in REQUIRED_PARTY_FIELDS:
+def reject_blank_required_party_fields(
+    model: BaseModel, names: tuple[str, ...] = REQUIRED_PARTY_FIELDS
+) -> None:
+    for name in names:
         if name in model.model_fields_set and not getattr(model, name):
             raise ValueError(f"{name} is required")
 
 
-class ClientCreate(AddressFields, ContactFields):
+class ClientCreate(AddressFields):
     code: str = Field(min_length=2, max_length=30)
     legal_name: str = Field(min_length=2, max_length=200)
     display_name: str | None = Field(default=None, min_length=2, max_length=200)
@@ -87,6 +93,10 @@ class ClientCreate(AddressFields, ContactFields):
     industry: str | None = Field(default=DRAFT_INDUSTRY, min_length=2, max_length=100)
     website: str | None = Field(default=None, max_length=500)
     tax_identifier: str | None = Field(default=None, max_length=100)
+    primary_contact_name: str | None = Field(default=None, max_length=160)
+    primary_contact_title: str | None = Field(default=None, max_length=120)
+    primary_contact_email: str | None = Field(default=None, max_length=320)
+    primary_contact_phone: str | None = Field(default=None, max_length=20)
     billing_contact_name: str | None = Field(default=None, max_length=160)
 
     @field_validator("tax_identifier", mode="before")
@@ -119,12 +129,40 @@ class ClientCreate(AddressFields, ContactFields):
             raise ValueError("website must be an http or https URL")
         return value
 
+    @field_validator("primary_contact_name")
+    @classmethod
+    def validate_optional_contact_name(cls, value: str | None) -> str | None:
+        if value and len(value) < 2:
+            raise ValueError("primary contact name must contain at least 2 characters")
+        return value
+
+    @field_validator("primary_contact_email")
+    @classmethod
+    def validate_optional_contact_email(cls, value: str | None) -> str | None:
+        if not value:
+            return value
+        if "@" not in value or value.startswith("@") or value.endswith("@"):
+            raise ValueError("primary contact email must be a valid email")
+        return value
+
+    @field_validator("primary_contact_phone")
+    @classmethod
+    def validate_primary_phone(cls, value: str | None) -> str | None:
+        if value and not PHONE_PATTERN.fullmatch(value):
+            raise ValueError("phone must use E.164 format, for example +12025550100")
+        return value
+
     @model_validator(mode="after")
     def default_display_name(self) -> "ClientCreate":
         if not self.display_name:
             self.display_name = self.legal_name
         if not self.industry:
             self.industry = DRAFT_INDUSTRY
+        # Name and email columns stay NOT NULL; store a blank contact as "".
+        if not self.primary_contact_name:
+            self.primary_contact_name = ""
+        if not self.primary_contact_email:
+            self.primary_contact_email = ""
         return self
 
 
@@ -139,7 +177,25 @@ class ClientRead(ClientCreate):
     display_name: str = Field(min_length=2, max_length=200)
     tax_identifier: str | None = Field(default=None, max_length=100)
     region: str | None = Field(default=None, max_length=120)
+    primary_contact_name: str | None = Field(default="", max_length=160)
+    primary_contact_email: str | None = Field(default="", max_length=320)
     primary_contact_phone: str | None = Field(default=None, max_length=20)
+
+    @field_validator("primary_contact_name", "primary_contact_email", mode="before")
+    @classmethod
+    def keep_blank_optional_contact(cls, value: object) -> object:
+        # Reads keep a stored blank contact; OperationalBase would turn "" into None.
+        if value is None:
+            return ""
+        return value
+
+    @model_validator(mode="after")
+    def restore_blank_optional_contact(self) -> "ClientRead":
+        if self.primary_contact_name is None:
+            self.primary_contact_name = ""
+        if self.primary_contact_email is None:
+            self.primary_contact_email = ""
+        return self
 
     @field_validator("tax_identifier", mode="before")
     @classmethod
@@ -187,9 +243,9 @@ class ClientUpdate(OperationalBase):
     region: str | None = Field(default=None, max_length=120)
     postal_code: str | None = Field(default=None, min_length=2, max_length=30)
     country: str | None = Field(default=None, pattern=r"^[A-Za-z]{2}$")
-    primary_contact_name: str | None = Field(default=None, min_length=2, max_length=160)
+    primary_contact_name: str | None = Field(default=None, max_length=160)
     primary_contact_title: str | None = Field(default=None, max_length=120)
-    primary_contact_email: EmailStr | None = None
+    primary_contact_email: str | None = Field(default=None, max_length=320)
     primary_contact_phone: str | None = Field(default=None, max_length=20)
     billing_contact_name: str | None = Field(default=None, max_length=160)
     billing_contact_email: EmailStr | None = None
@@ -204,6 +260,22 @@ class ClientUpdate(OperationalBase):
         if not CODE_PATTERN.fullmatch(normalized):
             raise ValueError("code must contain only letters, numbers, underscores, or hyphens")
         return normalized
+
+    @field_validator("primary_contact_name")
+    @classmethod
+    def validate_optional_contact_name(cls, value: str | None) -> str | None:
+        if value and len(value) < 2:
+            raise ValueError("primary contact name must contain at least 2 characters")
+        return value
+
+    @field_validator("primary_contact_email")
+    @classmethod
+    def validate_optional_contact_email(cls, value: str | None) -> str | None:
+        if not value:
+            return value
+        if "@" not in value or value.startswith("@") or value.endswith("@"):
+            raise ValueError("primary contact email must be a valid email")
+        return value
 
     @field_validator("website")
     @classmethod
@@ -226,7 +298,7 @@ class ClientUpdate(OperationalBase):
 
     @model_validator(mode="after")
     def require_sent_party_fields(self) -> "ClientUpdate":
-        reject_blank_required_party_fields(self)
+        reject_blank_required_party_fields(self, REQUIRED_ADDRESS_FIELDS)
         return self
 
 

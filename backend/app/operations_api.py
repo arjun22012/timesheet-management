@@ -32,9 +32,14 @@ CLIENT_NULLABLE = {
     "tax_identifier",
     "address_line2",
     "primary_contact_title",
+    "primary_contact_phone",
     "billing_contact_name",
     "billing_contact_email",
     "notes",
+}
+CLIENT_BLANKABLE = {
+    "primary_contact_name",
+    "primary_contact_email",
 }
 IMPLEMENTATION_NULLABLE = {
     "client_id",
@@ -179,6 +184,10 @@ def create_client(
         tenant_id=context.tenant.id,
         created_by=actor.user.id,
     )
+    if client.primary_contact_name is None:
+        client.primary_contact_name = ""
+    if client.primary_contact_email is None:
+        client.primary_contact_email = ""
     db.add(client)
     db.add(
         AuditEvent(
@@ -205,7 +214,9 @@ def update_client(
     require_manager(db, context.membership, "operations.clients")
     client = get_tenant_client(db, context.tenant.id, client_id)
     for name, value in payload.model_dump(exclude_unset=True).items():
-        if value is None and name not in CLIENT_NULLABLE:
+        if value is None and name in CLIENT_BLANKABLE:
+            value = ""
+        elif value is None and name not in CLIENT_NULLABLE:
             continue
         setattr(client, name, value)
     client.version += 1

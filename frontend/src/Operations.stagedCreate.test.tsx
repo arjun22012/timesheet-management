@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
 import { AuthProvider } from "./auth";
 import { clearAuthSession, setAuthSession } from "./authSession";
-import { ClientsPage, ImplementationsPage } from "./Operations";
+import { ClientsPage, ImplementationsPage, VendorsPage } from "./Operations";
 
 function testAccessToken(hoursValid = 12): string {
   const payload = btoa(
@@ -46,10 +46,19 @@ vi.mock("./api", async () => {
     }),
     updateImplementation: vi.fn(),
     deleteImplementation: vi.fn(),
+    listVendors: vi.fn().mockResolvedValue([]),
+    createVendor: vi.fn().mockResolvedValue({
+      id: "v1",
+      code: "VND1",
+      legal_name: "Vendor LLC",
+      status: "ACTIVE",
+    }),
+    updateVendor: vi.fn(),
+    deleteVendor: vi.fn(),
   };
 });
 
-function renderPage(page: "clients" | "implementations") {
+function renderPage(page: "clients" | "implementations" | "vendors") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -57,7 +66,13 @@ function renderPage(page: "clients" | "implementations") {
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
         <AuthProvider>
-          {page === "clients" ? <ClientsPage /> : <ImplementationsPage />}
+          {page === "clients" ? (
+            <ClientsPage />
+          ) : page === "vendors" ? (
+            <VendorsPage />
+          ) : (
+            <ImplementationsPage />
+          )}
         </AuthProvider>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -73,6 +88,7 @@ describe("Operations Phase C staged create", () => {
     clearAuthSession();
     vi.mocked(api.createClient).mockClear();
     vi.mocked(api.createImplementation).mockClear();
+    vi.mocked(api.createVendor).mockClear();
     setAuthSession({
       email: "ops@example.com",
       displayName: "Ops",
@@ -85,7 +101,7 @@ describe("Operations Phase C staged create", () => {
     });
   });
 
-  it("requires address and contact, defaults country to US, and leaves samples blank", async () => {
+  it("requires address, leaves client contact optional, defaults country to US, and leaves samples blank", async () => {
     renderClients();
     const addClient = await screen.findByRole("button", { name: /Add client/i });
     fireEvent.click(addClient);
@@ -107,7 +123,8 @@ describe("Operations Phase C staged create", () => {
     expect(screen.getByText("State *")).toBeVisible();
     expect(screen.getByText("Country *")).toBeVisible();
     expect(screen.getByText("ZIP code *")).toBeVisible();
-    expect(screen.getByText("Primary contact phone *")).toBeVisible();
+    expect(screen.getByText("Primary contact phone (optional)")).toBeVisible();
+    expect(screen.getByLabelText("Primary contact phone country")).toHaveValue("US");
 
     fireEvent.change(screen.getByTestId("client-code"), { target: { value: "ACME" } });
     fireEvent.change(screen.getByTestId("client-legal-name"), {
@@ -126,13 +143,6 @@ describe("Operations Phase C staged create", () => {
     fireEvent.change(screen.getByTestId("client-city"), { target: { value: "Austin" } });
     fireEvent.change(screen.getByTestId("client-region"), { target: { value: "TX" } });
     fireEvent.change(screen.getByTestId("client-postal-code"), { target: { value: "78701" } });
-    fireEvent.change(screen.getByTestId("client-primary-name"), { target: { value: "Jamie Ops" } });
-    fireEvent.change(screen.getByTestId("client-primary-email"), {
-      target: { value: "jamie@example.com" },
-    });
-    fireEvent.change(screen.getByTestId("client-primary-phone"), {
-      target: { value: "+15125550100" },
-    });
     fireEvent.click(screen.getByTestId("client-submit"));
 
     await waitFor(() => {
@@ -147,9 +157,23 @@ describe("Operations Phase C staged create", () => {
     expect(payload.region).toBe("TX");
     expect(payload.postal_code).toBe("78701");
     expect(payload.industry).toBe("");
+    expect(payload.primary_contact_name).toBe("");
+    expect(payload.primary_contact_email).toBe("");
+    expect(payload.primary_contact_phone).toBe("");
     expect(screen.queryByPlaceholderText("Defaults to legal name")).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText("XX-XXXXXXX")).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText("+12025550100")).not.toBeInTheDocument();
+  });
+
+  it("shows a field rule on focus and a warning after an invalid client value", async () => {
+    renderClients();
+    fireEvent.click(await screen.findByRole("button", { name: /Add client/i }));
+    const legalName = await screen.findByTestId("client-legal-name");
+    fireEvent.focus(legalName);
+    expect(screen.getByText("Legal name is required.")).toBeVisible();
+    fireEvent.change(legalName, { target: { value: "A" } });
+    fireEvent.blur(legalName);
+    expect(await screen.findByRole("alert")).toBeVisible();
   });
 
   it("requires implementation address and contact, defaults country to US, and leaves samples blank", async () => {
@@ -215,5 +239,48 @@ describe("Operations Phase C staged create", () => {
     expect(payload.hosting_model).toBe("");
     expect(payload.data_classification).toBe("");
     expect(payload.technology_stack).toEqual([]);
+  });
+
+  it("hides vendor technical, support, and contract dates and keeps USA phone country", async () => {
+    renderPage("vendors");
+    fireEvent.click(await screen.findByRole("button", { name: /Add vendor/i }));
+    expect(await screen.findByTestId("vendor-code")).toBeVisible();
+    expect(screen.getByText(/More details \(address, contacts\)/i)).toBeVisible();
+    expect(screen.queryByText(/Technical contact/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Support timezone/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Support hours/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Support email/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Support phone/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Support portal/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Contract start/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Contract end/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Primary contact phone country")).toHaveValue("US");
+
+    fireEvent.change(screen.getByTestId("vendor-code"), { target: { value: "VND1" } });
+    fireEvent.change(screen.getByTestId("vendor-legal-name"), { target: { value: "Vendor LLC" } });
+    fireEvent.change(screen.getByTestId("vendor-address-line1"), {
+      target: { value: "10 Market Street" },
+    });
+    fireEvent.change(screen.getByTestId("vendor-city"), { target: { value: "Austin" } });
+    fireEvent.change(screen.getByTestId("vendor-region"), { target: { value: "TX" } });
+    fireEvent.change(screen.getByTestId("vendor-postal-code"), { target: { value: "78701" } });
+    fireEvent.change(screen.getByTestId("vendor-primary-name"), { target: { value: "Alex Vendor" } });
+    fireEvent.change(screen.getByTestId("vendor-primary-email"), {
+      target: { value: "alex@example.com" },
+    });
+    fireEvent.change(screen.getByTestId("vendor-primary-phone"), {
+      target: { value: "5125550100" },
+    });
+    fireEvent.click(screen.getByTestId("vendor-submit"));
+
+    await waitFor(() => {
+      expect(api.createVendor).toHaveBeenCalled();
+    });
+    const payload = vi.mocked(api.createVendor).mock.calls[0][0] as Record<string, unknown>;
+    expect(payload.primary_contact_phone).toBe("+15125550100");
+    expect(payload).not.toHaveProperty("technical_contact_name");
+    expect(payload).not.toHaveProperty("support_email");
+    expect(payload).not.toHaveProperty("contract_start_date");
+    expect(payload).not.toHaveProperty("contract_end_date");
   });
 });

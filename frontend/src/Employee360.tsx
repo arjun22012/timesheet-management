@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { useForm, useWatch, type Resolver } from "react-hook-form";
+import { Controller, useForm, useWatch, type Resolver } from "react-hook-form";
 import { Link, Navigate } from "react-router";
 import { z } from "zod";
 
@@ -24,6 +24,8 @@ import { invitationNotice } from "./invitationNotice";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { countLabel, matchesType, personType } from "./platformData";
 import { TypeFilter } from "./platformUi";
+import { PhoneInput } from "./PhoneInput";
+import { isSavedPhone } from "./phone";
 import { canReadPrivateDetails, PRIVATE_DETAILS_NOTE } from "./privateDetails";
 import {
   COMPANY_INVITE_TYPE_OPTIONS,
@@ -39,7 +41,10 @@ import {
   type FeatureTile,
 } from "./FeatureWorkspace";
 
-const phone = z.string().regex(/^\+[1-9]\d{7,14}$/, "Use E.164 format").or(z.literal(""));
+const phone = z
+  .string()
+  .refine((value) => !value || isSavedPhone(value), "Use a valid phone number for the selected country")
+  .or(z.literal(""));
 const workerSchema = z.object({
   employee_number: z.string().min(2),
   legal_first_name: z.string().min(1),
@@ -1066,8 +1071,19 @@ export function Employee360() {
                       <Field label="Work email" error={form.formState.errors.work_email?.message}>
                         <input {...form.register("work_email")} type="email" />
                       </Field>
-                      <Field label="Phone (E.164)" error={form.formState.errors.phone?.message}>
-                        <input {...form.register("phone")} placeholder="+12125550100" />
+                      <Field label="Phone" error={form.formState.errors.phone?.message}>
+                        <Controller
+                          name="phone"
+                          control={form.control}
+                          render={({ field }) => (
+                            <PhoneInput
+                              label="Phone"
+                              value={field.value}
+                              onChange={field.onChange}
+                              onBlur={field.onBlur}
+                            />
+                          )}
+                        />
                       </Field>
                       <Field label="Technology skills (comma-separated)">
                         <input {...form.register("technology_skills_text")} />

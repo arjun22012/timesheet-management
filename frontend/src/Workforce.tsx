@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { Navigate, NavLink, Route, Routes } from "react-router";
 import { z } from "zod";
 
@@ -47,6 +47,8 @@ import {
 } from "./FeatureWorkspace";
 import { matchesType, personType } from "./platformData";
 import { TypeFilter } from "./platformUi";
+import { PhoneInput } from "./PhoneInput";
+import { isSavedPhone } from "./phone";
 import { OpenStoredDocumentButton, StoredDocumentList } from "./StoredDocuments";
 import { uploadSizeError } from "./uploadLimits";
 import { COMPANY_LIST_TYPE_OPTIONS, workforceTypeLabel } from "./workforceTypes";
@@ -81,7 +83,10 @@ function isFormFillableKey(key: string): key is (typeof FORM_FILLABLE_KEYS)[numb
   return (FORM_FILLABLE_KEYS as readonly string[]).includes(key);
 }
 
-const phone = z.string().regex(/^\+[1-9]\d{7,14}$/, "Use E.164 format").or(z.literal(""));
+const phone = z
+  .string()
+  .refine((value) => !value || isSavedPhone(value), "Use a valid phone number for the selected country")
+  .or(z.literal(""));
 const projectSchema = z
   .object({
     client_id: z.uuid().or(z.literal("")),
@@ -923,7 +928,15 @@ function EmployeeOnboarding() {
       >
         <form
           className="form-grid"
-          onSubmit={editForm.handleSubmit((value) => updateMutation.mutate(value))}
+          onSubmit={editForm.handleSubmit((value) => {
+            if (value.phone && !isSavedPhone(value.phone) && value.phone !== (editingWorker?.phone ?? "")) {
+              editForm.setError("phone", {
+                message: "Use a valid phone number for the selected country",
+              });
+              return;
+            }
+            updateMutation.mutate(value);
+          })}
         >
           <Field label="Employee number">
             <input {...editForm.register("employee_number")} />
@@ -954,8 +967,19 @@ function EmployeeOnboarding() {
           <Field label="Work email">
             <input {...editForm.register("work_email")} type="email" />
           </Field>
-          <Field label="Phone (E.164)">
-            <input {...editForm.register("phone")} placeholder="+12025550100" />
+          <Field label="Phone" error={editForm.formState.errors.phone?.message}>
+            <Controller
+              name="phone"
+              control={editForm.control}
+              render={({ field }) => (
+                <PhoneInput
+                  label="Phone"
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                />
+              )}
+            />
           </Field>
           {updateMutation.error && (
             <p className="error" role="alert">
@@ -1448,8 +1472,19 @@ function ProjectOnboarding() {
           <Field label="Project manager email">
             <input {...form.register("manager_email")} type="email" />
           </Field>
-          <Field label="Project manager phone">
-            <input {...form.register("manager_phone")} />
+          <Field label="Project manager phone" error={form.formState.errors.manager_phone?.message}>
+            <Controller
+              name="manager_phone"
+              control={form.control}
+              render={({ field }) => (
+                <PhoneInput
+                  label="Project manager phone"
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                />
+              )}
+            />
           </Field>
         </FormSection>
 

@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
 import {
@@ -13,6 +13,8 @@ import {
 import { useAuth } from "./auth";
 import { FeatureDialog } from "./FeatureWorkspace";
 import { canReadPrivateDetails } from "./privateDetails";
+import { PhoneInput } from "./PhoneInput";
+import { isSavedPhone } from "./phone";
 import { OpenStoredDocumentButton } from "./StoredDocuments";
 
 const FORM_FILLABLE_KEYS = [
@@ -39,7 +41,10 @@ function isFormFillableKey(key: string): key is (typeof FORM_FILLABLE_KEYS)[numb
   return (FORM_FILLABLE_KEYS as readonly string[]).includes(key);
 }
 
-const phone = z.string().regex(/^\+[1-9]\d{7,14}$/, "Use E.164 format").or(z.literal(""));
+const phone = z
+  .string()
+  .refine((value) => !value || isSavedPhone(value), "Use a valid phone number for the selected country")
+  .or(z.literal(""));
 const workerSchema = z.object({
   employee_number: z.string().min(2),
   legal_first_name: z.string().min(1),
@@ -356,8 +361,19 @@ export function AddEmployeeDialog({
           <Field label="Work email">
             <input {...form.register("work_email")} type="email" data-testid="worker-email" />
           </Field>
-          <Field label="Phone (E.164)" error={form.formState.errors.phone?.message}>
-            <input {...form.register("phone")} placeholder="+12025550100" />
+          <Field label="Phone" error={form.formState.errors.phone?.message}>
+            <Controller
+              name="phone"
+              control={form.control}
+              render={({ field }) => (
+                <PhoneInput
+                  label="Phone"
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                />
+              )}
+            />
           </Field>
           <Field label="Technology skills (comma-separated)">
             <input {...form.register("technology_skills_text")} />

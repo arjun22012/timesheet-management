@@ -17,6 +17,8 @@ import { useAuth } from "./auth";
 import { getAuthSession, setAuthSession } from "./authSession";
 import { COMPANY_PEOPLE_KEY } from "./peopleScope";
 import { PRIVATE_DETAILS_NOTE } from "./privateDetails";
+import { PhoneInput } from "./PhoneInput";
+import { isBlankPhone, isSavedPhone } from "./phone";
 import { ProfileVault } from "./ProfileVault";
 import { useCompanyAlias } from "./useCompanyAlias";
 import { workforceTypeLabel } from "./workforceTypes";
@@ -90,6 +92,8 @@ export function Profile({ person }: { person?: InhouseStudent }) {
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [vaultAddOpen, setVaultAddOpen] = useState(false);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [phoneFocused, setPhoneFocused] = useState(false);
 
   const profile = useQuery({
     queryKey: profileKey,
@@ -141,6 +145,20 @@ export function Profile({ person }: { person?: InhouseStudent }) {
     event.preventDefault();
     if (!editing) return;
     setNotice(null);
+    const originalPhone = fieldValue(data?.phone);
+    const nextPhone = fieldValue(form.phone);
+    if (
+      nextPhone &&
+      nextPhone !== originalPhone &&
+      !isBlankPhone(nextPhone) &&
+      !isSavedPhone(nextPhone)
+    ) {
+      setNotice(null);
+      save.reset();
+      setPhoneError("Use a valid phone number for the selected country.");
+      return;
+    }
+    setPhoneError(null);
     if (!data?.address_hidden) {
       save.mutate(form);
       return;
@@ -285,7 +303,43 @@ export function Profile({ person }: { person?: InhouseStudent }) {
                     <dt>Work email</dt>
                     <dd>{workEmail}</dd>
                   </div>
-                  {renderField("Phone", "phone")}
+                  {editing ? (
+                    <label
+                      className="field"
+                      onFocus={() => setPhoneFocused(true)}
+                      onBlur={(event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                          setPhoneFocused(false);
+                          const nextPhone = fieldValue(form.phone);
+                          const originalPhone = fieldValue(data?.phone);
+                          if (
+                            nextPhone &&
+                            nextPhone !== originalPhone &&
+                            !isSavedPhone(nextPhone)
+                          ) {
+                            setPhoneError("Use a valid phone number for the selected country.");
+                          } else {
+                            setPhoneError(null);
+                          }
+                        }
+                      }}
+                    >
+                      <span>Phone</span>
+                      <PhoneInput
+                        label="Phone"
+                        value={form.phone ?? ""}
+                        onChange={(value) => setField("phone", value)}
+                      />
+                      {phoneFocused && (
+                        <small className="field-hint">
+                          Choose a country and enter a phone number in that country's format.
+                        </small>
+                      )}
+                      {!phoneFocused && phoneError && <small role="alert">{phoneError}</small>}
+                    </label>
+                  ) : (
+                    renderField("Phone", "phone")
+                  )}
                 </div>
               </section>
 
