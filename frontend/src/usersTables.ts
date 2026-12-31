@@ -9,12 +9,6 @@ export const SHARED_KIND_OPTIONS = [
 
 export type SharedKind = (typeof SHARED_KIND_OPTIONS)[number]["value"];
 
-export const HR_ROLE_OPTIONS = [
-  { value: "COMPANY_ADMIN", label: "Company admin" },
-  { value: "HR", label: "HR" },
-  { value: "OFFICE", label: "Other office" },
-] as const;
-
 export const HR_STATUS_OPTIONS = [
   { value: "ACTIVE", label: "Active" },
   { value: "INVITED", label: "Pending invitation" },
@@ -91,11 +85,33 @@ export function matchesSharedKind(member: SignIn, kind: string): boolean {
   return !kind || sharedKind(member) === kind;
 }
 
-export function matchesHrRole(member: SignIn, role: string): boolean {
-  return !role || hrRoleKind(member) === role;
-}
-
 export function matchesHrStatus(member: SignIn, status: string): boolean {
   if (!status) return true;
   return (member.status || "").toUpperCase() === status;
+}
+
+export function matchesUsersRole(member: SignIn, role: string): boolean {
+  return !role || roleCode(member) === role.trim().toUpperCase();
+}
+
+export function usersRoleOptions(
+  members: SignIn[],
+  roles?: Array<{ code: string; display_name: string; is_active: boolean }>,
+): Array<{ value: string; label: string }> {
+  const options = new Map<string, string>();
+  for (const role of roles ?? []) {
+    if (!role.is_active) continue;
+    const code = role.code.trim().toUpperCase();
+    if (!code) continue;
+    options.set(code, role.display_name || code);
+  }
+  for (const member of members) {
+    if (usersTableOf(member) === null) continue;
+    const code = roleCode(member);
+    if (!code || options.has(code)) continue;
+    options.set(code, member.role_label || member.role || code);
+  }
+  return [...options.entries()]
+    .sort((left, right) => left[1].localeCompare(right[1], "en-US", { sensitivity: "base" }))
+    .map(([value, label]) => ({ value, label }));
 }

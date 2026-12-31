@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Controller, useForm, useWatch, type Resolver } from "react-hook-form";
-import { Link, Navigate } from "react-router";
+import { Link, Navigate, useLocation } from "react-router";
 import { z } from "zod";
 
 import {
@@ -19,7 +19,7 @@ import {
 } from "./api";
 import { AddEmployeeDialog } from "./AddEmployeeDialog";
 import { useAuth } from "./auth";
-import { permissionsForSession } from "./authSession";
+import { permissionsForSession, sessionHasPermission } from "./authSession";
 import { invitationNotice } from "./invitationNotice";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { countLabel, matchesType, personType } from "./platformData";
@@ -305,6 +305,7 @@ function mergePeople(staff: StaffMember[] | undefined, workers: Worker[] | undef
 
 export function Employee360() {
   const { session } = useAuth();
+  const location = useLocation();
   const email = session?.email ?? "";
   const queryClient = useQueryClient();
   const granted = permissionsForSession(session);
@@ -667,6 +668,11 @@ export function Employee360() {
     <section className="page-stack">
       <div className="page-heading">
         <h1>Employee 360</h1>
+        {location.pathname.startsWith("/staff") && sessionHasPermission(session, "users.manage") && (
+          <p>
+            <Link to="/staff">Back to Users</Link>
+          </p>
+        )}
       </div>
 
       <FeatureHub

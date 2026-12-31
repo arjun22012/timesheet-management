@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   hrRoleKind,
   matchesSharedKind,
+  matchesUsersRole,
   sharedKind,
+  usersRoleOptions,
   usersTableOf,
 } from "./usersTables";
 
@@ -50,5 +52,26 @@ describe("Users tables", () => {
     expect(usersTableOf(person("ACCOUNTANT", "CLIENT", "Accountant", ["accounts.read"]))).toBe("hr");
     expect(usersTableOf(person("OPERATIONS_MANAGER", "CLIENT", "Operations Manager", []))).toBe("hr");
     expect(hrRoleKind(person("OPERATIONS_MANAGER", "CLIENT", "Operations Manager", []))).toBe("OFFICE");
+  });
+
+  it("lists company roles, including custom roles, for the Users filter", () => {
+    const options = usersRoleOptions(
+      [person("ACCOUNTANT", "CLIENT", "Accountant", ["accounts.read"])],
+      [
+        { code: "COMPANY_ADMIN", display_name: "Company admin", is_active: true },
+        { code: "ACCOUNTANT", display_name: "Accountant", is_active: true },
+        { code: "PAYROLL_LEAD", display_name: "Payroll lead", is_active: true },
+        { code: "OLD_ROLE", display_name: "Old role", is_active: false },
+      ],
+    );
+    expect(options.map((option) => option.value)).toEqual([
+      "ACCOUNTANT",
+      "COMPANY_ADMIN",
+      "PAYROLL_LEAD",
+    ]);
+    expect(matchesUsersRole(person("ACCOUNTANT", "CLIENT", "Accountant"), "ACCOUNTANT")).toBe(true);
+    expect(matchesUsersRole(person("ACCOUNTANT", "CLIENT", "Accountant"), "COMPANY_ADMIN")).toBe(
+      false,
+    );
   });
 });

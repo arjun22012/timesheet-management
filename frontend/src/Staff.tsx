@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 import {
   createTenantRole,
@@ -22,13 +22,13 @@ import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { countLabel } from "./platformData";
 import { FilterBar, FilterSelect } from "./platformUi";
 import {
-  HR_ROLE_OPTIONS,
   HR_STATUS_OPTIONS,
-  matchesHrRole,
   matchesHrStatus,
   matchesSharedKind,
+  matchesUsersRole,
   SHARED_KIND_OPTIONS,
   sharedKind,
+  usersRoleOptions,
   usersTableOf,
 } from "./usersTables";
 import { COMPANY_INVITE_TYPE_OPTIONS, showsWorkforceType } from "./workforceTypes";
@@ -122,6 +122,7 @@ type InviteMethod = "password" | "invite";
 
 export function Staff() {
   const { session } = useAuth();
+  const navigate = useNavigate();
   const email = session?.email ?? "";
   const queryClient = useQueryClient();
   const [displayName, setDisplayName] = useState("");
@@ -135,7 +136,7 @@ export function Staff() {
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [lastInviteEmail, setLastInviteEmail] = useState<string | null>(null);
   const [sharedKindFilter, setSharedKindFilter] = useState("");
-  const [hrRoleFilter, setHrRoleFilter] = useState("");
+  const [usersRoleFilter, setUsersRoleFilter] = useState("");
   const [hrStatusFilter, setHrStatusFilter] = useState("");
   const [editing, setEditing] = useState<StaffMember | null>(null);
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
@@ -158,8 +159,6 @@ export function Staff() {
     display_name: string;
   } | null>(null);
 
-  const needRoles =
-    activeFeature === "matrix" || activeFeature === "invite" || activeFeature === "edit";
   const needCatalog = activeFeature === "matrix";
 
   const staff = useQuery({
@@ -171,7 +170,7 @@ export function Staff() {
   const roles = useQuery({
     queryKey: ["tenant-roles", email, session?.tenantSlug],
     queryFn: () => listTenantRoles(email),
-    enabled: Boolean(email && session?.tenantSlug) && needRoles,
+    enabled: Boolean(email && session?.tenantSlug),
   });
 
   const catalog = useQuery({
@@ -181,14 +180,25 @@ export function Staff() {
   });
 
   const options = roleOptions(roles.data);
-  const hrRows = (staff.data ?? []).filter(
+  const usersRows = useMemo(
+    () => (staff.data ?? []).filter((member) => usersTableOf(member) !== null),
+    [staff.data],
+  );
+  const roleFilterOptions = useMemo(
+    () => usersRoleOptions(usersRows, roles.data),
+    [usersRows, roles.data],
+  );
+  const hrRows = usersRows.filter(
     (member) =>
       usersTableOf(member) === "hr" &&
-      matchesHrRole(member, hrRoleFilter) &&
+      matchesUsersRole(member, usersRoleFilter) &&
       matchesHrStatus(member, hrStatusFilter),
   );
-  const sharedRows = (staff.data ?? []).filter(
-    (member) => usersTableOf(member) === "shared" && matchesSharedKind(member, sharedKindFilter),
+  const sharedRows = usersRows.filter(
+    (member) =>
+      usersTableOf(member) === "shared" &&
+      matchesUsersRole(member, usersRoleFilter) &&
+      matchesSharedKind(member, sharedKindFilter),
   );
   const catalogGroups = useMemo(
     () => groupByCategory(catalog.data ?? []),
@@ -213,6 +223,11 @@ export function Staff() {
         id: "invite",
         title: "Invite user",
         description: "Invite",
+      },
+      {
+        id: "employee-details",
+        title: "Employee details",
+        description: "Directory",
       },
     ],
     [],
@@ -548,6 +563,10 @@ export function Staff() {
             onSelect={(id) => {
               if (id === "invite") {
                 openInvite();
+                return;
+              }
+              if (id === "employee-details") {
+                navigate("/staff/employees");
                 return;
               }
               setActiveFeature(id);
@@ -1006,28 +1025,26 @@ export function Staff() {
           )}
           {staff.data && (
             <>
+              <FilterBar
+                count={countLabel(hrRows.length + sharedRows.length, "person", "people")}
+                onClear={usersRoleFilter ? () => setUsersRoleFilter("") : undefined}
+              >
+                <FilterSelect
+                  label="User role"
+                  all="All roles"
+                  value={usersRoleFilter}
+                  options={roleFilterOptions}
+                  onChange={setUsersRoleFilter}
+                />
+              </FilterBar>
               <section className="gft-surface card" aria-labelledby="hr-table-heading">
                 <div className="form-section-heading">
                   <h2 id="hr-table-heading">HR</h2>
                 </div>
                 <FilterBar
                   count={countLabel(hrRows.length, "person", "people")}
-                  onClear={
-                    hrRoleFilter || hrStatusFilter
-                      ? () => {
-                          setHrRoleFilter("");
-                          setHrStatusFilter("");
-                        }
-                      : undefined
-                  }
+                  onClear={hrStatusFilter ? () => setHrStatusFilter("") : undefined}
                 >
-                  <FilterSelect
-                    label="HR role"
-                    all="All roles"
-                    value={hrRoleFilter}
-                    options={HR_ROLE_OPTIONS}
-                    onChange={setHrRoleFilter}
-                  />
                   <FilterSelect
                     label="HR status"
                     all="All statuses"

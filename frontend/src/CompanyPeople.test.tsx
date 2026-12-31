@@ -349,18 +349,43 @@ describe("Type on every list of sign-ins", () => {
     expect(within(shared).getByText("Ina House")).toBeVisible();
     expect(within(shared).queryByText("Cli Ent")).not.toBeInTheDocument();
     expect(within(hr).getByText("Company Boss")).toBeVisible();
-    fireEvent.change(within(hr).getByLabelText("HR role"), { target: { value: "COMPANY_ADMIN" } });
+    fireEvent.change(screen.getByLabelText("User role"), { target: { value: "COMPANY_ADMIN" } });
     expect(within(hr).getByText("Company Boss")).toBeVisible();
     expect(within(hr).queryByText("Molly Money")).not.toBeInTheDocument();
+    expect(within(shared).queryByText("Ina House")).not.toBeInTheDocument();
+    expect(within(hr).getByText("COMPANY_ADMIN")).toBeVisible();
+    expect(
+      await within(screen.getByLabelText("User role")).findByRole("option", { name: "Accountant" }),
+    ).toBeVisible();
+    fireEvent.change(screen.getByLabelText("User role"), { target: { value: "ACCOUNTANT" } });
+    expect(within(hr).getByText("Molly Money")).toBeVisible();
+    expect(within(hr).queryByText("Company Boss")).not.toBeInTheDocument();
+    expect(within(hr).getByText("ACCOUNTANT")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("User role"), { target: { value: "" } });
     expect(within(shared).getByText("Ina House")).toBeVisible();
   });
 
-  it("filters Employees together with search and shows each person once", async () => {
+  it("opens Employee details from Users and keeps the employee replica", async () => {
+    api.listWorkers.mockResolvedValue([
+      worker("w1", "Cli", "Ent", "cli@one.example"),
+      worker("w2", "Rec", "Ordonly", "record@one.example"),
+    ]);
+    open("/staff");
+    fireEvent.click(await screen.findByRole("listitem", { name: "Employee details" }));
+    expect(await screen.findByRole("heading", { name: "Employee 360" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Back to Users" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Employees" })).not.toBeInTheDocument();
+    await screen.findByText("Ina House");
+    expect(screen.getByRole("button", { name: "Add employee" })).toBeVisible();
+  });
+
+  it("sends the old Employees address to the Users employee page", async () => {
     api.listWorkers.mockResolvedValue([
       worker("w1", "Cli", "Ent", "cli@one.example"),
       worker("w2", "Rec", "Ordonly", "record@one.example"),
     ]);
     open("/employees");
+    expect(await screen.findByRole("heading", { name: "Employee 360" })).toBeVisible();
     await screen.findByText("Ina House");
     expect(screen.getByRole("status")).toHaveTextContent("7 people");
     choose("Type", "CLIENT");

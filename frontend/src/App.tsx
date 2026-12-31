@@ -522,6 +522,17 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/staff/employees"
+        element={
+          <RequireAuth
+            personas={["company_admin"]}
+            roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"]}
+          >
+            <Employee360 />
+          </RequireAuth>
+        }
+      />
+      <Route
         path="/inhouse-students"
         element={
           <RequireAuth personas={["company_admin"]} roles={["COMPANY_ADMIN"]}>
@@ -560,7 +571,7 @@ function AppRoutes() {
             personas={["company_admin"]}
             roles={["COMPANY_ADMIN", "OPERATIONS_MANAGER", "COMPLIANCE_MANAGER"]}
           >
-            <Employee360 />
+            <Navigate to="/staff/employees" replace />
           </RequireAuth>
         }
       />

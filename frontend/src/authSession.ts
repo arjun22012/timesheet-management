@@ -315,13 +315,6 @@ export function navItemsForSession(session: AuthSession | null): NavItem[] {
   if (granted.has("users.manage")) {
     items.push({ to: "/staff", label: "Users" });
   }
-  if (
-    granted.has("users.manage") ||
-    granted.has("workforce.read") ||
-    granted.has("workforce.manage")
-  ) {
-    items.push({ to: "/employees", label: "Employees" });
-  }
   // Customer hover menu (left rail only): Client, Vendor, Implementation, Mapping.
   // Implementation stays nested under Customer; it is not a top-level sidebar item.
   if (granted.has("operations.clients")) {

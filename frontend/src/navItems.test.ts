@@ -24,7 +24,7 @@ describe("navItemsForSession role gates", () => {
     const paths = navItemsForSession(session("COMPANY_ADMIN")).map((item) => item.to);
     expect(paths).toContain("/staff");
     expect(paths).not.toContain("/inhouse-students");
-    expect(paths).toContain("/employees");
+    expect(paths).not.toContain("/employees");
     expect(paths).toContain("/accounts");
     expect(paths).toContain("/audit");
   });
@@ -33,7 +33,7 @@ describe("navItemsForSession role gates", () => {
     const paths = navItemsForSession(session("OPERATIONS_MANAGER")).map((item) => item.to);
     expect(paths).not.toContain("/staff");
     expect(paths).not.toContain("/inhouse-students");
-    expect(paths).toContain("/employees");
+    expect(paths).not.toContain("/employees");
     expect(paths).toContain("/accounts");
     expect(paths).toContain("/audit");
     expect(paths).toContain("/operations/clients");
@@ -55,7 +55,7 @@ describe("navItemsForSession role gates", () => {
     expect(paths).not.toContain("/staff");
     expect(paths).not.toContain("/operations/clients");
     expect(paths).not.toContain("/accounts");
-    expect(paths).toContain("/employees");
+    expect(paths).not.toContain("/employees");
     expect(paths).toContain("/workforce");
     expect(paths).not.toContain("/documents");
     expect(paths).toContain("/audit");
