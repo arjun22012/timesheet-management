@@ -22,13 +22,9 @@ import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { countLabel } from "./platformData";
 import { FilterBar, FilterSelect } from "./platformUi";
 import {
-  HR_STATUS_OPTIONS,
-  matchesHrStatus,
   matchesSharedKind,
-  matchesUsersRole,
   SHARED_KIND_OPTIONS,
   sharedKind,
-  usersRoleOptions,
   usersTableOf,
 } from "./usersTables";
 import { COMPANY_INVITE_TYPE_OPTIONS, showsWorkforceType } from "./workforceTypes";
@@ -136,8 +132,6 @@ export function Staff() {
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [lastInviteEmail, setLastInviteEmail] = useState<string | null>(null);
   const [sharedKindFilter, setSharedKindFilter] = useState("");
-  const [usersRoleFilter, setUsersRoleFilter] = useState("");
-  const [hrStatusFilter, setHrStatusFilter] = useState("");
   const [editing, setEditing] = useState<StaffMember | null>(null);
   const [activeFeature, setActiveFeature] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
@@ -184,21 +178,9 @@ export function Staff() {
     () => (staff.data ?? []).filter((member) => usersTableOf(member) !== null),
     [staff.data],
   );
-  const roleFilterOptions = useMemo(
-    () => usersRoleOptions(usersRows, roles.data),
-    [usersRows, roles.data],
-  );
-  const hrRows = usersRows.filter(
-    (member) =>
-      usersTableOf(member) === "hr" &&
-      matchesUsersRole(member, usersRoleFilter) &&
-      matchesHrStatus(member, hrStatusFilter),
-  );
+  const hrRows = usersRows.filter((member) => usersTableOf(member) === "hr");
   const sharedRows = usersRows.filter(
-    (member) =>
-      usersTableOf(member) === "shared" &&
-      matchesUsersRole(member, usersRoleFilter) &&
-      matchesSharedKind(member, sharedKindFilter),
+    (member) => usersTableOf(member) === "shared" && matchesSharedKind(member, sharedKindFilter),
   );
   const catalogGroups = useMemo(
     () => groupByCategory(catalog.data ?? []),
@@ -1025,36 +1007,12 @@ export function Staff() {
           )}
           {staff.data && (
             <>
-              <FilterBar
-                count={countLabel(hrRows.length + sharedRows.length, "person", "people")}
-                onClear={usersRoleFilter ? () => setUsersRoleFilter("") : undefined}
-              >
-                <FilterSelect
-                  label="User role"
-                  all="All roles"
-                  value={usersRoleFilter}
-                  options={roleFilterOptions}
-                  onChange={setUsersRoleFilter}
-                />
-              </FilterBar>
               <section className="gft-surface card" aria-labelledby="hr-table-heading">
                 <div className="form-section-heading">
                   <h2 id="hr-table-heading">HR</h2>
                 </div>
-                <FilterBar
-                  count={countLabel(hrRows.length, "person", "people")}
-                  onClear={hrStatusFilter ? () => setHrStatusFilter("") : undefined}
-                >
-                  <FilterSelect
-                    label="HR status"
-                    all="All statuses"
-                    value={hrStatusFilter}
-                    options={HR_STATUS_OPTIONS}
-                    onChange={setHrStatusFilter}
-                  />
-                </FilterBar>
                 {hrRows.length === 0 ? (
-                  <p className="muted">No HR person matches these filters.</p>
+                  <p className="muted">No HR people.</p>
                 ) : (
                   <div className="table-wrap">
                     <table className="data-table">

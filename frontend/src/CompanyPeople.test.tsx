@@ -341,6 +341,11 @@ describe("Type on every list of sign-ins", () => {
     await within(hr).findByText("Company Boss");
     expect(within(hr).getByText("Olive Operations")).toBeVisible();
     expect(within(hr).getByText("Molly Money")).toBeVisible();
+    expect(within(hr).getByText("Company Boss").closest("tr")).toHaveTextContent("COMPANY_ADMIN");
+    expect(within(hr).getByText("Company Boss").closest("tr")).toHaveTextContent("Active");
+    expect(within(hr).queryByLabelText("HR status")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("User role")).not.toBeInTheDocument();
+    expect(within(hr).queryByLabelText("People")).not.toBeInTheDocument();
     expect(within(shared).getByText("Ina House")).toBeVisible();
     expect(within(shared).queryByText("Olive Operations")).not.toBeInTheDocument();
     expect(within(shared).getByText("Cli Ent")).toBeVisible();
@@ -349,20 +354,16 @@ describe("Type on every list of sign-ins", () => {
     expect(within(shared).getByText("Ina House")).toBeVisible();
     expect(within(shared).queryByText("Cli Ent")).not.toBeInTheDocument();
     expect(within(hr).getByText("Company Boss")).toBeVisible();
-    fireEvent.change(screen.getByLabelText("User role"), { target: { value: "COMPANY_ADMIN" } });
-    expect(within(hr).getByText("Company Boss")).toBeVisible();
-    expect(within(hr).queryByText("Molly Money")).not.toBeInTheDocument();
-    expect(within(shared).queryByText("Ina House")).not.toBeInTheDocument();
-    expect(within(hr).getByText("COMPANY_ADMIN")).toBeVisible();
-    expect(
-      await within(screen.getByLabelText("User role")).findByRole("option", { name: "Accountant" }),
-    ).toBeVisible();
-    fireEvent.change(screen.getByLabelText("User role"), { target: { value: "ACCOUNTANT" } });
+    expect(within(hr).getByText("Olive Operations")).toBeVisible();
     expect(within(hr).getByText("Molly Money")).toBeVisible();
-    expect(within(hr).queryByText("Company Boss")).not.toBeInTheDocument();
-    expect(within(hr).getByText("ACCOUNTANT")).toBeVisible();
-    fireEvent.change(screen.getByLabelText("User role"), { target: { value: "" } });
+    fireEvent.change(within(shared).getByLabelText("People"), { target: { value: "CONSULTANT" } });
+    expect(within(shared).getByText("Cli Ent")).toBeVisible();
+    expect(within(shared).queryByText("Ina House")).not.toBeInTheDocument();
+    expect(within(hr).getByText("Company Boss")).toBeVisible();
+    expect(within(hr).getByText("Molly Money")).toBeVisible();
+    fireEvent.change(within(shared).getByLabelText("People"), { target: { value: "" } });
     expect(within(shared).getByText("Ina House")).toBeVisible();
+    expect(within(shared).getByText("Cli Ent")).toBeVisible();
   });
 
   it("opens Employee details from Users and keeps the employee replica", async () => {
