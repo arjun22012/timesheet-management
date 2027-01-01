@@ -169,7 +169,7 @@ def _vault_extension(filename: str) -> str:
 def store_vault_file(
     stream: BinaryIO,
     original_filename: str,
-    tenant_id: uuid.UUID,
+    tenant_id: uuid.UUID | None,
     membership_id: uuid.UUID,
     document_id: uuid.UUID,
     settings: Settings,
@@ -186,7 +186,8 @@ def store_vault_file(
 
     extension = _vault_extension(original_filename)
     detected_mime = sniff_mime(data) or VAULT_MIME_BY_SUFFIX.get(extension, "application/octet-stream")
-    object_key = f"vault/{tenant_id}/{membership_id}/{document_id}{extension}"
+    folder = str(tenant_id) if tenant_id is not None else "students"
+    object_key = f"vault/{folder}/{membership_id}/{document_id}{extension}"
     filename = safe_filename(original_filename, extension)
     checksum = hashlib.sha256(data).hexdigest()
 

@@ -207,7 +207,7 @@ describe("one page per superadmin address", () => {
     ["/platform/companies", "Companies", "Companies"],
     ["/platform/credentials", "Credentials", "Credentials"],
     ["/platform/applications", "Company applications", "Company applications"],
-    ["/platform/inhouse-students", "Inhouse and students", "Inhouse and students"],
+    ["/platform/inhouse-students", "Students", "Students"],
     ["/platform/timesheets", "Timesheets", "Timesheets"],
   ])("opens %s as its own page", async (path, title, menu) => {
     open(path);

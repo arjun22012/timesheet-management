@@ -11,7 +11,7 @@ from sqlalchemy import Engine
 
 from app.document_storage import XLSX_MIME
 from tests.test_excel_timesheets import _add_member, _filled_workbook
-from tests.test_platform_people import PLATFORM, _company, _invite
+from tests.test_platform_people import PLATFORM, _company, _invite, _student
 
 CONTENT = _filled_workbook()
 
@@ -64,7 +64,7 @@ def test_admin_sees_people_registered_by_either_admin(client: TestClient, engine
 
     ina = _member(client, slug, admin, "ina@own-co.example", "CONSULTANT", "INHOUSE")
     _member(client, slug, admin, "cli@own-co.example", "CONSULTANT", "CLIENT")
-    invited = _invite(client, tenant_id, "stu@own-co.example", "STUDENT")
+    invited = _student(client, "stu@own-co.example")
     assert invited.status_code == 201, invited.text
 
     people = {row["email"]: row for row in client.get(base, headers=admin).json()}
@@ -76,9 +76,8 @@ def test_admin_sees_people_registered_by_either_admin(client: TestClient, engine
     assert client.get(f"{base}/{student_id}", headers=admin).status_code == 404
 
     directory = client.get(f"/api/v1/t/{slug}/staff", headers=admin).json()
-    assert {"ina@own-co.example", "stu@own-co.example", "cli@own-co.example"} <= {
-        row["email"] for row in directory
-    }
+    assert {"ina@own-co.example", "cli@own-co.example"} <= {row["email"] for row in directory}
+    assert "stu@own-co.example" not in {row["email"] for row in directory}
 
     sheet = _upload(client, slug, "ina@own-co.example")
     person = client.get(f"{base}/{ina}", headers=admin).json()
@@ -94,7 +93,7 @@ def test_one_company_never_reaches_another(client: TestClient, engine: Engine) -
     slug_b, tenant_b, admin_b = _company(client, engine, "Beta Co", "admin@two.betaco")
     ina = _member(client, slug_a, admin_a, "ina@one.alpha", "CONSULTANT", "INHOUSE")
     bea = _member(client, slug_b, admin_b, "bea@two.betaco", "CONSULTANT", "INHOUSE")
-    invited_student = _invite(client, tenant_b, "stu@two.betaco", "STUDENT", password="ValidPass-123!")
+    invited_student = _student(client, "stu@two.betaco", password="ValidPass-123!")
     assert invited_student.status_code == 201, invited_student.text
     sheet_a = _upload(client, slug_a, "ina@one.alpha")
     sheet_b = _upload(client, slug_b, "bea@two.betaco")
@@ -120,7 +119,7 @@ def test_client_people_and_unknown_ids_are_not_found(client: TestClient, engine:
     slug, tenant_id, admin = _company(client, engine, "Type Co", "admin@type-co.example")
     cli = _member(client, slug, admin, "cli@type-co.example", "CONSULTANT", "CLIENT")
     ina = _member(client, slug, admin, "ina@type-co.example", "CONSULTANT", "INHOUSE")
-    invited = _invite(client, tenant_id, "stu@type-co.example", "STUDENT", password="ValidPass-123!")
+    invited = _student(client, "stu@type-co.example", password="ValidPass-123!")
     assert invited.status_code == 201, invited.text
     stu = invited.json()["membership_id"]
     sheet = _upload(client, slug, "ina@type-co.example")
@@ -135,9 +134,7 @@ def test_client_people_and_unknown_ids_are_not_found(client: TestClient, engine:
 def test_other_roles_are_denied(client: TestClient, engine: Engine, who: str) -> None:
     slug, tenant_id, admin = _company(client, engine, "Deny Co", "admin@deny-co.example")
     ina = _member(client, slug, admin, "inhouse@deny-co.example", "CONSULTANT", "INHOUSE")
-    invited = _invite(
-        client, tenant_id, "student@deny-co.example", "STUDENT", password="ValidPass-123!"
-    )
+    invited = _student(client, "student@deny-co.example", password="ValidPass-123!")
     assert invited.status_code == 201, invited.text
     _member(client, slug, admin, "client@deny-co.example", "CONSULTANT", "CLIENT")
     _role(client, slug, admin, "SHEETS", ["timesheets.manage", "company.read"])
@@ -152,7 +149,8 @@ def test_other_roles_are_denied(client: TestClient, engine: Engine, who: str) ->
     sheet = _upload(client, slug, "inhouse@deny-co.example")
 
     headers = {"superadmin": PLATFORM, "nobody": {}}.get(who, _as(f"{who}@deny-co.example"))
-    expected = {"superadmin": 404, "nobody": 401}.get(who, 403)
+    # A company-free student has no membership in this company, so tenant routes 404.
+    expected = {"superadmin": 404, "student": 404, "nobody": 401}.get(who, 403)
     for path in ("", f"/{ina}", f"/{ina}/timesheets/{sheet}/download"):
         response = client.get(f"/api/v1/t/{slug}/inhouse-students{path}", headers=headers)
         assert response.status_code == expected, (path, response.text)
@@ -198,8 +196,12 @@ def test_company_admin_cannot_invite_a_student(client: TestClient, engine: Engin
         },
     )
     assert refused.status_code == 422, refused.text
-    allowed = _invite(client, tenant_id, "stu@invite-co.example", "STUDENT", password="ValidPass-123!")
+    allowed = _student(client, "stu@invite-co.example", password="ValidPass-123!")
     assert allowed.status_code == 201, allowed.text
+    company_student = _invite(
+        client, tenant_id, "stu@invite-co.example", "STUDENT", password="ValidPass-123!"
+    )
+    assert company_student.status_code == 422, company_student.text
     inhouse = _member(client, slug, admin, "ina@invite-co.example", "CONSULTANT", "INHOUSE")
     assert inhouse
 

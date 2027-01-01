@@ -503,7 +503,7 @@ function CredentialRow({
   actions: SignInActions;
   onEdit: () => void;
 }) {
-  const legalName = company?.legal_name ?? row.tenant_name;
+  const legalName = company?.legal_name ?? row.tenant_name ?? "No company";
   const alias = company && company.display_name !== legalName ? company.display_name : null;
   const { resend, reset, block } = actions;
   const resending = resend.isPending && resend.variables.membership_id === row.membership_id;
@@ -518,7 +518,11 @@ function CredentialRow({
         <span className="muted">{row.email}</span>
       </td>
       <td data-label="Company">
-        <Link to={`/platform/companies?company=${row.tenant_slug}`}>{legalName}</Link>
+        {row.tenant_slug ? (
+          <Link to={`/platform/companies?company=${row.tenant_slug}`}>{legalName}</Link>
+        ) : (
+          <span>{legalName}</span>
+        )}
         {alias && <span className="muted">Alias: {alias}</span>}
         {company?.ein && <span className="muted">EIN {company.ein}</span>}
       </td>
@@ -591,7 +595,7 @@ export function PlatformCredentials() {
   const tenantBySlug = new Map((tenants.data ?? []).map((tenant) => [tenant.slug, tenant]));
   const all = credentials.data ?? [];
   const rows = all.filter((row) => {
-    const tenant = tenantBySlug.get(row.tenant_slug);
+    const tenant = row.tenant_slug ? tenantBySlug.get(row.tenant_slug) : undefined;
     return (
       (!company || row.tenant_slug === company) &&
       matchesRole(row.role, role) &&
@@ -600,7 +604,7 @@ export function PlatformCredentials() {
       [
         row.email,
         row.display_name,
-        row.tenant_name,
+        row.tenant_name ?? "",
         tenant?.legal_name ?? "",
         tenant?.ein ?? "",
         row.role,
@@ -713,7 +717,7 @@ export function PlatformCredentials() {
                 <CredentialRow
                   key={row.membership_id}
                   row={row}
-                  company={tenantBySlug.get(row.tenant_slug)}
+                  company={row.tenant_slug ? tenantBySlug.get(row.tenant_slug) : undefined}
                   actions={actions}
                   onEdit={() => {
                     setNotice(null);
@@ -741,7 +745,7 @@ export function PlatformCredentials() {
         <EditUser
           key={editing.membership_id}
           row={editing}
-          company={tenantBySlug.get(editing.tenant_slug)}
+          company={editing.tenant_slug ? tenantBySlug.get(editing.tenant_slug) : undefined}
           onClose={() => setEditing(null)}
           onDone={(result) => {
             setEditing(null);

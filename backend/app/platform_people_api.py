@@ -31,6 +31,7 @@ from app.roles import ensure_system_roles
 from app.roles_api import TenantRoleRead, role_read
 from app.security import Actor, parse_uuid, require_platform_admin
 from app.staff_api import StaffInviteRequest, StaffInviteResult, create_staff_invitation
+from app.student_invites import StudentInviteRequest, create_student_invitation
 from app.user_profile import UserProfileRead, UserProfileUpdate, read_profile, save_profile
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform people"])
@@ -49,11 +50,11 @@ def _active_tenant(db: Session, tenant_id: str) -> Tenant:
     return tenant
 
 
-def _person(db: Session, membership_id: str) -> tuple[Membership, User, Tenant]:
+def _person(db: Session, membership_id: str) -> tuple[Membership, User, Tenant | None]:
     row = db.execute(
         select(Membership, User, Tenant)
         .join(User, User.id == Membership.user_id)
-        .join(Tenant, Tenant.id == Membership.tenant_id)
+        .outerjoin(Tenant, Tenant.id == Membership.tenant_id)
         .where(
             Membership.id == parse_uuid(membership_id),
             Membership.workforce_type.in_(tuple(EXCEL_WORKFORCE_TYPES)),
@@ -62,7 +63,11 @@ def _person(db: Session, membership_id: str) -> tuple[Membership, User, Tenant]:
     if row is None:
         raise HTTPException(status_code=404, detail="Inhouse employee or student not found")
     membership, user, tenant = row
-    set_tenant_context(db, str(tenant.id))
+    kind = (membership.workforce_type or "").strip().upper()
+    if tenant is None and kind != "STUDENT":
+        raise HTTPException(status_code=404, detail="Inhouse employee or student not found")
+    if tenant is not None:
+        set_tenant_context(db, str(tenant.id))
     return membership, user, tenant
 
 
@@ -96,10 +101,29 @@ def invite_company_user(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> StaffInviteResult:
+    if (payload.workforce_type or "").strip().upper() == "STUDENT":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Student invites do not use a company",
+        )
     tenant = _active_tenant(db, tenant_id)
     return create_staff_invitation(
         db, tenant=tenant, actor=actor, payload=payload, settings=settings
     )
+
+
+@router.post(
+    "/students/invitations",
+    response_model=StaffInviteResult,
+    status_code=status.HTTP_201_CREATED,
+)
+def invite_student(
+    payload: StudentInviteRequest,
+    actor: Actor = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> StaffInviteResult:
+    return create_student_invitation(db, actor=actor, payload=payload, settings=settings)
 
 
 @router.get("/inhouse-students/{membership_id}", response_model=InhouseStudentRead)
@@ -120,7 +144,11 @@ def get_inhouse_student_profile(
 ) -> UserProfileRead:
     membership, user, tenant = _person(db, membership_id)
     return read_profile(
-        db, user=user, tenant_id=tenant.id, membership=membership, can_edit=True
+        db,
+        user=user,
+        tenant_id=tenant.id if tenant is not None else None,
+        membership=membership,
+        can_edit=True,
     )
 
 
@@ -132,9 +160,10 @@ def update_inhouse_student_profile(
     db: Session = Depends(get_db),
 ) -> UserProfileRead:
     membership, user, tenant = _person(db, membership_id)
+    tenant_id = tenant.id if tenant is not None else None
     db.add(
         AuditEvent(
-            tenant_id=tenant.id,
+            tenant_id=tenant_id,
             actor_id=actor.user.id,
             action="platform.person.profile.update",
             resource_type="membership",
@@ -144,15 +173,16 @@ def update_inhouse_student_profile(
     save_profile(
         db,
         user=user,
-        tenant_id=tenant.id,
+        tenant_id=tenant_id,
         membership=membership,
         payload=payload,
         actor_id=actor.user.id,
     )
     # The commit cleared the transaction-local tenant context.
-    set_tenant_context(db, str(tenant.id))
+    if tenant is not None:
+        set_tenant_context(db, str(tenant.id))
     return read_profile(
-        db, user=user, tenant_id=tenant.id, membership=membership, can_edit=True
+        db, user=user, tenant_id=tenant_id, membership=membership, can_edit=True
     )
 
 
@@ -166,7 +196,7 @@ def list_inhouse_student_documents(
     db: Session = Depends(get_db),
 ) -> list[VaultDocumentRead]:
     membership, _user, tenant = _person(db, membership_id)
-    return list_for_membership(db, tenant.id, membership.id)
+    return list_for_membership(db, tenant.id if tenant is not None else None, membership.id)
 
 
 @router.post(
@@ -187,7 +217,7 @@ def upload_inhouse_student_document(
     return upload_for_membership(
         db=db,
         settings=settings,
-        tenant_id=tenant.id,
+        tenant_id=tenant.id if tenant is not None else None,
         owner=membership,
         actor=actor,
         document_type=document_type,
@@ -206,5 +236,5 @@ def download_inhouse_student_document(
     settings: Settings = Depends(get_settings),
 ) -> FileResponse:
     membership, _user, tenant = _person(db, membership_id)
-    row = owned_document(db, tenant.id, membership.id, document_id)
+    row = owned_document(db, tenant.id if tenant is not None else None, membership.id, document_id)
     return vault_file_response(row, settings, inline=inline)

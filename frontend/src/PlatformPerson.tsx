@@ -16,7 +16,7 @@ export function PlatformPerson({ scope = ALL_COMPANIES }: { scope?: PeopleScope 
   return (
     <section className="page-stack">
       <nav className="platform-person-links" aria-label="Person pages">
-        <Link to={scope.peoplePath}>Back to Inhouse and students</Link>
+        <Link to={scope.peoplePath}>Back to Students</Link>
         {person.data && scope.showsTimesheets && (
           <Link to={`${scope.timesheetsPath}?person=${membershipId}`}>View timesheets</Link>
         )}

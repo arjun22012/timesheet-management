@@ -375,15 +375,26 @@ export function Home() {
   }, [kind, pendingSheets.length, rejectedSheets.length]);
 
   if (!session?.tenantSlug) {
+    const student = (session?.workforceType || "").toUpperCase() === "STUDENT";
     return (
       <section className="staff-home">
         <header className="staff-welcome">
           <h1>Welcome {displayName},</h1>
-          <p>Select a company from the top bar to open your workforce home.</p>
+          <p>
+            {student
+              ? "Open Timesheets to download the Excel template and upload your sheet."
+              : "Select a company from the top bar to open your workforce home."}
+          </p>
         </header>
-        <Link className="staff-cta" to="/platform">
-          Open platform console
-        </Link>
+        {student ? (
+          <Link className="staff-cta" to="/timesheets">
+            Open timesheets
+          </Link>
+        ) : (
+          <Link className="staff-cta" to="/platform">
+            Open platform console
+          </Link>
+        )}
       </section>
     );
   }

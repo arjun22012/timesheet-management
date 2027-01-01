@@ -65,6 +65,8 @@ def _guard_last_elevated_admin(db: Session, membership: Membership) -> None:
         return
     if membership.status != MembershipStatus.ACTIVE:
         return
+    if membership.tenant_id is None:
+        return
     if _active_elevated_count(db, membership.tenant_id, exclude_membership_id=membership.id) == 0:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -132,17 +134,20 @@ def _ensure_email_available(
 
 def _revoke_pending_invitations(
     db: Session,
-    tenant_id: uuid.UUID,
+    tenant_id: uuid.UUID | None,
     *emails: str,
 ) -> int:
     """Drop unused invite tokens for the given addresses on this tenant."""
     cleaned = {email.strip().lower() for email in emails if email and email.strip()}
     if not cleaned:
         return 0
+    tenant_match = (
+        Invitation.tenant_id.is_(None) if tenant_id is None else Invitation.tenant_id == tenant_id
+    )
     pending = list(
         db.scalars(
             select(Invitation).where(
-                Invitation.tenant_id == tenant_id,
+                tenant_match,
                 func.lower(Invitation.email).in_(tuple(cleaned)),
                 Invitation.accepted_at.is_(None),
             )
@@ -302,9 +307,9 @@ class PlatformTenantUpdate(BaseModel):
 
 class PlatformCredentialRead(BaseModel):
     membership_id: uuid.UUID
-    tenant_id: uuid.UUID
-    tenant_slug: str
-    tenant_name: str
+    tenant_id: uuid.UUID | None = None
+    tenant_slug: str | None = None
+    tenant_name: str | None = None
     user_id: uuid.UUID
     email: str
     display_name: str
@@ -437,7 +442,7 @@ def _ein_conflict(db: Session, ein: str, *, exclude_id: uuid.UUID | None = None)
         raise HTTPException(status_code=409, detail="A company with this EIN already exists")
 
 
-def _pending_link_expiry(db: Session) -> dict[tuple[uuid.UUID, str], datetime]:
+def _pending_link_expiry(db: Session) -> dict[tuple[uuid.UUID | None, str], datetime]:
     """Latest unused invitation expiry per company and email address."""
     address = func.lower(Invitation.email)
     rows = db.execute(
@@ -454,15 +459,15 @@ def _pending_link_expiry(db: Session) -> dict[tuple[uuid.UUID, str], datetime]:
 def _credential_row(
     membership: Membership,
     user: User,
-    tenant: Tenant,
+    tenant: Tenant | None,
     link_expires_at: datetime | None,
     roles: dict[uuid.UUID, TenantRole],
 ) -> PlatformCredentialRead:
     return PlatformCredentialRead(
         membership_id=membership.id,
-        tenant_id=tenant.id,
-        tenant_slug=tenant.slug,
-        tenant_name=tenant.display_name,
+        tenant_id=tenant.id if tenant is not None else None,
+        tenant_slug=tenant.slug if tenant is not None else None,
+        tenant_name=tenant.display_name if tenant is not None else None,
         user_id=user.id,
         email=user.email,
         display_name=user.display_name,
@@ -681,16 +686,25 @@ def list_platform_credentials(
     rows = db.execute(
         select(Membership, User, Tenant)
         .join(User, User.id == Membership.user_id)
-        .join(Tenant, Tenant.id == Membership.tenant_id)
+        .outerjoin(Tenant, Tenant.id == Membership.tenant_id)
         .order_by(Tenant.slug.asc(), Membership.invited_at.desc())
     ).all()
     expiry = _pending_link_expiry(db)
     roles = {role.id: role for role in db.scalars(select(TenantRole))}
     return [
         _credential_row(
-            membership, user, tenant, expiry.get((tenant.id, user.email.lower())), roles
+            membership,
+            user,
+            tenant,
+            expiry.get((tenant.id if tenant is not None else None, user.email.lower())),
+            roles,
         )
         for membership, user, tenant in rows
+        if tenant is not None
+        or (
+            membership.tenant_id is None
+            and (membership.workforce_type or "").upper() == "STUDENT"
+        )
     ]
 
 
@@ -847,13 +861,16 @@ def update_platform_credential(
     row = db.execute(
         select(Membership, User, Tenant)
         .join(User, User.id == Membership.user_id)
-        .join(Tenant, Tenant.id == Membership.tenant_id)
+        .outerjoin(Tenant, Tenant.id == Membership.tenant_id)
         .where(Membership.id == membership_id)
     ).one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Credential not found")
     membership, user, tenant = row
-    set_tenant_context(db, str(tenant.id))
+    if tenant is None and (membership.workforce_type or "").upper() != "STUDENT":
+        raise HTTPException(status_code=404, detail="Credential not found")
+    if tenant is not None:
+        set_tenant_context(db, str(tenant.id))
 
     previous_email = user.email
     previous_status = membership.status
@@ -871,14 +888,16 @@ def update_platform_credential(
             )
         _ensure_email_available(db, payload.email, for_user_id=user.id, settings=settings)
         # Stale invite tokens still point at the prior address and break accept/login.
-        _revoke_pending_invitations(db, tenant.id, previous_email, payload.email)
+        _revoke_pending_invitations(
+            db, tenant.id if tenant is not None else None, previous_email, payload.email
+        )
         user.email = payload.email.strip().lower()
         user.email_verified = True
         email_changed = True
     elif payload.email is not None and user.email != payload.email.strip().lower():
         # Same address, different casing — normalize without treating as a change.
         user.email = payload.email.strip().lower()
-    if payload.role is not None:
+    if payload.role is not None and tenant is not None:
         ensure_system_roles(db, tenant.id)
         role_code = payload.role.strip().upper()
         # Preserve non-elevated / custom roles when left unchanged; only elevated
@@ -922,6 +941,7 @@ def update_platform_credential(
         email_changed
         and membership.status == MembershipStatus.INVITED
         and payload.password is None
+        and tenant is not None
     ):
         invite_url, email_sent, email_error = _issue_platform_invite(
             db,
@@ -936,7 +956,7 @@ def update_platform_credential(
 
     db.add(
         AuditEvent(
-            tenant_id=tenant.id,
+            tenant_id=tenant.id if tenant is not None else None,
             actor_id=actor.user.id,
             action="platform.credential.update",
             resource_type="membership",
@@ -975,13 +995,16 @@ def resend_platform_credential_invite(
     row = db.execute(
         select(Membership, User, Tenant)
         .join(User, User.id == Membership.user_id)
-        .join(Tenant, Tenant.id == Membership.tenant_id)
+        .outerjoin(Tenant, Tenant.id == Membership.tenant_id)
         .where(Membership.id == membership_id)
     ).one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Credential not found")
     membership, user, tenant = row
-    set_tenant_context(db, str(tenant.id))
+    if tenant is None and (membership.workforce_type or "").upper() != "STUDENT":
+        raise HTTPException(status_code=404, detail="Credential not found")
+    if tenant is not None:
+        set_tenant_context(db, str(tenant.id))
 
     if membership.status != MembershipStatus.INVITED:
         raise HTTPException(
@@ -989,7 +1012,25 @@ def resend_platform_credential_invite(
             detail="Only pending invitations can be resent",
         )
 
-    _revoke_pending_invitations(db, tenant.id, user.email)
+    _revoke_pending_invitations(db, tenant.id if tenant is not None else None, user.email)
+    if tenant is None:
+        from app.student_invites import StudentInviteRequest, create_student_invitation
+
+        result = create_student_invitation(
+            db,
+            actor=actor,
+            payload=StudentInviteRequest(email=user.email, display_name=user.display_name),
+            settings=settings,
+        )
+        return PlatformCredentialWriteResult(
+            membership_id=membership.id,
+            email=user.email,
+            role=membership.role,
+            status=membership.status.value,
+            invite_url=result.invite_url,
+            email_sent=result.email_sent,
+            email_error=result.email_error,
+        )
     invite_url, email_sent, email_error = _issue_platform_invite(
         db,
         tenant=tenant,
@@ -1033,13 +1074,16 @@ def delete_platform_credential(
     row = db.execute(
         select(Membership, User, Tenant)
         .join(User, User.id == Membership.user_id)
-        .join(Tenant, Tenant.id == Membership.tenant_id)
+        .outerjoin(Tenant, Tenant.id == Membership.tenant_id)
         .where(Membership.id == membership_id)
     ).one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Credential not found")
     membership, user, tenant = row
-    set_tenant_context(db, str(tenant.id))
+    if tenant is None and (membership.workforce_type or "").upper() != "STUDENT":
+        raise HTTPException(status_code=404, detail="Credential not found")
+    if tenant is not None:
+        set_tenant_context(db, str(tenant.id))
     _guard_last_elevated_admin(db, membership)
 
     email = user.email
@@ -1064,7 +1108,7 @@ def delete_platform_credential(
 
     db.add(
         AuditEvent(
-            tenant_id=tenant.id,
+            tenant_id=tenant.id if tenant is not None else None,
             actor_id=actor.user.id,
             action="platform.credential.delete",
             resource_type="membership",

@@ -33,8 +33,8 @@ router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 
 
 class MembershipSummary(BaseModel):
-    tenant_slug: str
-    tenant_name: str
+    tenant_slug: str | None = None
+    tenant_name: str | None = None
     role: str
     permissions: list[str] = []
     workforce_type: str = "CLIENT"
@@ -119,7 +119,7 @@ def _memberships_for(user: User, db: Session) -> list[MembershipSummary]:
             .order_by(Tenant.slug.asc())
         ).all()
     )
-    return [
+    summaries = [
         MembershipSummary(
             tenant_slug=tenant.slug,
             tenant_name=tenant.display_name,
@@ -129,6 +129,27 @@ def _memberships_for(user: User, db: Session) -> list[MembershipSummary]:
         )
         for membership, tenant in rows
     ]
+    students = list(
+        db.scalars(
+            select(Membership).where(
+                Membership.user_id == user.id,
+                Membership.status == MembershipStatus.ACTIVE,
+                Membership.tenant_id.is_(None),
+                Membership.workforce_type == "STUDENT",
+            )
+        ).all()
+    )
+    for membership in students:
+        summaries.append(
+            MembershipSummary(
+                tenant_slug=None,
+                tenant_name=None,
+                role=membership.role,
+                permissions=sorted(membership_permissions(db, membership)),
+                workforce_type="STUDENT",
+            )
+        )
+    return summaries
 
 
 HOST_PASSWORD_OPERATION = "super_admin.host_password"

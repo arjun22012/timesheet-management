@@ -1,6 +1,7 @@
 import {
   clearAuthSession,
   getAccessToken,
+  getAuthSession,
   getSessionEmail,
   getSessionTenantSlug,
   type AppPersona,
@@ -206,8 +207,8 @@ export type LoginResult = {
   permissions?: string[];
   workforce_type?: string | null;
   memberships: Array<{
-    tenant_slug: string;
-    tenant_name: string;
+    tenant_slug: string | null;
+    tenant_name: string | null;
     role: string;
     permissions?: string[];
     workforce_type?: string;
@@ -858,13 +859,21 @@ export type UserProfileUpdate = {
   country?: string | null;
 };
 
-export const getMyUserProfile = (): Promise<UserProfile> => tenantRequest("/me/profile");
+function companyFreeStudent(): boolean {
+  const session = getAuthSession();
+  return !session?.tenantSlug && (session?.workforceType || "").toUpperCase() === "STUDENT";
+}
+
+export const getMyUserProfile = (): Promise<UserProfile> =>
+  companyFreeStudent() ? request("/auth/me/profile") : tenantRequest("/me/profile");
 
 export const updateMyUserProfile = (payload: UserProfileUpdate): Promise<UserProfile> =>
-  tenantRequest("/me/profile", {
-    method: "PATCH",
-    body: JSON.stringify(payload),
-  });
+  companyFreeStudent()
+    ? request("/auth/me/profile", { method: "PATCH", body: JSON.stringify(payload) })
+    : tenantRequest("/me/profile", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
 
 export const getStaffUserProfile = (membershipId: string): Promise<UserProfile> =>
   tenantRequest(`/staff/${membershipId}/profile`);
@@ -2071,9 +2080,9 @@ export type PlatformTenant = {
 
 export type PlatformCredential = {
   membership_id: string;
-  tenant_id: string;
-  tenant_slug: string;
-  tenant_name: string;
+  tenant_id: string | null;
+  tenant_slug: string | null;
+  tenant_name: string | null;
   user_id: string;
   email: string;
   display_name: string;
@@ -2256,8 +2265,8 @@ export type PlatformExcelTemplate = {
 
 export type InhouseStudent = {
   membership_id: string;
-  tenant_slug: string;
-  tenant_name: string;
+  tenant_slug: string | null;
+  tenant_name: string | null;
   email: string;
   display_name: string;
   workforce_type: string;
@@ -2267,14 +2276,21 @@ export type InhouseStudent = {
   timesheets: ExcelTimesheet[];
 };
 
+function excelRoot(): string {
+  const slug = getSessionTenantSlug("");
+  if (slug) return `/t/${slug}`;
+  if (companyFreeStudent()) return "/student";
+  throw new Error("Select an active company workspace first");
+}
+
 export const getExcelTimesheetContext = (): Promise<ExcelTimesheetContext> =>
-  tenantRequest("/excel-timesheets/context");
+  request(`${excelRoot()}/excel-timesheets/context`);
 
 export const listMyExcelTimesheets = (): Promise<ExcelTimesheet[]> =>
-  tenantRequest("/excel-timesheets");
+  request(`${excelRoot()}/excel-timesheets`);
 
 export async function downloadExcelTemplate(): Promise<void> {
-  const response = await fetch(`${API_ROOT}/t/${activeTenantSlug()}/excel-timesheets/template`, {
+  const response = await fetch(`${API_ROOT}${excelRoot()}/excel-timesheets/template`, {
     headers: authHeaders(activeUserEmail()),
   });
   if (!response.ok) {
@@ -2299,7 +2315,7 @@ export async function uploadExcelTimesheet(file: File): Promise<ExcelTimesheet> 
   if (sizeError) throw new Error(sizeError);
   const data = new FormData();
   data.set("file", file);
-  const response = await fetch(`${API_ROOT}/t/${activeTenantSlug()}/excel-timesheets`, {
+  const response = await fetch(`${API_ROOT}${excelRoot()}/excel-timesheets`, {
     method: "POST",
     headers: authHeaders(activeUserEmail()),
     body: data,
@@ -2371,6 +2387,16 @@ export const invitePlatformUser = (
   },
 ): Promise<StaffInviteResult> =>
   request(`/platform/tenants/${tenantId}/invitations`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const invitePlatformStudent = (payload: {
+  email: string;
+  display_name: string;
+  password?: string;
+}): Promise<StaffInviteResult> =>
+  request("/platform/students/invitations", {
     method: "POST",
     body: JSON.stringify(payload),
   });

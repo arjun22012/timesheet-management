@@ -40,7 +40,7 @@ export function EmployeeTimesheetsGate() {
   const context = useQuery({
     queryKey: ["excel-timesheets", "context", session?.tenantSlug],
     queryFn: getExcelTimesheetContext,
-    enabled: Boolean(session?.tenantSlug),
+    enabled: Boolean(session?.tenantSlug) || usesExcelTimesheet(session?.workforceType),
   });
   if (context.data) {
     return context.data.uses_excel ? <ExcelTimesheets /> : <ConsultantTimesheets />;
@@ -61,12 +61,12 @@ export function ExcelTimesheets() {
   const context = useQuery({
     queryKey: ["excel-timesheets", "context", session?.tenantSlug],
     queryFn: getExcelTimesheetContext,
-    enabled: Boolean(session?.tenantSlug),
+    enabled: Boolean(session?.tenantSlug) || usesExcelTimesheet(session?.workforceType),
   });
   const sheets = useQuery({
     queryKey: ["excel-timesheets", "mine", session?.tenantSlug],
     queryFn: listMyExcelTimesheets,
-    enabled: Boolean(session?.tenantSlug),
+    enabled: Boolean(session?.tenantSlug) || usesExcelTimesheet(session?.workforceType),
   });
   const download = useMutation({
     mutationFn: downloadExcelTemplate,

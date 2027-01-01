@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   listPlatformTenants: vi.fn(),
   listPlatformCompanyRoles: vi.fn(),
   invitePlatformUser: vi.fn(),
+  invitePlatformStudent: vi.fn(),
   listPlatformInhouseStudents: vi.fn(),
   getPlatformInhouseStudent: vi.fn(),
   getPlatformExcelTemplate: vi.fn(),
@@ -140,7 +141,10 @@ describe("superadmin people pages", () => {
     });
   });
 
-  it.each(["INHOUSE", "STUDENT", "CLIENT"])("invites a %s user and shows the type", async (type) => {
+  it.each([
+    ["INHOUSE", "Inhouse employee"],
+    ["CLIENT", "Client"],
+  ])("invites a company %s user and shows the type", async (type, optionLabel) => {
     api.invitePlatformUser.mockResolvedValue({
       membership_id: "mem-new",
       email: "new@example.com",
@@ -149,15 +153,18 @@ describe("superadmin people pages", () => {
       workforce_type: type,
     });
     open("/platform/invite");
+    expect(
+      await screen.findByRole("option", { name: "Example Ltd" }, { timeout: 5000 }),
+    ).toBeVisible();
+    fireEvent.change(screen.getByRole("combobox", { name: "Company" }), { target: { value: "one" } });
     await waitFor(() => expect(screen.getByLabelText("Role")).toHaveValue("CON"));
-    expect(screen.getByLabelText("Company")).toHaveValue("one");
     const select = screen.getByLabelText("Type");
     expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual([
-      "Inhouse",
-      "Student",
       "Client",
+      "Inhouse employee",
     ]);
     fireEvent.change(select, { target: { value: type } });
+    expect(select).toHaveValue(type);
     fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "New Person" } });
     fireEvent.change(screen.getByLabelText("Corporate email"), {
       target: { value: "new@example.com" },
@@ -175,9 +182,41 @@ describe("superadmin people pages", () => {
         workforce_type: type,
       }),
     );
-    const label = type.charAt(0) + type.slice(1).toLowerCase();
-    expect(await screen.findByRole("status")).toHaveTextContent(`Type: ${label}.`);
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      `Type: ${optionLabel === "Client" ? "Client" : "Inhouse"}.`,
+    );
     expect(screen.queryByRole("link", { name: "Open details" }) !== null).toBe(type !== "CLIENT");
+  });
+
+  it("invites a student with no company picker", async () => {
+    api.invitePlatformStudent.mockResolvedValue({
+      membership_id: "mem-stu-new",
+      email: "student@example.com",
+      role_code: "WORKER",
+      status: "ACTIVE",
+      workforce_type: "STUDENT",
+    });
+    open("/platform/invite");
+    expect(
+      await screen.findByRole("option", { name: "Example Ltd" }, { timeout: 5000 }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("radio", { name: "Student" }));
+    expect(screen.queryByRole("combobox", { name: "Company" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Role")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "New Student" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "student@example.com" } });
+    fireEvent.click(screen.getByLabelText("Set a password"));
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "ValidPass-123!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() =>
+      expect(api.invitePlatformStudent).toHaveBeenCalledWith({
+        email: "student@example.com",
+        display_name: "New Student",
+        password: "ValidPass-123!",
+      }),
+    );
+    expect(api.invitePlatformUser).not.toHaveBeenCalled();
+    expect(await screen.findByRole("status")).toHaveTextContent("Type: Student.");
   });
 
   it("asks for the company when there are several and hides Type for admins", async () => {
@@ -187,12 +226,12 @@ describe("superadmin people pages", () => {
       company("three", "Paused Ltd", "SUSPENDED"),
     ]);
     open("/platform/invite");
-    await screen.findByRole("option", { name: "Second Ltd" });
+    await screen.findByRole("option", { name: "Second Ltd" }, { timeout: 5000 });
     expect(screen.queryByRole("option", { name: "Paused Ltd" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Company")).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "Company" })).toHaveValue("");
     expect(screen.getByRole("button", { name: "Send invitation" })).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText("Company"), { target: { value: "two" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Company" }), { target: { value: "two" } });
     await waitFor(() => expect(screen.getByLabelText("Role")).toHaveValue("CON"));
     expect(api.listPlatformCompanyRoles).toHaveBeenCalledWith("two");
     fireEvent.change(screen.getByLabelText("Role"), { target: { value: "COMPANY_ADMIN" } });
@@ -201,6 +240,10 @@ describe("superadmin people pages", () => {
 
   it("applies the existing password rules", async () => {
     open("/platform/invite");
+    await screen.findByRole("option", { name: "Example Ltd" }, { timeout: 5000 });
+    fireEvent.change(screen.getByRole("combobox", { name: "Company" }), {
+      target: { value: "one" },
+    });
     await waitFor(() => expect(screen.getByLabelText("Role")).toHaveValue("CON"));
     fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "New Person" } });
     fireEvent.change(screen.getByLabelText("Corporate email"), {

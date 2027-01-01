@@ -118,6 +118,7 @@ export function summarizeCompanies(
     ]),
   );
   for (const row of credentials) {
+    if (!row.tenant_slug) continue;
     const company = bySlug.get(row.tenant_slug);
     if (!company) continue;
     company.total += 1;
@@ -204,7 +205,13 @@ export const matchesType = (signIn: SignIn | null | undefined, type: string): bo
   !type || personType(signIn) === type;
 
 export function peopleCompanyOptions(people: InhouseStudent[]) {
-  return [...new Map(people.map((person) => [person.tenant_slug, person.tenant_name]))]
+  return [
+    ...new Map(
+      people
+        .filter((person) => person.tenant_slug && person.tenant_name)
+        .map((person) => [person.tenant_slug as string, person.tenant_name as string]),
+    ),
+  ]
     .map(([value, label]) => ({ value, label }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }

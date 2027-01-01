@@ -36,6 +36,15 @@ def _company(
     return slug, tenant_id, admin
 
 
+def _student(client: TestClient, email: str, **extra: object):
+    payload = {
+        "email": email,
+        "display_name": extra.pop("display_name", "Student Person"),
+        **extra,
+    }
+    return client.post("/api/v1/platform/students/invitations", headers=PLATFORM, json=payload)
+
+
 def _invite(client: TestClient, tenant_id: str, email: str, workforce_type: str, **extra: object):
     return client.post(
         f"/api/v1/platform/tenants/{tenant_id}/invitations",
@@ -59,7 +68,7 @@ def test_superadmin_invites_each_type_and_sees_it(client: TestClient, engine: En
     assert {"CONSULTANT", "COMPANY_ADMIN"} <= codes
     assert all(row["is_active"] for row in roles.json())
 
-    for workforce_type in ("INHOUSE", "STUDENT", "CLIENT"):
+    for workforce_type in ("INHOUSE", "CLIENT"):
         email = f"{workforce_type.lower()}@people-co.example"
         result = _invite(client, tenant_id, email, workforce_type, password=PASSWORD)
         assert result.status_code == 201, result.text
@@ -69,7 +78,34 @@ def test_superadmin_invites_each_type_and_sees_it(client: TestClient, engine: En
         assert login.status_code == 200, login.text
         assert login.json()["workforce_type"] == workforce_type
 
-    link = _invite(client, tenant_id, "link@people-co.example", "STUDENT")
+    blocked_student = _invite(
+        client, tenant_id, "student@people-co.example", "STUDENT", password=PASSWORD
+    )
+    assert blocked_student.status_code == 422, blocked_student.text
+
+    student = client.post(
+        "/api/v1/platform/students/invitations",
+        headers=PLATFORM,
+        json={
+            "email": "student@people-co.example",
+            "display_name": "Student Person",
+            "password": PASSWORD,
+        },
+    )
+    assert student.status_code == 201, student.text
+    assert student.json()["workforce_type"] == "STUDENT"
+    login = client.post(
+        "/api/v1/auth/login", json={"email": "student@people-co.example", "password": PASSWORD}
+    )
+    assert login.status_code == 200, login.text
+    assert login.json()["workforce_type"] == "STUDENT"
+    assert login.json()["tenant_slug"] is None
+
+    link = client.post(
+        "/api/v1/platform/students/invitations",
+        headers=PLATFORM,
+        json={"email": "link@people-co.example", "display_name": "Link Student"},
+    )
     assert link.status_code == 201, link.text
     assert link.json()["status"] == "INVITED"
     assert "/invitations/" in link.json()["invite_url"]
@@ -83,7 +119,11 @@ def test_superadmin_invites_each_type_and_sees_it(client: TestClient, engine: En
     assert types["client@people-co.example"] == "CLIENT"
 
     directory = client.get(f"/api/v1/t/{slug}/staff", headers=admin).json()
-    assert {row["workforce_type"] for row in directory} == {"INHOUSE", "STUDENT", "CLIENT"}
+    assert {row["workforce_type"] for row in directory} == {"INHOUSE", "CLIENT"}
+    people = client.get("/api/v1/platform/inhouse-students", headers=PLATFORM).json()
+    created = next(row for row in people if row["email"] == "student@people-co.example")
+    assert created["tenant_slug"] is None
+    assert created["tenant_name"] is None
 
 
 def test_superadmin_invite_needs_active_company(client: TestClient, engine: Engine) -> None:
@@ -150,9 +190,7 @@ def test_superadmin_opens_and_edits_person_details(client: TestClient, engine: E
     assert download.status_code == 200
     assert download.content == content
 
-    other = _invite(
-        client, tenant_id, "stu@detail-co.example", "STUDENT", password=PASSWORD
-    ).json()["membership_id"]
+    other = _student(client, "stu@detail-co.example", password=PASSWORD).json()["membership_id"]
     crossed = client.get(
         f"/api/v1/platform/inhouse-students/{other}/vault-documents/{documents[0]['id']}/download",
         headers=PLATFORM,

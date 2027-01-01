@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Invitation, Membership, MembershipStatus, User
 from app.workforce_models import Worker, WorkerPrivateDetails
-from tests.test_platform_people import _company, _invite
+from tests.test_platform_people import _company, _invite, _student
 
 PASSWORD = "ValidPass-123!"
 
@@ -96,7 +96,7 @@ def test_password_invite_does_not_create_a_workforce_record(
         },
     )
     assert refused.status_code == 422, refused.text
-    student = _invite(client, tenant_id, "student@onboard-co.example", "STUDENT", password=PASSWORD)
+    student = _student(client, "student@onboard-co.example", password=PASSWORD)
     assert student.status_code == 201, student.text
 
     assert _emails(client, slug, admin) == set()
@@ -205,7 +205,7 @@ def test_existing_account_accept_and_superadmin_invite(
     assert "pat@first-co.example" not in _emails(client, first, first_admin)
     assert "pat@first-co.example" not in _emails(client, second, second_admin)
 
-    other = _invite(client, second_id, "sam@second-co.example", "STUDENT", password=PASSWORD)
+    other = _student(client, "sam@second-co.example", password=PASSWORD)
     assert other.status_code == 201, other.text
     assert "sam@second-co.example" not in _emails(client, second, second_admin)
     waiting = {

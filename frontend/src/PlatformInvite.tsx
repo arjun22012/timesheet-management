@@ -2,20 +2,24 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
-import { listPlatformTenants, type StaffInviteResult } from "./api";
+import {
+  invitePlatformStudent,
+  listPlatformTenants,
+  type StaffInviteResult,
+} from "./api";
 import { invitationNotice } from "./invitationNotice";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { ALL_COMPANIES, type PeopleScope } from "./peopleScope";
-import { PERSON_TYPE_OPTIONS } from "./platformData";
 import { PageHeader, ShareLink } from "./platformUi";
 import {
+  COMPANY_INVITE_TYPE_OPTIONS,
   showsWorkforceType,
   usesExcelTimesheet,
-  WORKFORCE_TYPE_OPTIONS,
   workforceTypeLabel,
 } from "./workforceTypes";
 
 type InviteMethod = "password" | "invite";
+type InviteKind = "company" | "student";
 
 function resultMessage(result: StaffInviteResult, typed: boolean): string {
   const type = typed ? ` Type: ${workforceTypeLabel(result.workforce_type)}.` : "";
@@ -29,11 +33,11 @@ function resultMessage(result: StaffInviteResult, typed: boolean): string {
   return `Invitation sent to ${result.email}.${type}`;
 }
 
-/** For one company, the form adds only Inhouse employees and students. */
+/** Superadmin invite: company users need a company; students stay independent of any company. */
 export function PlatformInvite({ scope = ALL_COMPANIES }: { scope?: PeopleScope }) {
   const { oneCompany } = scope;
-  const typeOptions = oneCompany ? PERSON_TYPE_OPTIONS : WORKFORCE_TYPE_OPTIONS;
   const queryClient = useQueryClient();
+  const [inviteKind, setInviteKind] = useState<InviteKind>("company");
   const [pickedTenantId, setPickedTenantId] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
@@ -42,19 +46,20 @@ export function PlatformInvite({ scope = ALL_COMPANIES }: { scope?: PeopleScope 
   const [method, setMethod] = useState<InviteMethod>("invite");
   const [password, setPassword] = useState("");
   const [passwordErrors, setPasswordErrors] = useState<string[]>([]);
+  const studentPath = !oneCompany && inviteKind === "student";
 
   const tenants = useQuery({
     queryKey: ["platform-tenants"],
     queryFn: listPlatformTenants,
-    enabled: !oneCompany,
+    enabled: !oneCompany && !studentPath,
   });
   const companies = (tenants.data ?? []).filter((tenant) => tenant.status === "ACTIVE");
-  const tenantId = pickedTenantId || (companies.length === 1 ? companies[0].id : "");
+  const tenantId = pickedTenantId;
   const companyChosen = oneCompany || Boolean(tenantId);
   const roles = useQuery({
     queryKey: scope.rolesKey(tenantId),
     queryFn: () => scope.roles(tenantId),
-    enabled: companyChosen,
+    enabled: !studentPath && companyChosen,
   });
 
   const allRoles = roles.data ?? [];
@@ -65,17 +70,23 @@ export function PlatformInvite({ scope = ALL_COMPANIES }: { scope?: PeopleScope 
   const role = roleOptions.some((option) => option.code === pickedRole)
     ? pickedRole
     : ((employeeRole ?? roleOptions[0])?.code ?? "");
-  const typed = !role || showsWorkforceType(role, roleOptions);
+  const typed = !studentPath && (!role || showsWorkforceType(role, roleOptions));
 
   const invite = useMutation({
     mutationFn: () =>
-      scope.invite(tenantId, {
-        email,
-        display_name: displayName,
-        role,
-        password: method === "password" ? password : undefined,
-        workforce_type: typed ? workforceType : "CLIENT",
-      }),
+      studentPath
+        ? invitePlatformStudent({
+            email,
+            display_name: displayName,
+            password: method === "password" ? password : undefined,
+          })
+        : scope.invite(tenantId, {
+            email,
+            display_name: displayName,
+            role,
+            password: method === "password" ? password : undefined,
+            workforce_type: typed ? workforceType : "CLIENT",
+          }),
     onSuccess: () => {
       setDisplayName("");
       setEmail("");
@@ -86,12 +97,16 @@ export function PlatformInvite({ scope = ALL_COMPANIES }: { scope?: PeopleScope 
     },
   });
   const result = invite.data;
-  const resultTyped = result ? showsWorkforceType(result.role_code, roleOptions) : false;
+  const resultTyped = result ? studentPath || showsWorkforceType(result.role_code, roleOptions) : false;
+  const canSubmit = studentPath
+    ? !invite.isPending
+    : !invite.isPending && companyChosen && Boolean(role);
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     const errors = method === "password" ? passwordPolicyErrors(password) : [];
     setPasswordErrors(errors);
+    if (!studentPath && !companyChosen) return;
     if (errors.length === 0) invite.mutate();
   }
 
@@ -99,7 +114,7 @@ export function PlatformInvite({ scope = ALL_COMPANIES }: { scope?: PeopleScope 
     <section className="page-stack platform-page">
       {oneCompany && (
         <nav className="platform-person-links" aria-label="Invite pages">
-          <Link to={scope.peoplePath}>Back to Inhouse and students</Link>
+          <Link to={scope.peoplePath}>Back to Users</Link>
         </nav>
       )}
       <PageHeader
@@ -107,8 +122,8 @@ export function PlatformInvite({ scope = ALL_COMPANIES }: { scope?: PeopleScope 
         title="Invite user"
         description={
           oneCompany
-            ? "Add an Inhouse employee or a student to your company."
-            : "Add a person to a company and choose their type."
+            ? "Add an Inhouse employee to your company."
+            : "Invite a company user, or invite a student who is not attached to a company."
         }
       />
       <article className="card form-section">
@@ -116,17 +131,47 @@ export function PlatformInvite({ scope = ALL_COMPANIES }: { scope?: PeopleScope 
           <h2>User details</h2>
         </div>
         <form className="form-grid" onSubmit={onSubmit}>
-          {tenants.error && (
+          {!oneCompany && (
+            <fieldset className="field form-span">
+              <legend>Invite type</legend>
+              <label className="checkbox">
+                <input
+                  type="radio"
+                  name="platform-invite-kind"
+                  checked={inviteKind === "company"}
+                  onChange={() => {
+                    setInviteKind("company");
+                    setPickedRole("");
+                  }}
+                />
+                <span>Company</span>
+              </label>
+              <label className="checkbox">
+                <input
+                  type="radio"
+                  name="platform-invite-kind"
+                  checked={inviteKind === "student"}
+                  onChange={() => {
+                    setInviteKind("student");
+                    setPickedTenantId("");
+                    setPickedRole("");
+                  }}
+                />
+                <span>Student</span>
+              </label>
+            </fieldset>
+          )}
+          {!studentPath && tenants.error && (
             <p className="error form-span" role="alert">
               {(tenants.error as Error).message}
             </p>
           )}
-          {tenants.isSuccess && companies.length === 0 && (
+          {!studentPath && tenants.isSuccess && companies.length === 0 && (
             <p className="form-span">
               No active company yet. <Link to="/platform/companies?new=1">Register a company</Link> first.
             </p>
           )}
-          {!oneCompany && (
+          {!oneCompany && !studentPath && (
             <label className="field">
               <span>Company</span>
               <select
@@ -146,36 +191,38 @@ export function PlatformInvite({ scope = ALL_COMPANIES }: { scope?: PeopleScope 
               </select>
             </label>
           )}
-          <label className="field">
-            <span>Role</span>
-            <select
-              value={role}
-              onChange={(event) => setPickedRole(event.target.value)}
-              disabled={!companyChosen}
-              required
-            >
-              {!role && (
-                <option value="">
-                  {!companyChosen
-                    ? "Select a company first"
-                    : roles.isSuccess
-                      ? "No employee role"
-                      : "Loading roles…"}
-                </option>
-              )}
-              {roleOptions.map((option) => (
-                <option key={option.code} value={option.code}>
-                  {option.display_name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {roles.error && (
+          {!studentPath && (
+            <label className="field">
+              <span>Role</span>
+              <select
+                value={role}
+                onChange={(event) => setPickedRole(event.target.value)}
+                disabled={!companyChosen}
+                required
+              >
+                {!role && (
+                  <option value="">
+                    {!companyChosen
+                      ? "Select a company first"
+                      : roles.isSuccess
+                        ? "No employee role"
+                        : "Loading roles…"}
+                  </option>
+                )}
+                {roleOptions.map((option) => (
+                  <option key={option.code} value={option.code}>
+                    {option.display_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {!studentPath && roles.error && (
             <p className="error form-span" role="alert">
               {(roles.error as Error).message}
             </p>
           )}
-          {roles.isSuccess && !employeeRole && (
+          {!studentPath && roles.isSuccess && !employeeRole && (
             <p className="form-span">
               {oneCompany ? (
                 <>
@@ -195,7 +242,7 @@ export function PlatformInvite({ scope = ALL_COMPANIES }: { scope?: PeopleScope 
                 onChange={(event) => setWorkforceType(event.target.value)}
                 required
               >
-                {typeOptions.map((option) => (
+                {COMPANY_INVITE_TYPE_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
@@ -213,7 +260,7 @@ export function PlatformInvite({ scope = ALL_COMPANIES }: { scope?: PeopleScope 
             />
           </label>
           <label className="field">
-            <span>Corporate email</span>
+            <span>{studentPath ? "Email" : "Corporate email"}</span>
             <input
               type="email"
               value={email}
@@ -280,7 +327,7 @@ export function PlatformInvite({ scope = ALL_COMPANIES }: { scope?: PeopleScope 
           {result && (
             <div className="form-span">
               <p className="success-note" role="status">
-                {resultMessage(result, resultTyped)}
+                {resultMessage(result, resultTyped || studentPath)}
               </p>
               {resultTyped && usesExcelTimesheet(result.workforce_type) ? (
                 <Link to={`${scope.peoplePath}/${result.membership_id}`}>Open details</Link>
@@ -295,7 +342,7 @@ export function PlatformInvite({ scope = ALL_COMPANIES }: { scope?: PeopleScope 
             </div>
           )}
           <div className="form-actions form-span">
-            <button type="submit" disabled={invite.isPending || !companyChosen || !role}>
+            <button type="submit" disabled={!canSubmit}>
               {invite.isPending
                 ? "Saving…"
                 : method === "password"

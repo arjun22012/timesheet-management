@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models import AuditEvent, Invitation
 from tests.test_lifecycle import admin_headers, application_payload
-from tests.test_platform_people import PASSWORD, PLATFORM, _company, _invite
+from tests.test_platform_people import PASSWORD, PLATFORM, _company, _invite, _student
 
 ACTIVITY = "/api/v1/platform/activity"
 APPLICATIONS = "/api/v1/platform/company-applications"
@@ -70,19 +70,17 @@ def test_activity_hides_private_events_and_reasons(client: TestClient, engine: E
 
 def test_activity_keeps_events_of_deleted_sign_ins(client: TestClient, engine: Engine) -> None:
     _slug, tenant_id, _admin = _company(client, engine, "Left Co", "admin@left-co.example")
-    member = _invite(
-        client, tenant_id, "gone@left-co.example", "STUDENT", password=PASSWORD
-    ).json()["membership_id"]
+    member = _student(client, "gone@left-co.example", password=PASSWORD).json()["membership_id"]
     assert client.delete(f"{CREDENTIALS}/{member}", headers=PLATFORM).status_code == 200
     newest = client.get(ACTIVITY, headers=PLATFORM).json()[0]
     assert newest["action"] == "platform.credential.delete"
     assert newest["subject"] is None
-    assert newest["company"] == "Left Co"
+    assert newest["company"] is None
 
 
 def test_credentials_show_when_an_invitation_link_ends(client: TestClient, engine: Engine) -> None:
     _slug, tenant_id, _admin = _company(client, engine, "Link Co", "admin@link-co.example")
-    member = _invite(client, tenant_id, "wait@link-co.example", "STUDENT").json()["membership_id"]
+    member = _student(client, "wait@link-co.example").json()["membership_id"]
 
     def expiry(email: str) -> str | None:
         rows = client.get(CREDENTIALS, headers=PLATFORM).json()
@@ -130,7 +128,7 @@ def test_only_the_superadmin_reads_platform_data(
     client: TestClient, engine: Engine, path: str
 ) -> None:
     _slug, tenant_id, admin = _company(client, engine, "Denied Co", "admin@denied-co.example")
-    _invite(client, tenant_id, "stu@denied-co.example", "STUDENT", password=PASSWORD)
+    _student(client, "stu@denied-co.example", password=PASSWORD)
     login = client.post(
         "/api/v1/auth/login", json={"email": "stu@denied-co.example", "password": PASSWORD}
     ).json()

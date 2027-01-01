@@ -86,7 +86,7 @@ function expectSuperadminMenu() {
   const menu = within(screen.getByRole("navigation", { name: "Primary navigation" }));
   expect(menu.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/platform");
   expect(menu.getByRole("link", { name: "Invite user" })).toHaveAttribute("href", "/platform/invite");
-  expect(menu.getByRole("link", { name: "Inhouse and students" })).toHaveAttribute(
+  expect(menu.getByRole("link", { name: "Students" })).toHaveAttribute(
     "href",
     "/platform/inhouse-students",
   );

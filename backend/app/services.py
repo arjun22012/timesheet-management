@@ -398,12 +398,16 @@ def accept_invitation(
 
     token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
     if db.bind is not None and db.bind.dialect.name == "postgresql":
+        found = db.scalar(
+            text("SELECT lookup_invitation_found(:token_hash)"), {"token_hash": token_hash}
+        )
+        if not found:
+            raise HTTPException(status_code=404, detail="Invitation is invalid or expired")
         tenant_id = db.scalar(
             text("SELECT lookup_invitation_tenant(:token_hash)"), {"token_hash": token_hash}
         )
-        if tenant_id is None:
-            raise HTTPException(status_code=404, detail="Invitation is invalid or expired")
-        set_tenant_context(db, str(tenant_id))
+        if tenant_id is not None:
+            set_tenant_context(db, str(tenant_id))
     invitation = db.scalar(select(Invitation).where(Invitation.token_hash == token_hash))
     now = datetime.now(UTC)
     if (
@@ -419,11 +423,15 @@ def accept_invitation(
             status_code=404,
             detail="Invitation is invalid or expired. Request a new invite for the current email.",
         )
-    membership = db.scalar(
-        select(Membership).where(
-            Membership.tenant_id == invitation.tenant_id, Membership.user_id == user.id
+    membership_query = select(Membership).where(Membership.user_id == user.id)
+    if invitation.tenant_id is None:
+        membership_query = membership_query.where(
+            Membership.tenant_id.is_(None),
+            Membership.workforce_type == "STUDENT",
         )
-    )
+    else:
+        membership_query = membership_query.where(Membership.tenant_id == invitation.tenant_id)
+    membership = db.scalar(membership_query)
     if membership is None:
         raise HTTPException(status_code=404, detail="Invitation is invalid or expired")
     # Whoever sent the link may still hold a copy of it.

@@ -301,7 +301,7 @@ export function navItemsForSession(session: AuthSession | null): NavItem[] {
     return [
       { to: "/platform", label: "Home" },
       { to: "/platform/invite", label: "Invite user" },
-      { to: "/platform/inhouse-students", label: "Inhouse and students" },
+      { to: "/platform/inhouse-students", label: "Students" },
       { to: "/platform/timesheets", label: "Timesheets" },
       { to: "/platform/companies", label: "Companies" },
       { to: "/platform/credentials", label: "Credentials" },

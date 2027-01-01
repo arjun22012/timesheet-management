@@ -15,7 +15,7 @@ export function companyAliasLabel(alias: string | null | undefined): string {
 }
 
 export function membershipAlias(
-  memberships: Array<{ tenant_slug: string; tenant_name: string }> | undefined,
+  memberships: Array<{ tenant_slug: string | null; tenant_name: string | null }> | undefined,
   tenantSlug: string | null | undefined,
 ): string | null {
   if (!tenantSlug) return null;

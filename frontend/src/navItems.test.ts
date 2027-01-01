@@ -133,7 +133,7 @@ describe("navItemsForSession role gates", () => {
   const superadminLabels = [
     "Home",
     "Invite user",
-    "Inhouse and students",
+    "Students",
     "Timesheets",
     "Companies",
     "Credentials",

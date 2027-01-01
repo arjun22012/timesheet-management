@@ -27,7 +27,7 @@ export function PlatformInhouseStudents({ scope = ALL_COMPANIES }: { scope?: Peo
     (person) =>
       (!company || person.tenant_slug === company) &&
       [person.display_name, person.email, person.tenant_name].some((text) =>
-        text.toLowerCase().includes(query),
+        (text ?? "").toLowerCase().includes(query),
       ),
   );
 
@@ -35,7 +35,7 @@ export function PlatformInhouseStudents({ scope = ALL_COMPANIES }: { scope?: Peo
     <section className="page-stack platform-page">
       <PageHeader
         icon={scope.peoplePath}
-        title="Inhouse and students"
+        title="Students"
         description="Open a student to see their details and documents."
       >
         <Link className="platform-primary" to={scope.invitePath}>
@@ -76,8 +76,7 @@ export function PlatformInhouseStudents({ scope = ALL_COMPANIES }: { scope?: Peo
           <EmptyState>
             {all.length === 0 ? (
               <p>
-                No students yet. <Link to={scope.invitePath}>Invite a user</Link> and choose Type
-                Student.
+                No students yet. <Link to={scope.invitePath}>Invite a user</Link> and choose Student.
               </p>
             ) : (
               <p>No student matches these filters.</p>
@@ -104,7 +103,9 @@ export function PlatformInhouseStudents({ scope = ALL_COMPANIES }: { scope?: Peo
                     </Link>
                   </td>
                   <td data-label="Type">{workforceTypeLabel(person.workforce_type)}</td>
-                  {!scope.oneCompany && <td data-label="Company">{person.tenant_name}</td>}
+                  {!scope.oneCompany && (
+                    <td data-label="Company">{person.tenant_name || "No company"}</td>
+                  )}
                   <td data-label="Work email">{person.email}</td>
                   <td data-label="Status">
                     <StatusBadge status={person.status} />

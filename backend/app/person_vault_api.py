@@ -76,9 +76,13 @@ class VaultDocumentRead(BaseModel):
     restricted: bool = False
 
 
+def _tenant_clause(column, tenant_id: uuid.UUID | None):
+    return column.is_(None) if tenant_id is None else column == tenant_id
+
+
 def _audit(
     db: Session,
-    tenant_id: uuid.UUID,
+    tenant_id: uuid.UUID | None,
     actor_id: uuid.UUID,
     action: str,
     resource_id: uuid.UUID,
@@ -168,13 +172,13 @@ def _read_row(db: Session, row: PersonVaultDocument) -> VaultDocumentRead:
 
 
 def list_for_membership(
-    db: Session, tenant_id: uuid.UUID, membership_id: uuid.UUID
+    db: Session, tenant_id: uuid.UUID | None, membership_id: uuid.UUID
 ) -> list[VaultDocumentRead]:
     rows = list(
         db.scalars(
             select(PersonVaultDocument)
             .where(
-                PersonVaultDocument.tenant_id == tenant_id,
+                _tenant_clause(PersonVaultDocument.tenant_id, tenant_id),
                 PersonVaultDocument.membership_id == membership_id,
             )
             .order_by(PersonVaultDocument.uploaded_at.desc())
@@ -185,14 +189,14 @@ def list_for_membership(
 
 def owned_document(
     db: Session,
-    tenant_id: uuid.UUID,
+    tenant_id: uuid.UUID | None,
     membership_id: uuid.UUID,
     document_id: uuid.UUID,
 ) -> PersonVaultDocument:
     row = db.scalar(
         select(PersonVaultDocument).where(
             PersonVaultDocument.id == document_id,
-            PersonVaultDocument.tenant_id == tenant_id,
+            _tenant_clause(PersonVaultDocument.tenant_id, tenant_id),
             PersonVaultDocument.membership_id == membership_id,
         )
     )
@@ -224,7 +228,7 @@ def upload_for_membership(
     *,
     db: Session,
     settings: Settings,
-    tenant_id: uuid.UUID,
+    tenant_id: uuid.UUID | None,
     owner: Membership,
     actor: Actor,
     document_type: str,

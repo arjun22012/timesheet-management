@@ -35,6 +35,8 @@ VISIBLE_ACTIONS = (
     "staff.update",
     "staff.invite.resend",
     "invitation.accept",
+    "platform.student.create",
+    "platform.student.invite",
 )
 
 

@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Membership, User
+from app.models import Membership, MembershipStatus, User
 from app.permissions import can_read_private_details, require_permission
 from app.security import Actor, get_actor, parse_uuid, resolve_tenant
 from app.user_profile import UserProfileRead, UserProfileUpdate, read_profile, save_profile
@@ -18,18 +18,30 @@ auth_profile_router = APIRouter(prefix="/api/v1/auth", tags=["user profile"])
 tenant_profile_router = APIRouter(prefix="/api/v1/t/{tenant_slug}", tags=["user profile"])
 
 
+def _company_free_student(db: Session, actor: Actor) -> Membership | None:
+    return db.scalar(
+        select(Membership).where(
+            Membership.user_id == actor.user.id,
+            Membership.tenant_id.is_(None),
+            Membership.workforce_type == "STUDENT",
+            Membership.status == MembershipStatus.ACTIVE,
+        )
+    )
+
+
 @auth_profile_router.get("/me/profile", response_model=UserProfileRead)
 def get_platform_profile(
     actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
 ) -> UserProfileRead:
-    if not actor.is_platform_admin:
+    student = None if actor.is_platform_admin else _company_free_student(db, actor)
+    if not actor.is_platform_admin and student is None:
         raise HTTPException(status_code=403, detail="Platform admin profile uses the company route")
     return read_profile(
         db,
         user=actor.user,
         tenant_id=None,
-        membership=None,
+        membership=student,
         can_edit=True,
     )
 
@@ -40,13 +52,14 @@ def update_platform_profile(
     actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
 ) -> UserProfileRead:
-    if not actor.is_platform_admin:
+    student = None if actor.is_platform_admin else _company_free_student(db, actor)
+    if not actor.is_platform_admin and student is None:
         raise HTTPException(status_code=403, detail="Platform admin profile uses the company route")
     return save_profile(
         db,
         user=actor.user,
         tenant_id=None,
-        membership=None,
+        membership=student,
         payload=payload,
         actor_id=actor.user.id,
     )
