@@ -68,6 +68,10 @@ def vendor_payload(code: str, legal_name: str) -> dict[str, object]:
         "primary_contact_name": "Alex Vendor",
         "primary_contact_email": "alex@vendor.example.com",
         "primary_contact_phone": "+15125550111",
+        "vendor_type": "Prime vendor",
+        "accounts_contact_name": "Casey Accounts",
+        "accounts_contact_email": "casey@vendor.example.com",
+        "accounts_contact_phone": "+15125550119",
     }
 
 

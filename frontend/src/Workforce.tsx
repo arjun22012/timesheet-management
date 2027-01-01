@@ -36,6 +36,7 @@ import {
   type Worker,
 } from "./api";
 import { useAuth } from "./auth";
+import { companyWorkerVisible } from "./peopleScope";
 import { canReadPrivateDetails, PRIVATE_DETAILS_NOTE } from "./privateDetails";
 import {
   FeatureConfirmDialog,
@@ -687,7 +688,9 @@ function EmployeeOnboarding() {
               label="Current employees"
               emptyMessage="No employees on file yet."
               searchPlaceholder="Search employees"
-              records={(workers.data ?? []).map((worker) => ({
+              records={(workers.data ?? [])
+                .filter((worker) => companyWorkerVisible(worker, staff.data))
+                .map((worker) => ({
                 id: worker.id,
                 title: `${worker.legal_first_name} ${worker.legal_last_name}`,
                 meta: [
@@ -831,7 +834,8 @@ function EmployeeOnboarding() {
                   : undefined
             }
             records={workers.data
-              ?.filter((worker) => matchesType(signInOf(worker), typeFilter))
+              ?.filter((worker) => companyWorkerVisible(worker, staff.data))
+              .filter((worker) => matchesType(signInOf(worker), typeFilter))
               .filter((worker) => !projectFilter || projectWorkerIds.has(worker.id))
               .map((worker) => {
                 const type = personType(signInOf(worker));
@@ -1029,7 +1033,9 @@ function EmployeeOnboarding() {
           <Field label="Employee">
             <select {...assignment.register("worker_id")} required>
               <option value="">Select employee</option>
-              {workers.data?.map((worker) => (
+              {workers.data
+                ?.filter((worker) => companyWorkerVisible(worker, staff.data))
+                .map((worker) => (
                 <option key={worker.id} value={worker.id}>
                   {worker.legal_first_name} {worker.legal_last_name} ({worker.employee_number})
                 </option>

@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, mo
 from app.schemas import US_EIN_PATTERN, clean_text, normalize_ein
 
 PHONE_PATTERN = re.compile(r"^\+[1-9]\d{7,14}$")
+VENDOR_TYPE_CHOICES = ("Prime vendor", "Sub vendor")
 CODE_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9_-]{1,29}$")
 URL_PATTERN = re.compile(r"^https?://[^\s]+$")
 
@@ -554,9 +555,13 @@ class VendorCreate(AddressFields, ContactFields):
     code: str = Field(min_length=2, max_length=30)
     legal_name: str = Field(min_length=2, max_length=200)
     trading_name: str | None = Field(default=None, max_length=200)
-    vendor_type: str | None = Field(default="Staffing", min_length=2, max_length=80)
+    vendor_type: str = Field(min_length=2, max_length=80)
     status: str = Field(default="ACTIVE", pattern=r"^(ACTIVE|INACTIVE)$")
     website: str | None = Field(default=None, max_length=500)
+    accounts_contact_name: str = Field(min_length=2, max_length=160)
+    accounts_contact_title: str | None = Field(default=None, max_length=120)
+    accounts_contact_email: EmailStr
+    accounts_contact_phone: str = Field(min_length=8, max_length=20)
     technical_contact_name: str | None = Field(default=None, min_length=2, max_length=160)
     technical_contact_email: EmailStr | None = None
     technical_contact_phone: str | None = Field(default=None, max_length=20)
@@ -586,6 +591,20 @@ class VendorCreate(AddressFields, ContactFields):
         if not CODE_PATTERN.fullmatch(normalized):
             raise ValueError("invalid vendor code")
         return normalized
+
+    @field_validator("vendor_type")
+    @classmethod
+    def validate_vendor_type(cls, value: str) -> str:
+        if value not in VENDOR_TYPE_CHOICES:
+            raise ValueError("vendor type must be Prime vendor or Sub vendor")
+        return value
+
+    @field_validator("accounts_contact_phone")
+    @classmethod
+    def validate_accounts_phone(cls, value: str) -> str:
+        if not PHONE_PATTERN.fullmatch(value):
+            raise ValueError("phone must use E.164 format, for example +12025550100")
+        return value
 
     @field_validator("technology_products")
     @classmethod
@@ -628,8 +647,6 @@ class VendorCreate(AddressFields, ContactFields):
 
     @model_validator(mode="after")
     def fill_optional_db_fields(self) -> "VendorCreate":
-        if not self.vendor_type:
-            self.vendor_type = "Staffing"
         if not self.technical_contact_name:
             self.technical_contact_name = self.primary_contact_name
         if not self.technical_contact_email:
@@ -673,12 +690,31 @@ class VendorRead(VendorCreate):
     updated_at: datetime
     region: str | None = Field(default=None, max_length=120)
     primary_contact_phone: str | None = Field(default=None, max_length=20)
+    vendor_type: str | None = Field(default=None, max_length=80)
+    accounts_contact_name: str | None = Field(default=None, max_length=160)
+    accounts_contact_title: str | None = Field(default=None, max_length=120)
+    accounts_contact_email: str | None = Field(default=None, max_length=320)
+    accounts_contact_phone: str | None = Field(default=None, max_length=20)
 
     @field_validator("primary_contact_phone")
     @classmethod
     def validate_primary_phone(cls, value: str | None) -> str | None:
         if value and not PHONE_PATTERN.fullmatch(value):
             raise ValueError("phone must use E.164 format, for example +12025550100")
+        return value
+
+    @field_validator("accounts_contact_phone")
+    @classmethod
+    def validate_accounts_phone(cls, value: str | None) -> str | None:
+        # Reads return a blank accounts phone for vendors saved before this field.
+        if value and not PHONE_PATTERN.fullmatch(value):
+            raise ValueError("phone must use E.164 format, for example +12025550100")
+        return value
+
+    @field_validator("vendor_type")
+    @classmethod
+    def validate_vendor_type(cls, value: str | None) -> str | None:
+        # Reads return the stored type, including values saved before Prime/Sub.
         return value
 
 
@@ -693,6 +729,10 @@ class VendorUpdate(OperationalBase):
     vendor_type: str | None = Field(default=None, min_length=2, max_length=80)
     status: str | None = Field(default=None, pattern=r"^(ACTIVE|INACTIVE)$")
     website: str | None = Field(default=None, max_length=500)
+    accounts_contact_name: str | None = Field(default=None, min_length=2, max_length=160)
+    accounts_contact_title: str | None = Field(default=None, max_length=120)
+    accounts_contact_email: EmailStr | None = None
+    accounts_contact_phone: str | None = Field(default=None, max_length=20)
     address_line1: str | None = Field(default=None, min_length=3, max_length=200)
     address_line2: str | None = Field(default=None, max_length=200)
     city: str | None = Field(default=None, min_length=2, max_length=120)
@@ -745,6 +785,7 @@ class VendorUpdate(OperationalBase):
 
     @field_validator(
         "primary_contact_phone",
+        "accounts_contact_phone",
         "technical_contact_phone",
         "support_phone",
         "escalation_contact_phone",
@@ -781,4 +822,13 @@ class VendorUpdate(OperationalBase):
     @model_validator(mode="after")
     def require_sent_party_fields(self) -> "VendorUpdate":
         reject_blank_required_party_fields(self)
+        if self.vendor_type is not None and self.vendor_type not in VENDOR_TYPE_CHOICES:
+            raise ValueError("vendor type must be Prime vendor or Sub vendor")
+        for name in (
+            "accounts_contact_name",
+            "accounts_contact_email",
+            "accounts_contact_phone",
+        ):
+            if name in self.model_fields_set and not getattr(self, name):
+                raise ValueError(f"{name} is required")
         return self

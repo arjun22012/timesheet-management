@@ -23,6 +23,7 @@ import { permissionsForSession, sessionHasPermission } from "./authSession";
 import { invitationNotice } from "./invitationNotice";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { countLabel, matchesType, personType } from "./platformData";
+import { companyWorkerVisible } from "./peopleScope";
 import { TypeFilter } from "./platformUi";
 import { PhoneInput } from "./PhoneInput";
 import { isSavedPhone } from "./phone";
@@ -264,6 +265,7 @@ function mergePeople(staff: StaffMember[] | undefined, workers: Worker[] | undef
   const byEmail = new Map<string, PersonRow>();
 
   for (const member of staff ?? []) {
+    if (member.status === "DISABLED") continue;
     const email = member.email.trim().toLowerCase();
     if (!email) continue;
     byEmail.set(email, {
@@ -276,6 +278,7 @@ function mergePeople(staff: StaffMember[] | undefined, workers: Worker[] | undef
   }
 
   for (const worker of workers ?? []) {
+    if (!companyWorkerVisible(worker, staff)) continue;
     const email = worker.work_email.trim().toLowerCase();
     if (!email) continue;
     const existing = byEmail.get(email);

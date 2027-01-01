@@ -245,7 +245,16 @@ describe("Operations Phase C staged create", () => {
     renderPage("vendors");
     fireEvent.click(await screen.findByRole("button", { name: /Add vendor/i }));
     expect(await screen.findByTestId("vendor-code")).toBeVisible();
-    expect(screen.getByText(/More details \(address, contacts\)/i)).toBeVisible();
+    expect(screen.getByText(/More details \(address\)/i)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Vendor manager" })).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Vendor contact and point of contact" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Vendor accounts and point of contact" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Vendor manager name *")).toBeVisible();
+    expect(screen.getByTestId("vendor-type")).toHaveValue("");
     expect(screen.queryByText(/Technical contact/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Support timezone/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Support hours/i)).not.toBeInTheDocument();
@@ -254,9 +263,50 @@ describe("Operations Phase C staged create", () => {
     expect(screen.queryByText(/Support portal/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Contract start/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Contract end/i)).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Primary contact phone country")).toHaveValue("US");
+    expect(screen.getByLabelText("Point of contact phone country")).toHaveValue("US");
 
     fireEvent.change(screen.getByTestId("vendor-code"), { target: { value: "VND1" } });
+    fireEvent.change(screen.getByTestId("vendor-type"), { target: { value: "Prime vendor" } });
+    fireEvent.change(screen.getByTestId("vendor-legal-name"), { target: { value: "Vendor LLC" } });
+    fireEvent.change(screen.getByTestId("vendor-address-line1"), {
+      target: { value: "10 Market Street" },
+    });
+    fireEvent.change(screen.getByTestId("vendor-city"), { target: { value: "Austin" } });
+    fireEvent.change(screen.getByTestId("vendor-region"), { target: { value: "TX" } });
+    fireEvent.change(screen.getByTestId("vendor-postal-code"), { target: { value: "78701" } });
+    fireEvent.change(screen.getByTestId("vendor-primary-name"), { target: { value: "Alex Vendor" } });
+    fireEvent.change(screen.getByTestId("vendor-primary-email"), {
+      target: { value: "alex@example.com" },
+    });
+    fireEvent.change(screen.getByTestId("vendor-primary-phone"), {
+      target: { value: "5125550100" },
+    });
+    fireEvent.change(screen.getByTestId("vendor-accounts-name"), { target: { value: "Casey Accounts" } });
+    fireEvent.change(screen.getByTestId("vendor-accounts-email"), {
+      target: { value: "casey@example.com" },
+    });
+    fireEvent.change(screen.getByTestId("vendor-accounts-phone"), {
+      target: { value: "5125550199" },
+    });
+    fireEvent.click(screen.getByTestId("vendor-submit"));
+
+    await waitFor(() => {
+      expect(api.createVendor).toHaveBeenCalled();
+    });
+    const payload = vi.mocked(api.createVendor).mock.calls[0][0] as Record<string, unknown>;
+    expect(payload.primary_contact_phone).toBe("+15125550100");
+    expect(payload.vendor_type).toBe("Prime vendor");
+    expect(payload.accounts_contact_phone).toBe("+15125550199");
+    expect(payload).not.toHaveProperty("technical_contact_name");
+    expect(payload).not.toHaveProperty("support_email");
+    expect(payload).not.toHaveProperty("contract_start_date");
+    expect(payload).not.toHaveProperty("contract_end_date");
+  });
+
+  it("requires accounts contact and a vendor type before create", async () => {
+    renderPage("vendors");
+    fireEvent.click(await screen.findByRole("button", { name: /Add vendor/i }));
+    fireEvent.change(await screen.findByTestId("vendor-code"), { target: { value: "VND2" } });
     fireEvent.change(screen.getByTestId("vendor-legal-name"), { target: { value: "Vendor LLC" } });
     fireEvent.change(screen.getByTestId("vendor-address-line1"), {
       target: { value: "10 Market Street" },
@@ -272,15 +322,38 @@ describe("Operations Phase C staged create", () => {
       target: { value: "5125550100" },
     });
     fireEvent.click(screen.getByTestId("vendor-submit"));
+    expect(await screen.findByText("Choose Prime vendor or Sub vendor")).toBeVisible();
+    expect(api.createVendor).not.toHaveBeenCalled();
+  });
 
-    await waitFor(() => {
-      expect(api.createVendor).toHaveBeenCalled();
-    });
-    const payload = vi.mocked(api.createVendor).mock.calls[0][0] as Record<string, unknown>;
-    expect(payload.primary_contact_phone).toBe("+15125550100");
-    expect(payload).not.toHaveProperty("technical_contact_name");
-    expect(payload).not.toHaveProperty("support_email");
-    expect(payload).not.toHaveProperty("contract_start_date");
-    expect(payload).not.toHaveProperty("contract_end_date");
+  it("keeps an old vendor type on the list and requires a new type before save", async () => {
+    vi.mocked(api.listVendors).mockResolvedValue([
+      {
+        id: "v-old",
+        client_id: null,
+        implementation_id: null,
+        code: "OLD1",
+        legal_name: "Legacy Vendor",
+        vendor_type: "SaaS Provider",
+        status: "ACTIVE",
+        technology_products: [],
+        address_line1: "10 Market Street",
+        city: "Austin",
+        region: "TX",
+        postal_code: "78701",
+        country: "US",
+        primary_contact_name: "Alex Vendor",
+        primary_contact_email: "alex@example.com",
+        primary_contact_phone: "+15125550100",
+      },
+    ]);
+    renderPage("vendors");
+    expect(await screen.findByText("SaaS Provider")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Edit/i }));
+    expect(await screen.findByText(/Current type: SaaS Provider/i)).toBeVisible();
+    expect(screen.getByTestId("vendor-type")).toHaveValue("");
+    fireEvent.click(screen.getByTestId("vendor-submit"));
+    expect(await screen.findByText("Choose Prime vendor or Sub vendor")).toBeVisible();
+    expect(api.updateVendor).not.toHaveBeenCalled();
   });
 });

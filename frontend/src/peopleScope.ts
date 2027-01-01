@@ -62,6 +62,17 @@ export const ALL_COMPANIES: PeopleScope = {
   showsTimesheets: true,
 };
 
+/** A deleted person is INACTIVE and no longer on the company Users list. */
+export function companyWorkerVisible(
+  worker: { status: string; work_email: string },
+  staff: Array<{ email: string }> | undefined,
+): boolean {
+  if (worker.status !== "INACTIVE") return true;
+  if (!staff) return false;
+  const email = worker.work_email.trim().toLowerCase();
+  return staff.some((member) => member.email.trim().toLowerCase() === email);
+}
+
 export const COMPANY_PEOPLE_KEY = "company-inhouse-students";
 
 /** The signed-in company's own people, or null for a role that can't manage users. */
@@ -77,7 +88,9 @@ export function useCompanyPeople(): PeopleScope | null {
       oneCompany: true,
       queryKey: [COMPANY_PEOPLE_KEY, email, tenantSlug],
       list: async () =>
-        (await listCompanyInhouseStudents()).filter((person) => person.workforce_type === "INHOUSE"),
+        (await listCompanyInhouseStudents()).filter(
+          (person) => person.workforce_type === "INHOUSE" && person.status !== "DISABLED",
+        ),
       get: getCompanyInhouseStudent,
       download: downloadCompanyExcelTimesheet,
       rolesKey: () => ["tenant-roles", email, tenantSlug],

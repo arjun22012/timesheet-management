@@ -109,7 +109,10 @@ def vendor_payload(client_id: str, implementation_id: str) -> dict[str, object]:
         "code": "VENDOR1",
         "legal_name": "Example Vendor Ltd",
         "trading_name": "Example Vendor",
-        "vendor_type": "SaaS",
+        "vendor_type": "Prime vendor",
+        "accounts_contact_name": "Casey Accounts",
+        "accounts_contact_email": "casey@vendor.co.uk",
+        "accounts_contact_phone": "+441612345680",
         "status": "ACTIVE",
         "website": "https://vendor.example.com",
         "address_line1": "2 Vendor Road",
@@ -228,6 +231,16 @@ def required_party_fields() -> dict[str, object]:
         "primary_contact_name": "Jamie Ops",
         "primary_contact_email": "jamie@example.com",
         "primary_contact_phone": "+15125550100",
+    }
+
+
+def vendor_required_fields() -> dict[str, object]:
+    return {
+        **required_party_fields(),
+        "vendor_type": "Prime vendor",
+        "accounts_contact_name": "Casey Accounts",
+        "accounts_contact_email": "casey@example.com",
+        "accounts_contact_phone": "+15125550199",
     }
 
 
@@ -369,7 +382,7 @@ def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -
             "implementation_id": impl_id,
             "code": "VND1",
             "legal_name": "Vendor LLC",
-            **required_party_fields(),
+            **vendor_required_fields(),
         },
         headers={
             "X-User-Email": "owner@phase-c.example",
@@ -379,7 +392,7 @@ def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -
     assert vendor.status_code == 201, vendor.text
     vendor_body = vendor.json()
     assert vendor_body["country"] == "US"
-    assert vendor_body["vendor_type"] == "Staffing"
+    assert vendor_body["vendor_type"] == "Prime vendor"
     assert vendor_body["technology_products"] == ["TBD"]
     assert vendor_body["implementation_id"] == impl_id
     vendor_id = vendor_body["id"]
@@ -400,7 +413,7 @@ def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -
             "client_id": client_id,
             "code": "VND2",
             "legal_name": "Direct Vendor",
-            **required_party_fields(),
+            **vendor_required_fields(),
         },
         headers={
             "X-User-Email": "owner@phase-c.example",
@@ -438,7 +451,7 @@ def test_minimal_creates_and_partial_patch(client: TestClient, engine: Engine) -
         json={
             "code": "VND-FREE",
             "legal_name": "Independent Vendor LLC",
-            **required_party_fields(),
+            **vendor_required_fields(),
         },
         headers={
             "X-User-Email": "owner@phase-c.example",
@@ -525,7 +538,7 @@ def test_list_parties_with_historical_null_phone(client: TestClient, engine: Eng
     assert created_client.status_code == 201, created_client.text
     created_vendor = client.post(
         "/api/v1/t/null-phone/vendors",
-        json={"code": "NULLV", "legal_name": "Null Phone Vendor", **required_party_fields()},
+        json={"code": "NULLV", "legal_name": "Null Phone Vendor", **vendor_required_fields()},
         headers={**headers, "Idempotency-Key": "null-phone-vendor"},
     )
     assert created_vendor.status_code == 201, created_vendor.text
@@ -600,7 +613,7 @@ def test_vendor_contract_dates_are_optional(client: TestClient, engine: Engine) 
     }
     omitted = client.post(
         "/api/v1/t/blank-contract/vendors",
-        json={"code": "NODATE", "legal_name": "No Date Vendor", **required_party_fields()},
+        json={"code": "NODATE", "legal_name": "No Date Vendor", **vendor_required_fields()},
         headers=headers,
     )
     assert omitted.status_code == 201, omitted.text
@@ -614,7 +627,7 @@ def test_vendor_contract_dates_are_optional(client: TestClient, engine: Engine) 
             "legal_name": "Null Date Vendor",
             "contract_start_date": None,
             "contract_end_date": None,
-            **required_party_fields(),
+            **vendor_required_fields(),
         },
         headers={**headers, "Idempotency-Key": "blank-contract-null"},
     )
@@ -629,7 +642,7 @@ def test_vendor_contract_dates_are_optional(client: TestClient, engine: Engine) 
             "legal_name": "Blank Date Vendor",
             "contract_start_date": "",
             "contract_end_date": "",
-            **required_party_fields(),
+            **vendor_required_fields(),
         },
         headers={**headers, "Idempotency-Key": "blank-contract-empty"},
     )
@@ -658,7 +671,7 @@ def test_vendor_support_portal_url_is_optional(client: TestClient, engine: Engin
     }
     omitted = client.post(
         "/api/v1/t/blank-portal/vendors",
-        json={"code": "NOPORT", "legal_name": "No Portal Vendor", **required_party_fields()},
+        json={"code": "NOPORT", "legal_name": "No Portal Vendor", **vendor_required_fields()},
         headers=headers,
     )
     assert omitted.status_code == 201, omitted.text
@@ -670,7 +683,7 @@ def test_vendor_support_portal_url_is_optional(client: TestClient, engine: Engin
             "code": "NULLPT",
             "legal_name": "Null Portal Vendor",
             "support_portal_url": None,
-            **required_party_fields(),
+            **vendor_required_fields(),
         },
         headers={**headers, "Idempotency-Key": "blank-portal-null"},
     )
@@ -683,7 +696,7 @@ def test_vendor_support_portal_url_is_optional(client: TestClient, engine: Engin
             "code": "BLANKPT",
             "legal_name": "Blank Portal Vendor",
             "support_portal_url": "",
-            **required_party_fields(),
+            **vendor_required_fields(),
         },
         headers={**headers, "Idempotency-Key": "blank-portal-empty"},
     )

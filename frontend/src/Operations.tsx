@@ -32,6 +32,7 @@ import {
   listPartyLinksForProject,
   listProjectDocuments,
   listProjects,
+  listStaff,
   listTimesheetAssignments,
   listVendors,
   listWorkers,
@@ -66,6 +67,7 @@ import { canReadPrivateDetails } from "./privateDetails";
 import { COUNTRY_OPTIONS, US_STATE_OPTIONS } from "./localeOptions";
 import { StoredDocumentList } from "./StoredDocuments";
 import { uploadSizeError } from "./uploadLimits";
+import { companyWorkerVisible } from "./peopleScope";
 import { workerLabel } from "./workerLabel";
 
 const phone = z
@@ -161,6 +163,8 @@ const implementationSchema = z
     { message: "Go-live date cannot precede start date", path: ["target_go_live_date"] },
   );
 
+const VENDOR_TYPE_CHOICES = ["Prime vendor", "Sub vendor"] as const;
+
 const vendorSchema = z
   .object({
     // Empty = independent vendor (no owning client).
@@ -168,9 +172,11 @@ const vendorSchema = z
     // Empty = no implementation linked on the vendor row.
     implementation_id: z.uuid("Select an implementation").or(z.literal("")),
     code,
-    legal_name: z.string().min(2),
+    legal_name: z.string().min(2, "Vendor manager name is required"),
     trading_name: z.string(),
-    vendor_type: z.string(),
+    vendor_type: z.enum(VENDOR_TYPE_CHOICES, {
+      message: "Choose Prime vendor or Sub vendor",
+    }),
     status: z.enum(["ACTIVE", "INACTIVE"]),
     website: optionalUrl,
     ...addressShape,
@@ -178,6 +184,10 @@ const vendorSchema = z
     escalation_contact_name: z.string(),
     escalation_contact_email: optionalEmail,
     escalation_contact_phone: phone,
+    accounts_contact_name: z.string().min(2, "Accounts contact name is required"),
+    accounts_contact_title: z.string(),
+    accounts_contact_email: z.email("Accounts contact email is required"),
+    accounts_contact_phone: requiredPhone,
     notes: z.string().max(4000),
   });
 
@@ -306,7 +316,9 @@ function vendorToForm(item: Vendor): VendorForm {
     code: item.code,
     legal_name: item.legal_name,
     trading_name: blank(item.trading_name),
-    vendor_type: blank(item.vendor_type),
+    vendor_type: VENDOR_TYPE_CHOICES.includes(item.vendor_type as (typeof VENDOR_TYPE_CHOICES)[number])
+      ? (item.vendor_type as VendorForm["vendor_type"])
+      : ("" as VendorForm["vendor_type"]),
     status: (item.status as VendorForm["status"]) || "ACTIVE",
     website: blank(item.website),
     address_line1: blank(item.address_line1),
@@ -322,6 +334,10 @@ function vendorToForm(item: Vendor): VendorForm {
     escalation_contact_name: blank(item.escalation_contact_name),
     escalation_contact_email: blank(item.escalation_contact_email),
     escalation_contact_phone: blank(item.escalation_contact_phone),
+    accounts_contact_name: blank(item.accounts_contact_name),
+    accounts_contact_title: blank(item.accounts_contact_title),
+    accounts_contact_email: blank(item.accounts_contact_email),
+    accounts_contact_phone: blank(item.accounts_contact_phone),
     notes: blank(item.notes),
   };
 }
@@ -1204,7 +1220,7 @@ const vendorFormDefaults: Partial<VendorForm> = {
   client_id: "",
   status: "ACTIVE",
   implementation_id: "",
-  vendor_type: "",
+  vendor_type: "" as VendorForm["vendor_type"],
   country: "US",
   address_line1: "",
   address_line2: "",
@@ -1220,6 +1236,10 @@ const vendorFormDefaults: Partial<VendorForm> = {
   escalation_contact_name: "",
   escalation_contact_email: "",
   escalation_contact_phone: "",
+  accounts_contact_name: "",
+  accounts_contact_title: "",
+  accounts_contact_email: "",
+  accounts_contact_phone: "",
   notes: "",
 };
 
@@ -1285,6 +1305,12 @@ export function VendorsPage() {
     },
   });
   const pendingDelete = vendors.data?.find((item) => item.id === pendingDeleteId);
+  const editingVendor = vendors.data?.find((item) => item.id === editingId);
+  const storedVendorType = editingVendor?.vendor_type ?? "";
+  const storedTypeNeedsChoice =
+    Boolean(editingId) &&
+    storedVendorType !== "Prime vendor" &&
+    storedVendorType !== "Sub vendor";
   const openCreate = () => {
     setEditingId(null);
     form.reset(vendorFormDefaults);
@@ -1370,18 +1396,63 @@ export function VendorsPage() {
             <option>INACTIVE</option>
           </select>
         </Field>
-        <Field label="Legal name *" error={form.formState.errors.legal_name?.message}>
+        <Field label="Type of vendor *" error={form.formState.errors.vendor_type?.message}>
+          <select {...form.register("vendor_type")} data-testid="vendor-type">
+            <option value="">Choose Prime vendor or Sub vendor</option>
+            <option value="Prime vendor">Prime vendor</option>
+            <option value="Sub vendor">Sub vendor</option>
+          </select>
+        </Field>
+        {storedTypeNeedsChoice && (
+          <p className="muted form-span">
+            Current type: {storedVendorType || "None"}. Choose Prime vendor or Sub vendor before saving.
+          </p>
+        )}
+        <div className="form-section-heading form-span">
+          <h3>Vendor manager</h3>
+        </div>
+        <Field label="Vendor manager name *" error={form.formState.errors.legal_name?.message}>
           <input {...form.register("legal_name")} data-testid="vendor-legal-name" />
         </Field>
+        <Field
+          label="Point of contact name *"
+          error={form.formState.errors.primary_contact_name?.message}
+        >
+          <input {...form.register("primary_contact_name")} data-testid="vendor-primary-name" />
+        </Field>
+        <Field label="Point of contact title (optional)">
+          <input {...form.register("primary_contact_title")} />
+        </Field>
+        <Field
+          label="Point of contact email *"
+          error={form.formState.errors.primary_contact_email?.message}
+        >
+          <input
+            {...form.register("primary_contact_email")}
+            type="email"
+            data-testid="vendor-primary-email"
+          />
+        </Field>
+        <Controller
+          name="primary_contact_phone"
+          control={form.control}
+          render={({ field }) => (
+            <BoundPhoneField
+              label="Point of contact phone *"
+              error={form.formState.errors.primary_contact_phone?.message}
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              testId="vendor-primary-phone"
+            />
+          )}
+        />
         <EnrichDetails
           open
-          summary="More details (address, contacts)"
+          summary="More details (address)"
         >
           <Field label="Trading name (optional)">
             <input {...form.register("trading_name")} data-testid="vendor-trading-name" />
-          </Field>
-          <Field label="Vendor type (optional)" error={form.formState.errors.vendor_type?.message}>
-            <input {...form.register("vendor_type")} data-testid="vendor-type" />
           </Field>
           <Field label="Website (optional)">
             <input {...form.register("website")} type="url" data-testid="vendor-website" />
@@ -1413,62 +1484,68 @@ export function VendorsPage() {
           <Field label="ZIP code *" error={form.formState.errors.postal_code?.message}>
             <input {...form.register("postal_code")} data-testid="vendor-postal-code" />
           </Field>
-          <Field
-            label="Primary contact name *"
-            error={form.formState.errors.primary_contact_name?.message}
-          >
-            <input {...form.register("primary_contact_name")} data-testid="vendor-primary-name" />
-          </Field>
-          <Field label="Primary contact title (optional)">
-            <input {...form.register("primary_contact_title")} />
-          </Field>
-          <Field
-            label="Primary contact email *"
-            error={form.formState.errors.primary_contact_email?.message}
-          >
-            <input
-              {...form.register("primary_contact_email")}
-              type="email"
-              data-testid="vendor-primary-email"
-            />
-          </Field>
-          <Controller
-            name="primary_contact_phone"
-            control={form.control}
-            render={({ field }) => (
-              <BoundPhoneField
-                label="Primary contact phone *"
-                error={form.formState.errors.primary_contact_phone?.message}
-                value={field.value}
-                onChange={field.onChange}
-                onBlur={field.onBlur}
-                testId="vendor-primary-phone"
-              />
-            )}
-          />
-          <Field label="Escalation contact name">
-            <input {...form.register("escalation_contact_name")} />
-          </Field>
-          <Field label="Escalation contact email">
-            <input {...form.register("escalation_contact_email")} type="email" />
-          </Field>
-          <Controller
-            name="escalation_contact_phone"
-            control={form.control}
-            render={({ field }) => (
-              <BoundPhoneField
-                label="Escalation contact phone"
-                error={form.formState.errors.escalation_contact_phone?.message}
-                value={field.value}
-                onChange={field.onChange}
-                onBlur={field.onBlur}
-              />
-            )}
-          />
-          <Field label="Notes">
-            <textarea {...form.register("notes")} />
-          </Field>
         </EnrichDetails>
+        <div className="form-section-heading form-span">
+          <h3>Vendor contact and point of contact</h3>
+        </div>
+        <Field label="Vendor contact name">
+          <input {...form.register("escalation_contact_name")} data-testid="vendor-contact-name" />
+        </Field>
+        <Field label="Vendor contact email">
+          <input {...form.register("escalation_contact_email")} type="email" />
+        </Field>
+        <Controller
+          name="escalation_contact_phone"
+          control={form.control}
+          render={({ field }) => (
+            <BoundPhoneField
+              label="Vendor contact phone"
+              error={form.formState.errors.escalation_contact_phone?.message}
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+            />
+          )}
+        />
+        <div className="form-section-heading form-span">
+          <h3>Vendor accounts and point of contact</h3>
+        </div>
+        <Field
+          label="Accounts contact name *"
+          error={form.formState.errors.accounts_contact_name?.message}
+        >
+          <input {...form.register("accounts_contact_name")} data-testid="vendor-accounts-name" />
+        </Field>
+        <Field label="Accounts contact title (optional)">
+          <input {...form.register("accounts_contact_title")} />
+        </Field>
+        <Field
+          label="Accounts contact email *"
+          error={form.formState.errors.accounts_contact_email?.message}
+        >
+          <input
+            {...form.register("accounts_contact_email")}
+            type="email"
+            data-testid="vendor-accounts-email"
+          />
+        </Field>
+        <Controller
+          name="accounts_contact_phone"
+          control={form.control}
+          render={({ field }) => (
+            <BoundPhoneField
+              label="Accounts contact phone *"
+              error={form.formState.errors.accounts_contact_phone?.message}
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              testId="vendor-accounts-phone"
+            />
+          )}
+        />
+        <Field label="Notes">
+          <textarea {...form.register("notes")} />
+        </Field>
         {form.formState.isSubmitted && Object.keys(form.formState.errors).length > 0 && (
           <p className="error form-span" role="alert">
             Fix the highlighted fields before saving the vendor.
@@ -1508,6 +1585,7 @@ export function VendorsPage() {
               title: item.legal_name,
               meta: [
                 { label: "Code", value: item.code },
+                { label: "Type", value: item.vendor_type || "—" },
                 { label: "Status", value: formatFeatureCode(item.status) },
               ],
             }))}
@@ -1621,6 +1699,13 @@ export function MappingPage() {
     queryKey: ["acme-demo", "workers"],
     queryFn: listWorkers,
     enabled: needLinks || needAssign || needTrackWorker || needProjectEdges,
+  });
+  const staff = useQuery({
+    queryKey: ["staff", email, session?.tenantSlug],
+    queryFn: () => listStaff(email),
+    enabled:
+      Boolean(email && session?.tenantSlug) &&
+      (needLinks || needAssign || needTrackWorker || needProjectEdges),
   });
   const assignments = useQuery({
     queryKey: ["timesheet-assignments", email, session?.tenantSlug],
@@ -2006,10 +2091,12 @@ export function MappingPage() {
       }));
     }
     if (type === "WORKER") {
-      return (workers.data ?? []).map((item) => ({
-        id: item.id,
-        label: `${item.legal_first_name} ${item.legal_last_name}`,
-      }));
+      return (workers.data ?? [])
+        .filter((item) => companyWorkerVisible(item, staff.data))
+        .map((item) => ({
+          id: item.id,
+          label: `${item.legal_first_name} ${item.legal_last_name}`,
+        }));
     }
     return (projects.data ?? []).map((item) => ({
       id: item.id,
@@ -2529,7 +2616,9 @@ export function MappingPage() {
               required
             >
               <option value="">Select {personNoun}</option>
-              {(workers.data ?? []).map((item) => (
+              {(workers.data ?? [])
+                .filter((item) => companyWorkerVisible(item, staff.data))
+                .map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.legal_first_name} {item.legal_last_name} ({item.employee_number})
                 </option>
@@ -3019,7 +3108,9 @@ export function MappingPage() {
           <Field label={PersonNoun}>
             <select {...assignment.register("worker_id")}>
               <option value="">Select {personNoun}</option>
-              {workers.data?.map((worker) => (
+              {workers.data
+                ?.filter((worker) => companyWorkerVisible(worker, staff.data))
+                .map((worker) => (
                 <option key={worker.id} value={worker.id}>
                   {worker.legal_first_name} {worker.legal_last_name} ({worker.employee_number})
                 </option>

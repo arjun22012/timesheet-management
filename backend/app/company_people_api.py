@@ -22,7 +22,7 @@ from app.excel_timesheet_api import (
     excel_file_response,
     read_sheet,
 )
-from app.models import ExcelTimesheet, Membership, User
+from app.models import ExcelTimesheet, Membership, MembershipStatus, User
 from app.permissions import has_permission, require_permission
 from app.security import Actor, ResolvedTenant, get_actor, parse_uuid, resolve_tenant
 
@@ -56,6 +56,7 @@ def _read_people(
         .where(
             Membership.tenant_id == tenant.id,
             Membership.workforce_type.in_(tuple(COMPANY_EXCEL_TYPES)),
+            Membership.status != MembershipStatus.DISABLED,
         )
         .order_by(User.display_name.asc())
     )

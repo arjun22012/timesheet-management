@@ -63,6 +63,7 @@ VENDOR_NULLABLE = {
     "support_phone",
     "support_portal_url",
     "escalation_contact_phone",
+    "accounts_contact_title",
     "contract_start_date",
     "contract_end_date",
     "notes",
@@ -609,6 +610,27 @@ def update_vendor(
         if value is None and name not in VENDOR_NULLABLE:
             continue
         setattr(vendor, name, value)
+    form_fields = {
+        "vendor_type",
+        "accounts_contact_name",
+        "accounts_contact_email",
+        "accounts_contact_phone",
+    }
+    if form_fields & data.keys():
+        if vendor.vendor_type not in {"Prime vendor", "Sub vendor"}:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Choose Prime vendor or Sub vendor before saving",
+            )
+        if not (
+            vendor.accounts_contact_name
+            and vendor.accounts_contact_email
+            and vendor.accounts_contact_phone
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Accounts contact name, email, and phone are required",
+            )
     vendor.version += 1
     vendor.updated_at = datetime.now(UTC)
     db.add(

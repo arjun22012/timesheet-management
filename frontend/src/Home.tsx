@@ -16,6 +16,7 @@ import {
 } from "./api";
 import { useAuth } from "./auth";
 import { sessionHasAnyPermission, sessionHasPermission } from "./authSession";
+import { companyWorkerVisible } from "./peopleScope";
 
 const OPEN_STATUSES = new Set([
   "DRAFT",
@@ -197,7 +198,7 @@ export function Home() {
   const staff = useQuery({
     queryKey: ["home-staff", email, session?.tenantSlug],
     queryFn: () => listStaff(email),
-    enabled: homeReady && canUsers,
+    enabled: homeReady && (canUsers || canWorkforce),
   });
   const invoices = useQuery({
     queryKey: ["home-invoices", email, session?.tenantSlug],
@@ -296,7 +297,9 @@ export function Home() {
       const activeWorkers = (workers.data ?? []).filter((row) => row.status === "ACTIVE").length;
       rows.push({
         label: "Workforce",
-        value: workers.isSuccess ? String(workers.data?.length ?? 0) : "—",
+        value: workers.isSuccess
+          ? String((workers.data ?? []).filter((row) => companyWorkerVisible(row, staff.data)).length)
+          : "—",
         hint: workers.isSuccess ? `${activeWorkers} active` : "Loading workforce",
       });
     }
@@ -326,7 +329,9 @@ export function Home() {
       const activeUsers = (staff.data ?? []).filter((row) => row.status === "ACTIVE").length;
       rows.push({
         label: "Users",
-        value: staff.isSuccess ? String(staff.data?.length ?? 0) : "—",
+        value: staff.isSuccess
+          ? String((staff.data ?? []).filter((row) => row.status !== "DISABLED").length)
+          : "—",
         hint: staff.isSuccess ? `${activeUsers} active` : "Loading users",
       });
     }

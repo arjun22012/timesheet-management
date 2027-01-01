@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,6 +24,7 @@ const api = vi.hoisted(() => ({
   createTenantRole: vi.fn(),
   updateTenantRole: vi.fn(),
   deleteTenantRole: vi.fn(),
+  deleteStaffMember: vi.fn(),
 }));
 
 vi.mock("./api", async () => {
@@ -132,5 +133,77 @@ describe("Invite user dialog", () => {
     expect(status).toBeDisabled();
     expect(status).toHaveValue("ACTIVE");
     expect(screen.queryByRole("option", { name: "Invited" })).not.toBeInTheDocument();
+  });
+
+  it("lets a company admin delete an employee and hides the admin and students", async () => {
+    api.listStaff.mockResolvedValue([
+      {
+        membership_id: "mem-admin",
+        email: "admin@example.com",
+        display_name: "Company Admin",
+        role: "COMPANY_ADMIN",
+        role_code: "COMPANY_ADMIN",
+        role_label: "Company Administrator",
+        status: "ACTIVE",
+        invited_at: "2026-01-01T00:00:00Z",
+        accepted_at: "2026-01-01T00:00:00Z",
+        permissions: ["users.manage"],
+        workforce_type: "CLIENT",
+      },
+      {
+        membership_id: "mem-emp",
+        email: "pat.employee@example.com",
+        display_name: "Pat Employee",
+        role: "EMPLOYEE",
+        role_code: "EMPLOYEE",
+        role_label: "Employee",
+        status: "ACTIVE",
+        invited_at: "2026-01-01T00:00:00Z",
+        accepted_at: "2026-01-01T00:00:00Z",
+        permissions: ["timesheets.fill"],
+        workforce_type: "CLIENT",
+      },
+    ]);
+    api.deleteStaffMember.mockResolvedValue(undefined);
+    renderStaff();
+    expect(await screen.findByText("Pat Employee")).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete person" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => {
+      expect(api.deleteStaffMember).toHaveBeenCalledWith("admin@example.com", "mem-emp");
+    });
+  });
+
+  it("does not show delete to an operations manager", async () => {
+    authState.session = {
+      email: "ops@example.com",
+      displayName: "Ops Manager",
+      persona: "company_admin",
+      tenantSlug: "example",
+      membershipRole: "OPERATIONS_MANAGER",
+      permissions: ["users.manage", "workforce.manage"],
+      isPlatformAdmin: false,
+      accessToken: "token",
+    };
+    api.listStaff.mockResolvedValue([
+      {
+        membership_id: "mem-emp",
+        email: "pat.employee@example.com",
+        display_name: "Pat Employee",
+        role: "EMPLOYEE",
+        role_code: "EMPLOYEE",
+        role_label: "Employee",
+        status: "ACTIVE",
+        invited_at: "2026-01-01T00:00:00Z",
+        accepted_at: "2026-01-01T00:00:00Z",
+        permissions: ["timesheets.fill"],
+        workforce_type: "CLIENT",
+      },
+    ]);
+    renderStaff();
+    expect(await screen.findByText("Pat Employee")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
   });
 });

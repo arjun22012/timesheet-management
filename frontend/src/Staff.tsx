@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router";
 
 import {
   createTenantRole,
+  deleteStaffMember,
   deleteTenantRole,
   inviteStaff,
   listPermissionCatalog,
@@ -16,7 +17,7 @@ import {
   type TenantRole,
 } from "./api";
 import { useAuth } from "./auth";
-import { FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
+import { FeatureConfirmDialog, FeatureDialog, FeatureHub, type FeatureTile } from "./FeatureWorkspace";
 import { invitationNotice } from "./invitationNotice";
 import { PASSWORD_HINT, passwordPolicyErrors } from "./passwordPolicy";
 import { countLabel } from "./platformData";
@@ -88,11 +89,13 @@ function UsersRowActions({
   resendPending,
   onEdit,
   onResend,
+  onDelete,
 }: {
   member: StaffMember;
   resendPending: boolean;
   onEdit: (member: StaffMember) => void;
   onResend: (membershipId: string) => void;
+  onDelete?: (member: StaffMember) => void;
 }) {
   return (
     <div className="row-actions">
@@ -110,8 +113,25 @@ function UsersRowActions({
           Resend
         </button>
       )}
+      {onDelete && (
+        <button type="button" className="ghost-ink" onClick={() => onDelete(member)}>
+          Delete
+        </button>
+      )}
     </div>
   );
+}
+
+function canDeletePerson(
+  member: StaffMember,
+  actorEmail: string,
+  actorRole: string | null | undefined,
+): boolean {
+  if ((actorRole || "").toUpperCase() !== "COMPANY_ADMIN") return false;
+  if (member.email.toLowerCase() === actorEmail.toLowerCase()) return false;
+  if ((member.role_code || member.role || "").toUpperCase() === "COMPANY_ADMIN") return false;
+  if ((member.workforce_type || "").toUpperCase() === "STUDENT") return false;
+  return member.status !== "DISABLED";
 }
 
 type InviteMethod = "password" | "invite";
@@ -152,6 +172,7 @@ export function Staff() {
     id: string;
     display_name: string;
   } | null>(null);
+  const [personPendingDelete, setPersonPendingDelete] = useState<StaffMember | null>(null);
 
   const needCatalog = activeFeature === "matrix";
 
@@ -175,7 +196,10 @@ export function Staff() {
 
   const options = roleOptions(roles.data);
   const usersRows = useMemo(
-    () => (staff.data ?? []).filter((member) => usersTableOf(member) !== null),
+    () =>
+      (staff.data ?? []).filter(
+        (member) => member.status !== "DISABLED" && usersTableOf(member) !== null,
+      ),
     [staff.data],
   );
   const hrRows = usersRows.filter((member) => usersTableOf(member) === "hr");
@@ -304,6 +328,15 @@ export function Staff() {
     onSuccess: (result) => {
       setNotice(`${result.display_name} is now ${result.is_active ? "active" : "inactive"}.`);
       queryClient.invalidateQueries({ queryKey: ["tenant-roles", email, session?.tenantSlug] });
+    },
+  });
+
+  const removePerson = useMutation({
+    mutationFn: (member: StaffMember) => deleteStaffMember(email, member.membership_id),
+    onSuccess: () => {
+      setPersonPendingDelete(null);
+      setNotice("Person deleted. They can no longer sign in to this company.");
+      queryClient.invalidateQueries({ queryKey: ["staff", email, session?.tenantSlug] });
     },
   });
 
@@ -1041,6 +1074,11 @@ export function Staff() {
                                   setNotice(null);
                                   resend.mutate(id);
                                 }}
+                                onDelete={
+                                  canDeletePerson(member, email, session?.membershipRole)
+                                    ? setPersonPendingDelete
+                                    : undefined
+                                }
                               />
                             </td>
                           </tr>
@@ -1105,6 +1143,11 @@ export function Staff() {
                                     setNotice(null);
                                     resend.mutate(id);
                                   }}
+                                  onDelete={
+                                    canDeletePerson(member, email, session?.membershipRole)
+                                    ? setPersonPendingDelete
+                                    : undefined
+                                  }
                                 />
                               </td>
                             </tr>
@@ -1213,6 +1256,27 @@ export function Staff() {
             </form>
           )}
           </FeatureDialog>
+          <FeatureConfirmDialog
+            open={Boolean(personPendingDelete)}
+            title="Delete person"
+            description={
+              personPendingDelete
+                ? `Delete ${personPendingDelete.display_name} (${personPendingDelete.email})? They will not be able to sign in to this company. The record stays saved.`
+                : "Delete this person?"
+            }
+            confirmLabel="Delete"
+            busy={removePerson.isPending}
+            error={removePerson.error?.message}
+            onConfirm={() => {
+              if (personPendingDelete) removePerson.mutate(personPendingDelete);
+            }}
+            onClose={() => {
+              if (!removePerson.isPending) {
+                setPersonPendingDelete(null);
+                removePerson.reset();
+              }
+            }}
+          />
         </>
       )}
     </section>

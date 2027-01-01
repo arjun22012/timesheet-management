@@ -39,6 +39,7 @@ from app.permissions import (
 from app.roles import ensure_system_roles, resolve_tenant_role
 from app.excel_timesheet import normalize_workforce_type
 from app.security import Actor, get_actor, resolve_tenant
+from app.worker_onboarding import worker_for_email
 
 router = APIRouter(prefix="/api/v1/t/{tenant_slug}/staff", tags=["staff credentials"])
 
@@ -234,7 +235,10 @@ def list_staff(
     rows = db.execute(
         select(Membership, User)
         .join(User, User.id == Membership.user_id)
-        .where(Membership.tenant_id == context.tenant.id)
+        .where(
+            Membership.tenant_id == context.tenant.id,
+            Membership.status != MembershipStatus.DISABLED,
+        )
         .order_by(Membership.invited_at.desc())
     ).all()
     return [_member_read(membership, user, roles) for membership, user in rows]
@@ -309,6 +313,11 @@ def create_staff_invitation(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This email already has an active membership in the company",
+            )
+        if membership.status == MembershipStatus.DISABLED:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This email belongs to a deleted person and stays reserved",
             )
         if membership.role != membership_role or membership.custom_role_id != tenant_role.id:
             raise HTTPException(
@@ -688,3 +697,76 @@ def resend_staff_invite(
         status=membership.status.value,
         **shareable_link(delivery, invite_url, by_email_only=by_email_only),
     )
+
+
+def _company_admin_only(membership: Membership) -> None:
+    if (membership.role or "").strip().upper() != "COMPANY_ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only a company admin can delete a person",
+        )
+
+
+@router.delete("/{membership_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_staff_member(
+    tenant_slug: str,
+    membership_id: uuid.UUID,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> None:
+    """Soft-delete a company person. The login email stays reserved."""
+    context = resolve_tenant(tenant_slug, actor, db)
+    _company_admin_only(context.membership)
+    set_tenant_context(db, str(context.tenant.id))
+
+    membership = db.scalar(
+        select(Membership).where(
+            Membership.id == membership_id,
+            Membership.tenant_id == context.tenant.id,
+        )
+    )
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Membership not found")
+    if membership.user_id == actor.user.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You cannot delete your own account",
+        )
+    if (membership.role or "").strip().upper() == "COMPANY_ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A company admin cannot be deleted",
+        )
+    if (membership.workforce_type or "").strip().upper() == "STUDENT":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A student cannot be deleted from the company Users page",
+        )
+    if membership.status == MembershipStatus.DISABLED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This person is already deleted",
+        )
+
+    user = db.get(User, membership.user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    membership.status = MembershipStatus.DISABLED
+    worker = worker_for_email(db, context.tenant.id, user.email)
+    if worker is not None and worker.status != "INACTIVE":
+        worker.status = "INACTIVE"
+        worker.version += 1
+        worker.updated_at = datetime.now(UTC)
+    db.add(
+        AuditEvent(
+            tenant_id=context.tenant.id,
+            actor_id=actor.user.id,
+            action="staff.delete",
+            resource_type="membership",
+            resource_id=str(membership.id),
+            reason="Soft-deleted (DISABLED)",
+        )
+    )
+    db.commit()
+

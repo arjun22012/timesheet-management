@@ -406,6 +406,10 @@ export interface Vendor {
   vendor_type?: string;
   status: string;
   website?: string | null;
+  accounts_contact_name?: string | null;
+  accounts_contact_title?: string | null;
+  accounts_contact_email?: string | null;
+  accounts_contact_phone?: string | null;
   address_line1?: string;
   address_line2?: string | null;
   city?: string;
@@ -2028,6 +2032,13 @@ export function resendStaffInvite(
 ): Promise<StaffInviteResult> {
   return request(`/t/${activeTenantSlug()}/staff/${membershipId}/resend`, {
     method: "POST",
+    headers: { "X-User-Email": email },
+  });
+}
+
+export function deleteStaffMember(email: string, membershipId: string): Promise<void> {
+  return request(`/t/${activeTenantSlug()}/staff/${membershipId}`, {
+    method: "DELETE",
     headers: { "X-User-Email": email },
   });
 }

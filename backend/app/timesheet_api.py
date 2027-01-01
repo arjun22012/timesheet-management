@@ -1250,6 +1250,22 @@ def _worker_label(worker: Worker | None) -> tuple[str | None, str | None]:
     return worker.employee_number, f"{worker.legal_first_name} {worker.legal_last_name}".strip()
 
 
+def _membership_disabled_for_email(db: Session, tenant_id: uuid.UUID, email: str) -> bool:
+    normalized = (email or "").strip().lower()
+    if not normalized:
+        return False
+    membership = db.scalar(
+        select(Membership)
+        .join(User, User.id == Membership.user_id)
+        .where(
+            Membership.tenant_id == tenant_id,
+            func.lower(User.email) == normalized,
+            Membership.status == MembershipStatus.DISABLED,
+        )
+    )
+    return membership is not None
+
+
 def _setup_overlaps_range(setup: TimesheetSetup, start: date, end: date) -> bool:
     if end < setup.effective_start:
         return False
@@ -1538,6 +1554,11 @@ def generate_timesheets(
     eligible: list[TimesheetSetup] = []
     for setup in setups:
         if not _setup_overlaps_range(setup, start, end):
+            continue
+        worker = db.get(Worker, setup.worker_id)
+        if worker is not None and _membership_disabled_for_email(
+            db, context.tenant.id, worker.work_email
+        ):
             continue
         eligible.append(setup)
 

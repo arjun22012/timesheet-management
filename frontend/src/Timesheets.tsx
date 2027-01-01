@@ -33,6 +33,7 @@ import {
   withdrawTimesheet,
 } from "./api";
 import { useAuth } from "./auth";
+import { companyWorkerVisible } from "./peopleScope";
 import {
   FeatureConfirmDialog,
   FeatureDialog,
@@ -675,7 +676,7 @@ export function Timesheets() {
   const staff = useQuery({
     queryKey: ["staff", userEmail, session?.tenantSlug],
     queryFn: () => listStaff(userEmail),
-    enabled: enabled && isAdmin && needPolicy,
+    enabled: enabled && isAdmin && (needGenerate || needPolicy),
   });
   const approverStaff = useMemo(() => reviewerOptions(staff.data), [staff.data]);
   const [connectPolicyId, setConnectPolicyId] = useState("");
@@ -1166,7 +1167,9 @@ export function Timesheets() {
                   <>
                     {(workers.data ?? []).length > 0 ? (
                       <FeatureRecordList label="Select employees">
-                        {(workers.data ?? []).map((worker) => {
+                        {(workers.data ?? [])
+                          .filter((worker) => companyWorkerVisible(worker, staff.data))
+                          .map((worker) => {
                           const status = workerGenerateStatus.get(worker.id);
                           return (
                             <FeatureRecordRow
@@ -1296,7 +1299,9 @@ export function Timesheets() {
                 onChange={(event) => setFilterWorkerId(event.target.value)}
               >
                 <option value="">All employees</option>
-                {(workers.data ?? []).map((worker) => (
+                {(workers.data ?? [])
+                  .filter((worker) => companyWorkerVisible(worker, staff.data))
+                  .map((worker) => (
                   <option key={worker.id} value={worker.id}>
                     {worker.legal_first_name} {worker.legal_last_name} ({worker.employee_number})
                   </option>
